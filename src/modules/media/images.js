@@ -43,7 +43,11 @@ function saveSettings(b) {
 let sharpLib;
 function sharp() {
   if (sharpLib === undefined) {
-    try { sharpLib = require('sharp'); sharpLib.cache(false); sharpLib.concurrency(Math.max(1, Math.min(4, require('os').cpus().length - 1))); }
+    const load = () => { try { return require('sharp'); } catch (e) {
+      // not installed with the CMS: the site's own (a site that is a project of its own may have it)
+      try { return require('module').createRequire(require('path').join(require('../../core/config').ROOT, 'package.json'))('sharp'); } catch { throw e; }
+    } };
+    try { sharpLib = load(); sharpLib.cache(false); sharpLib.concurrency(Math.max(1, Math.min(4, require('os').cpus().length - 1))); }
     catch (e) { sharpLib = null; console.warn('[media] sharp could not be loaded, images are stored as uploaded:', e.message); }
   }
   return sharpLib;

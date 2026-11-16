@@ -19,7 +19,7 @@ module.exports = {
     { id: 'themes', label: 'Themes', icon: 'palette', perm: 'settings.manage', order: 35 },
     { id: 'settings', label: 'Settings', icon: 'sliders', perm: 'settings.manage', order: 90 },
     // the connections of modules with other services (module.settingsPanels with place 'integrations'): shown only when there are some
-    { id: 'integrations', label: 'Integrations', icon: 'link', order: 92 },
+    { id: 'integrations', label: 'Integrations', icon: 'link', order: 92, group: 'Admin' },
     { id: 'system', label: 'System', icon: 'server', perm: 'system.update', order: 95 },
   ],
   siteSettings,

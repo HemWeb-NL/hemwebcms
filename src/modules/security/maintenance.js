@@ -105,7 +105,7 @@ async function auditCount(s) {
 // the CMS's packages must still load (and the database driver must work) with this Node.js
 function verifyCms(dir) {
   const code = `const r=require('module').createRequire(${JSON.stringify(path.join(dir, 'package.json'))});
-const pkg=r('./package.json');for(const n of Object.keys(pkg.dependencies||{})){try{r(n)}catch(e){if(e.code!=='ERR_PACKAGE_PATH_NOT_EXPORTED'&&!/Cannot find module '(@fontsource|@vercel)/.test(e.message)){console.error(n+': '+e.message);process.exit(2)}}}
+const pkg=r('./package.json');for(const n of Object.keys(pkg.dependencies||{})){try{r(n)}catch(e){const msg=String(e&&e.message||e);if(!(e&&e.code==='ERR_PACKAGE_PATH_NOT_EXPORTED')&&!/Cannot find module '(@fontsource|@vercel)/.test(msg)&&!(e instanceof ReferenceError&&/\\b(window|document|self|navigator|location)\\b is not defined/.test(msg))&&!/only supported on|not supported on this platform/i.test(msg)){console.error(n+': '+msg);process.exit(2)}}}
 try{const D=r('better-sqlite3');const d=new D(':memory:');d.prepare('select 1').get();d.close()}catch(e){if(pkg.dependencies&&pkg.dependencies['better-sqlite3']){console.error('better-sqlite3: '+e.message);process.exit(3)}}`;
   const r = spawnSync(process.execPath, ['-e', code], { cwd: dir, encoding: 'utf8', timeout: 60e3 });
   return r.status === 0 ? null : (r.stderr || r.error?.message || 'the packages do not load').trim().split('\n').slice(0, 4).join('\n');

@@ -42,39 +42,19 @@ function settings() {
     token_from_env: !s.token && !!process.env.CMS_REPO_TOKEN, auto_check: s.auto_check !== false, auto_install: !!s.auto_install };
 }
 const publicSettings = () => { const s = settings(); return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, auto_check: s.auto_check, auto_install: s.auto_install }; };
-const github = (repo) => { const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(repo); return m && { owner: m[1], name: m[2] }; };
+const { github, gitEnv, git, gh } = require('./git');
 // the folder this CMS's code runs from (known for the source files: src/modules/updates)
 const CODE_DIR = path.basename(path.dirname(__dirname)) === 'modules' && path.basename(path.resolve(__dirname, '..', '..')) === 'src' ? path.resolve(__dirname, '..', '..', '..') : null;
 // 'external' (HEMWEB_CMS_EXTERNAL=1): whoever starts the CMS runs its code from another folder than the site
 // (HEMWEB_ROOT), as HemWeb's own site does: an update installed in the site folder would never run, so the
 // code is updated where it lives instead
-const mode = () => process.env.HEMWEB_CMS_EXTERNAL === '1' ? 'external'
+// a site that is a project of its own next to the CMS (modules/updates/site.js updates that one) is external too
+const mode = () => process.env.HEMWEB_CMS_EXTERNAL === '1' || require('./site').applies() ? 'external'
   : fs.existsSync(path.join(config.ROOT, 'src')) ? (fs.existsSync(path.join(config.ROOT, '.git')) ? 'git' : 'source') : 'built';
+// external, but the CMS's folder is a git checkout: updated there with git pull (and npm ci), then a restart
+const codeGit = () => !!CODE_DIR && fs.existsSync(path.join(CODE_DIR, '.git'));
 const externalError = () => `This CMS runs from the files in ${CODE_DIR || 'its own folder'}, not from the site folder: update those files there (for example with git pull) and restart the site`;
 
-// git with the token in its environment (never on the command line or in a URL)
-function gitEnv(token) {
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never' };
-  if (token) Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64') });
-  return env;
-}
-function git(args, { cwd, token, log, timeout = 10 * 60e3 } = {}) {
-  return new Promise((resolve) => {
-    const child = spawn('git', args, { cwd, env: gitEnv(token), windowsHide: true });
-    let out = '';
-    const add = (x) => { const t = x.toString(); out += t; if (log) log(t.replace(/(Authorization: )\S+ \S+/gi, '$1***')); };
-    child.stdout.on('data', add); child.stderr.on('data', add);
-    const t = setTimeout(() => child.kill('SIGKILL'), timeout);
-    child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: e.message, missing: e.code === 'ENOENT' }); });
-    child.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
-  });
-}
-async function gh(pathname, token) {
-  const r = await fetch('https://api.github.com' + pathname, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HemwebCMS-updater', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, signal: AbortSignal.timeout(20e3) });
-  if (r.status === 404 || r.status === 401) throw err(400, 'The repository could not be read: check the address and the access token');
-  if (!r.ok) throw err(502, `GitHub answered ${r.status}`);
-  return r;
-}
 const installed = () => {
   const h = (updater.read(updater.paths().history) || []).find((x) => x.state === 'done');
   return { version: config.CMS_VERSION, sha: h && h.to === config.CMS_VERSION ? h.sha : (db.getSetting('cms_installed_sha', '') || '') };
@@ -164,17 +144,18 @@ async function trial(dist) {
 }
 
 function update({ by, restart = true, allowOlder = false } = {}) {
-  if (mode() === 'external') throw err(400, externalError());
+  if (mode() === 'external' && !codeGit()) throw err(400, externalError());
   newJob(by);
   (async () => {
     const s = settings();
     const m = mode();
-    if (m === 'git') {
+    if (m === 'git' || (m === 'external' && codeGit())) {
+      const cwd = m === 'git' ? config.ROOT : CODE_DIR;
       step('Updating the source (git pull)');
-      const p = await git(['pull', '--ff-only', 'origin', s.branch], { cwd: config.ROOT, token: s.token, log: add });
+      const p = await git(['pull', '--ff-only', 'origin', s.branch], { cwd, token: s.token, log: add });
       if (p.code !== 0) throw new Error('git pull failed');
       step('Installing packages (npm ci)');
-      if ((await npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], config.ROOT, 20 * 60e3, add)).code !== 0) throw new Error('npm ci failed');
+      if ((await npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd, 20 * 60e3, add)).code !== 0) throw new Error('npm ci failed');
       finish('done', { mode: m, restart: true });
       if (restart) { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); }
       return;
@@ -225,6 +206,8 @@ module.exports = {
   setup(ctx) {
     io = ctx.io;
     const { api } = ctx;
+    const site = require('./site');
+    site.attach(ctx.io);
     // daily check (and, when switched on, install at night between 04:00 and 05:00)
     if (process.env.NODE_ENV !== 'test' && process.env.HEMWEB_UPDATE_CHECK !== 'off') {
       setInterval(async () => {
@@ -242,8 +225,24 @@ module.exports = {
           } catch (e) { console.error('[updates] check:', e.message); }
         }
         const c = db.getSetting('cms_update_check', null);
-        if (s.auto_install && mode() !== 'external' && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
+        if (s.auto_install && (mode() !== 'external' || codeGit()) && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
           try { update({ by: 'automatic update' }); } catch {}
+        }
+        // the website itself, when it is a project of its own
+        if (site.applies()) {
+          const ss = site.settings(), last2 = db.getSetting('site_update_check', null);
+          if (ss.auto_check && !(last2 && Date.now() - new Date(last2.checked_at).getTime() < 23 * 3600e3)) {
+            try {
+              const r = await site.check();
+              if (r.available && db.getSetting('site_update_notified', '') !== r.latest.sha) {
+                db.setSetting('site_update_notified', r.latest.sha);
+                require('../notifications').send({ type: 'updates', title: 'A new version of the website is available: {}', args: [(r.latest.sha || '').slice(0, 7)], body: r.latest.message || '', link: '#/system' });
+              }
+            } catch (e) { console.error('[updates] website check:', e.message); }
+          }
+          const c2 = db.getSetting('site_update_check', null);
+          // at 04:00 the CMS's own update goes first; the website at 05:00
+          if (ss.auto_install && c2 && c2.available && new Date().getHours() === 5) { try { site.update({ by: 'automatic update' }); } catch {} }
         }
       }, 10 * 60e3).unref();
     }
@@ -261,7 +260,7 @@ module.exports = {
       }
       res.json({ installed: inst, mode: mode(), settings: publicSettings(), check: ck, job: view(), last: db.getSetting('cms_update_last', null),
         pending: pending && { state: pending.state, from: pending.from, to: pending.to }, history: (updater.read(updater.paths().history) || []).slice(0, 10).map((h) => ({ state: h.state, from: h.from, to: h.to, sha: h.sha, at: h.at, error: h.error, by: h.by })),
-        code_dir: mode() === 'external' ? CODE_DIR : null,
+        code_dir: mode() === 'external' ? CODE_DIR : null, code_git: mode() === 'external' && codeGit(),
         can_restore: mode() !== 'external' && (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
     });
     api.post('/updates/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await check()); } catch (e) { next(e); } });
@@ -275,6 +274,14 @@ module.exports = {
       fs.writeFileSync(updater.paths().file, JSON.stringify({ state: 'rollback', by: req.user.email }));
       res.status(202).json(require('../security/maintenance').restartServer(req.user.name || req.user.email));
     });
+    // the website itself (site.js)
+    api.get('/updates/site', rbac.requirePerm(PERM), (_req, res) => res.json(site.applies() ? site.status() : { applies: false }));
+    api.post('/updates/site/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await site.check()); } catch (e) { next(e); } });
+    api.post('/updates/site/install', rbac.requirePerm(PERM), (req, res, next) => {
+      try { res.status(202).json({ job: site.update({ by: req.user.name || req.user.email, restart: req.body?.restart !== false }) }); } catch (e) { next(e); }
+    });
+    api.post('/updates/site/restore', rbac.requirePerm(PERM), (req, res, next) => { try { res.status(202).json({ job: site.restore({ by: req.user.name || req.user.email }) }); } catch (e) { next(e); } });
+    api.put('/updates/site/settings', rbac.requirePerm(PERM), (req, res, next) => { try { res.json({ settings: site.saveSettings(req.body || {}) }); } catch (e) { next(e); } });
     api.put('/updates/settings', rbac.requirePerm(PERM), (req, res, next) => {
       try {
         const b = req.body || {}, cur = db.getSetting('cms_update', {}) || {};

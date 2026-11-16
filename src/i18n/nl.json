@@ -2045,6 +2045,16 @@
 "{} images added": "{} afbeeldingen toegevoegd",
 "Image added: add an alternative text in the panel": "Afbeelding toegevoegd: vul in het paneel een alternatieve tekst in",
 "Click to choose an image, or drop one here": "Klik om een afbeelding te kiezen, of sleep er een hierheen",
-"No image: drop one here": "Geen afbeelding: sleep er een hierheen"
+"No image: drop one here": "Geen afbeelding: sleep er een hierheen",
+"{} tests done · file {} of {}": "{} tests klaar · bestand {} van {}",
+"Website updates": "Website-updates",
+"Updates the website to the newest version in its repository (git, fast-forward only), installs its packages when they changed, and restarts the server. If the new version does not start, the previous one is put back by itself.": "Werkt de website bij naar de nieuwste versie in zijn repository (git, alleen fast-forward), installeert de pakketten als die veranderd zijn en start de server opnieuw. Start de nieuwe versie niet, dan wordt de vorige vanzelf teruggezet.",
+"Files on the server have changes that are not in git: {}. Commit and push them, or undo them, before updating.": "Bestanden op de server hebben wijzigingen die niet in git staan: {}. Commit en push ze, of maak ze ongedaan, voordat je bijwerkt.",
+"Update the website to the newest version? The server restarts and the site is offline for a moment.": "De website bijwerken naar de nieuwste versie? De server start opnieuw en de site is even offline.",
+"Put the previous version of the website back? The server restarts.": "De vorige versie van de website terugzetten? De server start opnieuw.",
+"The address of the website’s repository, e.g. https://github.com/owner/site": "Het adres van de repository van de website, bijvoorbeeld https://github.com/eigenaar/site",
+"Yes, at night (05:00)": "Ja, 's nachts (05:00)",
+"Restart the server? The site is offline for a moment.": "De server opnieuw starten? De site is even offline.",
+"A new version of the website is available: {}": "Er is een nieuwe versie van de website: {}"
 }
 }

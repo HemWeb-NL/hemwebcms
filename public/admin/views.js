@@ -806,8 +806,9 @@
   V.system = { title: 'System', render: function (c) {
     function load() {
       return App.api('GET', '/system').then(function (s) {
-        App.setTitle('System', '<button class="btn" id="bk">' + I('server') + 'Create backup</button>' + (s.pending.length ? '<button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button>' : ''));
+        App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button><button class="btn" id="bk">' + I('server') + 'Create backup</button>' + (s.pending.length ? '<button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button>' : ''));
         c.innerHTML = '<div class="grid"><div class="card wedge stat"><b>' + esc(s.codeVersion) + '</b><span>CMS version (code)</span></div><div class="card wedge stat"><b>' + esc(s.siteVersion) + '</b><span>site database version</span></div><div class="card wedge stat"><b>' + esc(s.createdWith || '–') + '</b><span>site created with</span></div><div class="card wedge stat"><b>' + esc(s.node) + '</b><span>Node.js</span></div></div>' +
+          '<div class="card" style="margin-top:1rem" id="site-upd" hidden></div>' +
           '<div class="card" style="margin-top:1rem" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
           '<div class="card" style="margin-top:1rem"><h2>Updating</h2><p class="muted">Replace the CMS files with a newer version and restart. On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
           (s.pending.length ? '<p class="unsaved-note">Pending: ' + s.pending.map(function (p) { return esc(p.id + ' (' + p.version + ')'); }).join(', ') + '</p>' : chip('Database is up to date', 'ok')) + '</div>' +
@@ -816,6 +817,12 @@
         $('#bk').addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/backup').then(function (r) { App.toast('Backup ' + r.file + ' created'); load(); }).catch(App.fail)); });
         var mig = $('#mig'); if (mig) mig.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/migrate').then(function (r) { App.toast(r.applied.length + ' migration(s) applied'); load(); }).catch(App.fail)); });
         App.updatesCard($('#cms-upd', c));
+        App.updatesCard($('#site-upd', c), 'site');
+        $('#restart').addEventListener('click', function (e) {
+          App.confirm('Restart the server? The site is offline for a moment.', 'Restart server', true).then(function (ok) {
+            if (ok) App.busy(e.target.closest('button'), App.api('POST', '/security/maintenance/restart', {}).then(function () { App.waitForRestart(); }).catch(App.fail));
+          });
+        });
       });
     }
     return load();
@@ -1139,6 +1146,7 @@
   function progText(p) {
     if (!p) return 'Running…';
     if (p.step) return p.step === 'pages' ? p.done + ' pages checked' : p.step === 'files' ? 'Files: ' + p.done + ' / ' + p.total : 'Links to other sites: ' + p.done + ' / ' + p.total;
+    if (p.files) return App.t('{} tests done · file {} of {}', p.done, p.file || 1, p.files);
     return p.total ? p.done + ' / ' + p.total + ' tests' : 'Running…';
   }
 
@@ -1167,7 +1175,7 @@
           }).join('') + '</tbody></table>' : '<p class="muted">No tests run yet.</p>') + '</div>' +
           '<div class="card"><h2>Automatic</h2><label class="check"><input type="checkbox" id="t-nightly"' + (r.settings.nightly ? ' checked' : '') + '><span>Run all tests every night (around 03:00) and notify me when something fails</span></label>' +
           '<label class="check" style="margin-top:.7rem"><input type="checkbox" id="t-ext"' + (r.settings.external ? ' checked' : '') + '><span>The crawler also checks links to other websites</span></label></div></div>';
-        $('#t-all').addEventListener('click', function () { chain = ['unit', 'functional', 'crawler']; next(); });
+        $('#t-all').addEventListener('click', function () { chain = r.suites.map(function (s) { return s.id; }); next(); });
         var save = function () { App.api('PUT', '/tests/settings', { nightly: $('#t-nightly').checked, external: $('#t-ext').checked }).then(function () { App.toast('Saved'); }).catch(App.fail); };
         $('#t-nightly').addEventListener('change', save); $('#t-ext').addEventListener('change', save);
         clearTimeout(timer);
@@ -1181,7 +1189,7 @@
 
     function detail() {
       return App.api('GET', '/tests/runs/' + id).then(function (r) {
-        var run = r.run, out = run.results || {}, name = { unit: 'Unit tests', functional: 'Functional tests', crawler: 'Website crawler' }[run.suite] || run.suite;
+        var run = r.run, out = run.results || {}, name = run.suite_name || run.suite;
         App.setTitle(name, '<a class="btn" href="#/tests">' + I('back') + 'All tests</a>' + (run.status !== 'running' ? '<a class="btn" href="/admin/api/tests/runs/' + run.id + '/download">' + I('download') + 'Download</a><button class="btn btn-dark" id="t-again">' + I('refresh') + 'Run again</button>' : ''));
         var head = '<div class="row" style="margin-bottom:1rem">' + stChip(run.status) + '<span class="muted small">' + esc(App.date(run.started_at)) + ' · ' + esc(run.by === 'schedule' ? 'Nightly' : run.by) + (run.ms ? ' · ' + esc(dur(run.ms)) : '') + '</span></div>';
         if (run.status === 'running') { c.innerHTML = head + '<div class="card"><p><b>' + esc(progText(r.progress)) + '</b></p></div>'; clearTimeout(timer); timer = setTimeout(detail, 1500); return; }
@@ -1246,59 +1254,64 @@
       }).catch(function () { down = true; var st = $('#rs-status', m.el); if (st) st.textContent = App.t('The server is starting… ({} s)', Math.round((Date.now() - t0) / 1000)); setTimeout(poll, 1500); });
     })();
   };
-  App.updatesCard = function (box) {
+  App.updatesCard = function (box, kind) {
+    // kind 'site': the website itself, when it is a project of its own in git (modules/updates/site.js)
+    var site = kind === 'site', base = site ? '/updates/site' : '/updates', again = function () { App.updatesCard(box, kind); };
     if (!box) return;
-    clearTimeout(timer);
-    App.onLeave(function () { clearTimeout(timer); });
-    App.api('GET', '/updates').then(function (u) {
+    var tm = null;
+    App.onLeave(function () { clearTimeout(tm); });
+    App.api('GET', base).then(function (u) {
       if (!document.body.contains(box)) return;
+      if (site && !u.applies) { box.hidden = true; return; }
+      box.hidden = false;
       var j = u.job && !u.job.finished ? u.job : null, last = u.job || u.last, ck = u.check, st = u.settings;
       var latest = ck && ck.latest ? (ck.latest.version ? ck.latest.version : '') + (ck.latest.sha ? ' · ' + ck.latest.sha.slice(0, 7) : '') : '–';
       var avail = ck && (ck.available || ck.newer_commits_same_version);
-      box.innerHTML = '<div class="row"><h2 style="margin:0">CMS updates</h2>' + (j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet')) + '</div>' +
-        '<p class="muted small">Updates the CMS to the newest version in its repository: the new version is built, tried on a copy of this site, and installed when the server restarts. Your content, settings, uploads, own themes and modules are kept, and the previous version stays available to go back to.</p>' +
-        '<div class="maint-vers"><div class="maint-ver"><span>Installed</span><b translate="no">' + esc(u.installed.version) + (u.installed.sha ? ' · ' + esc(u.installed.sha.slice(0, 7)) : '') + '</b></div>' +
+      box.innerHTML = '<div class="row"><h2 style="margin:0">' + (site ? esc(App.t('Website updates')) + ' <span class="muted small" translate="no">' + esc(u.installed.name || '') + '</span>' : 'CMS updates') + '</h2>' + (j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet')) + '</div>' +
+        (site ? '<p class="muted small">Updates the website to the newest version in its repository (git, fast-forward only), installs its packages when they changed, and restarts the server. If the new version does not start, the previous one is put back by itself.</p>' + (u.installed.dirty && u.installed.dirty.length ? '<p class="unsaved-note">' + esc(App.t('Files on the server have changes that are not in git: {}. Commit and push them, or undo them, before updating.', u.installed.dirty.slice(0, 6).join(', '))) + '</p>' : '')
+          : '<p class="muted small">Updates the CMS to the newest version in its repository: the new version is built, tried on a copy of this site, and installed when the server restarts. Your content, settings, uploads, own themes and modules are kept, and the previous version stays available to go back to.</p>') +
+        '<div class="maint-vers"><div class="maint-ver"><span>Installed</span><b translate="no">' + esc(u.installed.version || '') + (u.installed.sha ? ' · ' + esc(u.installed.sha.slice(0, 7)) : '') + '</b></div>' +
         '<div class="maint-ver"><span>Newest in the repository</span><b translate="no">' + esc(latest) + '</b>' + (ck && ck.latest && ck.latest.message ? '<span class="small muted" translate="no">' + esc(ck.latest.message) + '</span>' : '') + '</div>' +
         '<div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo) + ' (' + esc(st.branch) + ')</b><span class="small muted">' + (st.has_token ? (st.token_from_env ? 'Access token from .env' : 'Access token stored (encrypted)') : 'No access token') + '</span></div></div>' +
         (u.mode === 'source' ? '<p class="unsaved-note">This CMS runs from source files without git; it cannot update itself.</p>' : '') +
-        (u.mode === 'external' ? '<p class="unsaved-note">This CMS runs from its own folder, not from the site folder, so it cannot update itself here. Update that folder (for example with git pull) and restart the site.</p><p class="small muted" translate="no" style="word-break:break-all">' + esc(u.code_dir || '') + '</p>' : '') +
+        (u.mode === 'external' && !u.code_git ? '<p class="unsaved-note">This CMS runs from its own folder, not from the site folder, so it cannot update itself here. Update that folder (for example with git pull) and restart the site.</p><p class="small muted" translate="no" style="word-break:break-all">' + esc(u.code_dir || '') + '</p>' : '') +
         '<div class="row"><button class="btn" id="upd-check"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Check for updates</button>' +
-        '<button class="btn ' + (avail ? 'btn-red' : '') + '" id="upd-go"' + (j || u.mode === 'source' || u.mode === 'external' ? ' disabled' : '') + '>' + I('download') + 'Update now</button>' +
+        '<button class="btn ' + (avail ? 'btn-red' : '') + '" id="upd-go"' + (j || u.mode === 'source' || (u.mode === 'external' && !u.code_git) || (site && u.installed.dirty && u.installed.dirty.length) ? ' disabled' : '') + '>' + I('download') + 'Update now</button>' +
         (u.can_restore ? '<button class="btn btn-ghost" id="upd-back"' + (j ? ' disabled' : '') + '>Restore previous version</button>' : '') + '<button class="btn btn-ghost right" id="upd-set">' + I('sliders') + 'Settings</button></div>' +
         (last ? '<div class="maint-job"><div class="row"><b>Last update</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + '</span></div>' +
           (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '') +
         (u.history.length ? '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + u.history.map(function (h) { return '<tr><td class="small">' + esc(App.date(h.at)) + '</td><td translate="no">' + esc((h.from || '?') + ' → ' + (h.to || '?')) + '</td><td>' + chip({ done: 'Installed', failed: 'Failed', 'rolled-back': 'Rolled back', restored: 'Previous version back' }[h.state] || h.state, h.state === 'done' ? 'ok' : h.state === 'restored' ? 'info' : 'red') + (h.error ? '<div class="small muted">' + esc(h.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '');
       var pre = $('.maint-log', box); if (pre) pre.scrollTop = pre.scrollHeight;
-      $('#upd-check', box).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/check').then(function () { App.updatesCard(box); }).catch(App.fail)); });
+      $('#upd-check', box).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', base + '/check').then(again).catch(App.fail)); });
       $('#upd-go', box).addEventListener('click', function () {
-        App.confirm('Update the CMS to the newest version? It is built and tried first (a few minutes); then the server restarts and the site is offline for a moment.', 'Update now', true).then(function (ok) {
-          if (ok) App.api('POST', '/updates/install', {}).then(function () { App.updatesCard(box); }).catch(App.fail);
+        App.confirm(site ? 'Update the website to the newest version? The server restarts and the site is offline for a moment.' : 'Update the CMS to the newest version? It is built and tried first (a few minutes); then the server restarts and the site is offline for a moment.', 'Update now', true).then(function (ok) {
+          if (ok) App.api('POST', base + '/install', {}).then(again).catch(App.fail);
         });
       });
       var back = $('#upd-back', box); if (back) back.addEventListener('click', function () {
-        App.confirm('Put the previous version of the CMS back? The server restarts. Content made since then is kept, but the database may already have changes of the newer version.', 'Restore previous version', true).then(function (ok) {
-          if (ok) App.api('POST', '/updates/restore', {}).then(function () { App.waitForRestart(); }).catch(App.fail);
+        App.confirm(site ? 'Put the previous version of the website back? The server restarts.' : 'Put the previous version of the CMS back? The server restarts. Content made since then is kept, but the database may already have changes of the newer version.', 'Restore previous version', true).then(function (ok) {
+          if (ok) App.api('POST', base + '/restore', {}).then(function () { if (site) again(); else App.waitForRestart(); }).catch(App.fail);
         });
       });
       $('#upd-set', box).addEventListener('click', function () {
         App.prompt('Update settings', [
-          { name: 'repo', label: 'Repository', value: st.repo, required: true, hint: 'The address of the CMS repository, e.g. https://github.com/owner/hemwebcms' },
+          { name: 'repo', label: 'Repository', value: st.repo, required: true, hint: site ? 'The address of the website’s repository, e.g. https://github.com/owner/site' : 'The address of the CMS repository, e.g. https://github.com/owner/hemwebcms' },
           { name: 'branch', label: 'Branch', value: st.branch, required: true },
           { name: 'token', label: 'Access token', type: 'password', placeholder: st.has_token ? '•••••• (stored; leave empty to keep)' : 'For a private repository', hint: 'GitHub: a fine-grained token with read access to this repository (Contents: read).' },
-          { name: 'auto_install', label: 'Install updates automatically', options: [['0', 'No, notify me'], ['1', 'Yes, at night (04:00)']], value: st.auto_install ? '1' : '0' },
+          { name: 'auto_install', label: 'Install updates automatically', options: [['0', 'No, notify me'], ['1', site ? 'Yes, at night (05:00)' : 'Yes, at night (04:00)']], value: st.auto_install ? '1' : '0' },
         ], 'Save').then(function (v) {
           if (!v) return;
           var body = { repo: v.repo, branch: v.branch, auto_install: v.auto_install === '1' };
           if (v.token) body.token = v.token;
-          App.api('PUT', '/updates/settings', body).then(function () { App.toast('Saved'); App.updatesCard(box); }).catch(App.fail);
+          App.api('PUT', base + '/settings', body).then(function () { App.toast('Saved'); again(); }).catch(App.fail);
         });
       });
       if (j) box.setAttribute('data-polling', '1'); else box.removeAttribute('data-polling');
-      if (j) timer = setTimeout(function () { App.updatesCard(box); }, 2000);
+      if (j) tm = setTimeout(again, 2000);
       else if (u.job && u.job.restarting) App.waitForRestart('Installing the update');
     }).catch(function (e) {
       if (box.getAttribute('data-polling')) return App.waitForRestart('Installing the update');
-      box.innerHTML = '<h2>CMS updates</h2><p class="muted">' + esc(e.message) + '</p>';
+      box.innerHTML = '<h2>' + (site ? esc(App.t('Website updates')) : 'CMS updates') + '</h2><p class="muted">' + esc(e.message) + '</p>';
     });
   };
 })();

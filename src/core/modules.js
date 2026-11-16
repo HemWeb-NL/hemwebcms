@@ -26,6 +26,8 @@
  *                        fields: [...] | (req) => [...],     // module as cards on Settings or Integrations (fields as
  *                        get(req) → values, save(values, req), // in blocks; type 'secret' is never sent back), each a
  *                        actions: [{ id, label, icon, run(values, req) → { message } }] }],  // shared live form
+ *     tests: { name, description, dir, files: ['test'], env: { NAME: value | null }, concurrency, timeout },  // the
+ *                                                      // module's own tests (node --test) as a suite on Admin → Tests
  *     adminAssets: { scripts: [], styles: [] },        // files in assetsDir, loaded by the admin app
  *     assetsDir,                                       // served at /module-assets/<id>/
  *     crossSiteAllowed: [/^\/webhooks\//],              // paths other sites may post to (webhooks, server APIs)

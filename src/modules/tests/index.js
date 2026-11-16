@@ -17,6 +17,62 @@ const SUITES = {
   functional: { name: 'Functional tests', description: 'The site and the CMS used for real: every page, speed, headers, sign-in, sessions and roles, editing and publishing, media, forms, shop, email, statistics, security and the server.' },
   crawler: { name: 'Website crawler', description: 'Opens every page of the site and follows every link: broken links, missing files, errors, slow pages, missing titles and alt texts.' },
 };
+// test suites of modules (module.tests: { name, description, dir, files, env, timeout }): the module's own tests (node --test),
+// run in a separate process with their own data, never the site's
+const fs = require('fs');
+const path = require('path');
+const mods = () => require('../../core/modules');
+function suites() {
+  const out = { ...SUITES };
+  for (const m of mods().list()) if (m.tests && m.tests.dir && mods().isEnabled(m.id)) out['module:' + m.id] = { name: m.tests.name || `${m.name}: tests`, description: m.tests.description || `The tests of the ${m.name} module.`, module: m };
+  return out;
+}
+const ANSI = /\x1b\[[0-9;]*m/g;
+// the variables of the running site that a module's tests must not see (its data folders, its port)
+const SITE_ENV = ['HEMWEB_ROOT', 'DATA_DIR', 'PUBLIC_DIR', 'PORT', 'HOST', 'HEMWEB_NO_SEED', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT'];
+function runModuleTests(m, onProgress) {
+  const t = m.tests;
+  const dir = path.resolve(t.dir);
+  const files = [].concat(t.files || ['test']).flatMap((f) => {
+    const p = path.resolve(dir, f);
+    try { if (fs.statSync(p).isDirectory()) return fs.readdirSync(p).filter((n) => /\.test\.[cm]?js$/.test(n)).sort().map((n) => path.join(p, n)); } catch { return []; }
+    return [p];
+  });
+  if (!files.length) return Promise.resolve({ summary: { total: 0, passed: 0, failed: 0, warnings: 0, skipped: 0 }, results: [], error: 'No test files found' });
+  const env = { ...process.env };
+  for (const k of SITE_ENV) delete env[k];
+  for (const [k, v] of Object.entries(t.env || {})) { if (v === null || v === undefined || v === '') delete env[k]; else env[k] = String(v); }
+  env.NODE_ENV = 'test';
+  const results = [];
+  const groupOf = (file) => path.basename(file || '').replace(/\.test\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
+  return new Promise((resolve) => {
+    const child = require('child_process').spawn(process.execPath, ['--test', `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', path.join(__dirname, 'node-reporter.mjs'), '--test-reporter-destination', 'stdout', ...files],
+      { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let buf = '', err = '', current = '';
+    const seenFiles = new Set();
+    child.stdout.on('data', (chunk) => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let x; try { x = JSON.parse(line); } catch { continue; }
+        if (x.file) seenFiles.add(x.file);
+        if (x.t === 'start') { current = x.name; } else results.push({ group: groupOf(x.file), name: x.name, status: x.status, ms: x.ms, message: String(x.message || '').replace(ANSI, '') });
+        onProgress({ done: results.length, files: files.length, file: seenFiles.size, current });
+      }
+    });
+    child.stderr.on('data', (c) => { err = (err + c).slice(-4000); });
+    const timer = setTimeout(() => child.kill('SIGKILL'), t.timeout || 45 * 60e3);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const n = (s) => results.filter((r) => r.status === s).length;
+      const out = { summary: { total: results.length, passed: n('pass'), failed: n('fail'), warnings: n('warn'), skipped: n('skip') }, results };
+      if (!results.length && code) out.error = (err || `The tests stopped (exit code ${code})`).replace(ANSI, '').trim().split('\n').slice(-12).join('\n');
+      resolve(out);
+    });
+  });
+}
+
 const d = () => db.get();
 let running = null;   // { id, suite, progress }
 let io = null;
@@ -29,7 +85,7 @@ async function runTests(list, ctx) {
       const note = await Promise.race([t.fn(ctx), new Promise((_, rej) => setTimeout(() => rej(new Error('Took longer than 60 seconds')), 60e3).unref())]);
       results.push({ group: t.group, name: t.name, status: 'pass', ms: Date.now() - t0, message: typeof note === 'string' ? note : '' });
     } catch (e) {
-      results.push({ group: t.group, name: t.name, status: e.skip ? 'skip' : e.warn ? 'warn' : 'fail', ms: Date.now() - t0, message: String(e.message || e).replace(/\n\s*\n/g, '\n').slice(0, 1000) });
+      results.push({ group: t.group, name: t.name, status: e.skip ? 'skip' : e.warn ? 'warn' : 'fail', ms: Date.now() - t0, message: String(e.message || e).replace(/\x1b\[[0-9;]*m/g, '').replace(/\n\s*\n/g, '\n').slice(0, 1000) });
     }
     if (running) running.progress = { done: results.length, total: list.length };
   }
@@ -55,7 +111,8 @@ function client() {
 
 function run(suite, { by = 'schedule', external = false } = {}) {
   if (running) throw Object.assign(new Error('Tests are already running'), { status: 409 });
-  if (!SUITES[suite]) throw Object.assign(new Error('Unknown test suite'), { status: 400 });
+  const all = suites();
+  if (!all[suite]) throw Object.assign(new Error('Unknown test suite'), { status: 400 });
   if (!internal.port()) throw Object.assign(new Error('The CMS is not listening yet'), { status: 503 });
   const id = d().prepare("INSERT INTO test_runs (suite, status, by) VALUES (?, 'running', ?)").run(suite, String(by).slice(0, 100)).lastInsertRowid;
   running = { id, suite, progress: { done: 0 } };
@@ -65,6 +122,7 @@ function run(suite, { by = 'schedule', external = false } = {}) {
     try {
       if (suite === 'unit') out = await runTests(require('./unit'), {});
       else if (suite === 'functional') out = await runTests(require('./functional'), client());
+      else if (all[suite].module) out = await runModuleTests(all[suite].module, (p) => { if (running) running.progress = p; });
       else out = await require('./crawler').crawl({ base: client().base, external, onProgress: (p) => { if (running) running.progress = p; } });
     } catch (e) { out = { summary: { failed: 1 }, error: e.message, results: [] }; }
     const s = out.summary || {};
@@ -75,7 +133,7 @@ function run(suite, { by = 'schedule', external = false } = {}) {
     if (io) io.to('admins').emit('tests:done', { id, suite, status });
     if (status === 'fail' && by === 'schedule') {
       const prev = d().prepare("SELECT status FROM test_runs WHERE suite = ? AND id < ? AND status != 'running' ORDER BY id DESC LIMIT 1").get(suite, id);
-      if (!prev || prev.status !== 'fail') require('../notifications').send({ type: 'tests', title: 'The nightly {} found problems', args: [SUITES[suite].name], body: s.errors !== undefined ? `${s.errors} error(s) on ${s.pages} page(s)` : `${s.failed} of ${s.total} failed`, link: '#/tests/' + id });
+      if (!prev || prev.status !== 'fail') require('../notifications').send({ type: 'tests', title: 'The nightly {} found problems', args: [all[suite].name], body: s.errors !== undefined ? `${s.errors} error(s) on ${s.pages} page(s)` : `${s.failed} of ${s.total} failed`, link: '#/tests/' + id });
     }
   })().catch((e) => { console.error('[tests]', e); running = null; });
   return id;
@@ -112,7 +170,7 @@ module.exports = {
         if (!st.nightly || new Date().getHours() !== 3) return;
         const last = d().prepare("SELECT started_at FROM test_runs WHERE by = 'schedule' ORDER BY id DESC LIMIT 1").get();
         if (last && Date.now() - new Date(last.started_at.replace(' ', 'T') + 'Z').getTime() < 20 * 3600e3) return;
-        for (const s of ['unit', 'functional', 'crawler']) {
+        for (const s of ['unit', 'functional', 'crawler', ...Object.keys(suites()).filter((k) => k.startsWith('module:'))]) {
           try { await run(s, { external: st.external }); } catch { return; }
           while (running) await new Promise((r) => setTimeout(r, 2000));
         }
@@ -122,7 +180,7 @@ module.exports = {
     api.get('/tests', rbac.requirePerm(PERM), (_req, res) => {
       const last = (s) => row(d().prepare("SELECT * FROM test_runs WHERE suite = ? ORDER BY id DESC LIMIT 1").get(s));
       res.json({
-        suites: Object.entries(SUITES).map(([id, s]) => ({ id, ...s, last: last(id) })),
+        suites: Object.entries(suites()).map(([id, s]) => ({ id, name: s.name, description: s.description, last: last(id) })),
         runs: d().prepare('SELECT * FROM test_runs ORDER BY id DESC LIMIT 30').all().map((r) => row(r)),
         running: running && { id: running.id, suite: running.suite, progress: running.progress },
         settings: settings(),
@@ -131,7 +189,7 @@ module.exports = {
     api.get('/tests/runs/:id', rbac.requirePerm(PERM), (req, res) => {
       const r = row(d().prepare('SELECT * FROM test_runs WHERE id = ?').get(+req.params.id), true);
       if (!r) return res.status(404).json({ error: 'Not found' });
-      res.json({ run: r, progress: running && running.id === r.id ? running.progress : null });
+      res.json({ run: { ...r, suite_name: (suites()[r.suite] || {}).name || r.suite }, progress: running && running.id === r.id ? running.progress : null });
     });
     api.get('/tests/runs/:id/download', rbac.requirePerm(PERM), (req, res) => {
       const r = row(d().prepare('SELECT * FROM test_runs WHERE id = ?').get(+req.params.id), true);

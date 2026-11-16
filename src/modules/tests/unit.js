@@ -640,8 +640,17 @@ test('Maintenance', 'An update can be put in place and taken back (in a temporar
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 test('Maintenance', 'The CMS packages load', () => {
-  const bad = require('../security/maintenance').verifyCms(require('../../core/config').ROOT);
+  // the CMS's own packages, and the site's when the site is a project of its own (packages for the browser only,
+  // such as leaflet, are installed but not loaded here)
+  const m = require('../security/maintenance');
+  const cms = path.resolve(__dirname, '..', '..', '..');
+  const root = path.resolve(require('../../core/config').ROOT);
+  const bad = m.verifyCms(cms);
   assert.equal(bad, null, bad);
+  if (root === cms || !fs.existsSync(path.join(root, 'package.json'))) return '';
+  const site = m.verifyCms(root);
+  assert.equal(site, null, site && `The site's packages: ${site}`);
+  return 'the CMS and the site';
 });
 test('Maintenance', 'The Node.js version still gets security updates', () => {
   const major = +process.versions.node.split('.')[0];

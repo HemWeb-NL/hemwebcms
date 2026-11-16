@@ -210,6 +210,8 @@ function createApp() {
 }
 
 async function start({ port = config.PORT, log = console.log } = {}) {
+  // an update of the website that did not start three times is undone before anything of it loads (modules/updates/site.js)
+  require('./modules/updates/site').applyPending(log);
   // the setup wizard is only offered after the modules have started: a module may bring an existing site (its users)
   await prepare({ log, wizard: false });
   const { app, api, ctx } = createApp();
@@ -256,6 +258,7 @@ async function start({ port = config.PORT, log = console.log } = {}) {
   require('./core/internal').setPort(server.address().port);
   // a CMS update that was just installed: this version starts, so the update is done
   try { const u = require('./core/updater').confirm(); if (u) log(`[update] Hemweb CMS ${u.to} is running (was ${u.from})`); } catch {}
+  try { const u = require('./modules/updates/site').confirm(); if (u) log(`[update] the website runs ${String(u.to).slice(0, 10)} (was ${String(u.from).slice(0, 10)})`); } catch {}
   log(`Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
 
   let stopping = false;
