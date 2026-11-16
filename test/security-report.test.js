@@ -40,7 +40,7 @@ test('security: package audit of the CMS and custom modules, notifications, repo
 
     // a notification, once per new vulnerability
     let n = (await admin.get('/admin/api/notifications')).json.items.filter((x) => x.type === 'security');
-    assert.equal(n.length, 1); assert.deepEqual(n[0].args, ['1', 'left-pad']); assert.equal(n[0].link, '#/security');
+    assert.equal(n.length, 1); assert.deepEqual(n[0].args, ['1', 'left-pad']); assert.equal(n[0].link, '#/tests/security');
     await admin.post('/admin/api/security/audit', {});
     for (let i = 0; i < 40; i++) { r = (await admin.get('/admin/api/security/report')).json; if (!r.running) break; await wait(150); }
     n = (await admin.get('/admin/api/notifications')).json.items.filter((x) => x.type === 'security');

@@ -99,7 +99,7 @@ const finish = (state, result, error) => {
   if (io) io.to('admins').emit('update:done', { state, site: true });
 };
 const depsChanged = (a, b) => (gitSync(['diff', '--name-only', a, b]) || '').split('\n').some((f) => /^(package\.json|package-lock\.json|npm-shrinkwrap\.json)$/.test(f.trim()));
-const install = (log) => require('../security/npm').npm(['install', '--no-audit', '--no-fund'], ROOT(), 20 * 60e3, log);
+const queueInstall = (by, reason) => require('../../core/preflight').queue({ dir: ROOT(), args: ['install', '--no-audit', '--no-fund'], by, reason });
 const restartLater = (by) => { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); };
 
 function update({ by, restart = true } = {}) {
@@ -119,14 +119,9 @@ function update({ by, restart = true } = {}) {
     if (next === prev) { step('Already up to date'); finish('done', { from: prev, to: next, nothing: true }); return; }
     add(`${prev.slice(0, 10)} → ${next.slice(0, 10)}\n`);
     const deps = depsChanged(prev, next);
-    const back = async (why) => { add(`\n${why}: putting ${prev.slice(0, 10)} back\n`); gitSync(['reset', '--hard', prev]); if (deps) await install(add); throw new Error(why); };
-    if (deps) {
-      step('Installing the packages (npm install)');
-      if ((await install(add)).code !== 0) await back('Installing the packages failed');
-    }
-    step('Checking that the packages load');
-    const bad = require('../security/maintenance').verifyCms(ROOT());
-    if (bad) await back('The packages do not load: ' + bad);
+    // the packages: at the next start, before anything loads them (a running server keeps them open on Windows)
+    if (deps) { queueInstall(by, 'website update'); step('The packages changed: they are installed when the server starts again'); }
+    else add('The packages did not change.\n');
     write(FILE(), { state: 'applied', from: prev, to: next, deps, by, attempts: 0, applied_at: new Date().toISOString() });
     try { security().audit('site_update', { detail: `${prev.slice(0, 10)} → ${next.slice(0, 10)} by ${by}` }); } catch {}
     step(restart ? 'Done: the server restarts with the new version' : 'Done: the new version runs after the next restart');
@@ -148,7 +143,7 @@ function restore({ by } = {}) {
     step(`Putting ${last.from.slice(0, 10)} back`);
     const deps = depsChanged(last.from, now.sha);
     if (gitSync(['reset', '--hard', last.from]) === null) throw new Error('git could not put the previous version back');
-    if (deps) { step('Installing the packages (npm install)'); if ((await install(add)).code !== 0) throw new Error('Installing the packages failed'); }
+    if (deps) { queueInstall(by, 'previous website version'); step('The packages are installed when the server starts again'); }
     remember({ from: now.sha, to: last.from, state: 'restored', by });
     finish('done', { from: now.sha, to: last.from, restart: true });
     restartLater(by);
@@ -166,7 +161,7 @@ function applyPending(log = console.log) {
     if (p.attempts <= 3) { write(FILE(), p); return; }
     log(`[update] the website did not start 3 times after the update: putting ${String(p.from).slice(0, 10)} back`);
     gitSync(['reset', '--hard', p.from]);
-    if (p.deps) spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], { cwd: ROOT(), stdio: 'inherit', shell: process.platform === 'win32', windowsHide: true });
+    if (p.deps) queueInstall(p.by || 'automatic', 'previous website version');
     remember({ ...p, state: 'rolled-back', error: 'The new version did not start; the previous version is back' });
     fs.rmSync(FILE(), { force: true });
     require('../../core/updater').restart(log);
@@ -185,7 +180,8 @@ function status() {
   const ck = db().getSetting('site_update_check', null), inst = installed();
   if (ck && ck.latest) { ck.installed = inst; ck.available = !!ck.latest.sha && ck.latest.sha !== inst.sha; }
   const history = read(HISTORY()) || [];
-  return { applies: true, installed: inst, mode: 'git', settings: publicSettings(), check: ck, job: view(), last: db().getSetting('site_update_last', null),
+  const pf = require('../../core/preflight');
+  return { applies: true, installed: inst, mode: 'git', packages: { pending: pf.pending(), last: pf.last() }, settings: publicSettings(), check: ck, job: view(), last: db().getSetting('site_update_last', null),
     pending: null, history: history.slice(0, 10).map((h) => ({ state: h.state, from: h.from && h.from.slice(0, 7), to: h.to && h.to.slice(0, 7), at: h.at, error: h.error, by: h.by })),
     can_restore: history.some((h) => h.state === 'done' && h.from) };
 }

@@ -415,6 +415,7 @@ test('Shop', 'Orders can be listed', async (c) => {
 
 // ===================== Mail, statistics, security, other modules =====================
 test('Mail', 'Every email template opens in the preview', async (c) => {
+  if (!on('mail')) throw skip('The mail module is off');
   const rows = db().prepare('SELECT id, key FROM mail_templates').all();
   const bad = [];
   for (const t of rows) { const r = await c.get(`/admin/mail-preview/${t.id}`, { headers: c.internal }); if (r.status !== 200 || !/<html/i.test(r.text)) bad.push(`${t.key} (${r.status})`); }

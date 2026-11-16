@@ -257,8 +257,15 @@ async function start({ port = config.PORT, log = console.log } = {}) {
   });
   require('./core/internal').setPort(server.address().port);
   // a CMS update that was just installed: this version starts, so the update is done
-  try { const u = require('./core/updater').confirm(); if (u) log(`[update] Hemweb CMS ${u.to} is running (was ${u.from})`); } catch {}
-  try { const u = require('./modules/updates/site').confirm(); if (u) log(`[update] the website runs ${String(u.to).slice(0, 10)} (was ${String(u.from).slice(0, 10)})`); } catch {}
+  let updated = false;
+  // a CMS update from git (modules/updates): its tests run after this start
+  try { const f = path.join(config.DATA_DIR, 'cms-update', 'run-tests'); if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); updated = true; } } catch {}
+  try { const u = require('./core/updater').confirm(); if (u) { updated = true; log(`[update] Hemweb CMS ${u.to} is running (was ${u.from})`); } } catch {}
+  try { const u = require('./modules/updates/site').confirm(); if (u) { updated = true; log(`[update] the website runs ${String(u.to).slice(0, 10)} (was ${String(u.from).slice(0, 10)})`); } } catch {}
+  // after an update of the CMS or the website: every test suite, a moment after the start (a failure becomes a notification)
+  if (updated && process.env.NODE_ENV !== 'test' && process.env.HEMWEB_TESTS_AFTER_UPDATE !== 'off') {
+    setTimeout(() => { try { const t = require('./modules/tests'); t.runAll(t.AFTER_UPDATE).catch(() => {}); } catch (e) { log('[tests] ' + e.message); } }, 30e3).unref();
+  }
   log(`Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
 
   let stopping = false;

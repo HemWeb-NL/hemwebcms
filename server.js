@@ -3,6 +3,8 @@
 process.env.HEMWEB_ROOT = process.env.HEMWEB_ROOT || __dirname;
 // a CMS update prepared in the CMS (System → CMS updates) is put in place first, before anything is loaded
 require('./src/core/updater').applyPending();
+// packages an update changed are installed now, before anything loads them (src/core/preflight.js)
+require('./src/core/preflight').run();
 require('./src/app').start().catch((e) => {
   console.error('\n[hemweb] Could not start:', e.message, '\n');
   process.exit(1);

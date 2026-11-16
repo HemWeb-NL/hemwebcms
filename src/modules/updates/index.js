@@ -152,11 +152,19 @@ function update({ by, restart = true, allowOlder = false } = {}) {
     if (m === 'git' || (m === 'external' && codeGit())) {
       const cwd = m === 'git' ? config.ROOT : CODE_DIR;
       step('Updating the source (git pull)');
+      const before = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
       const p = await git(['pull', '--ff-only', 'origin', s.branch], { cwd, token: s.token, log: add });
       if (p.code !== 0) throw new Error('git pull failed');
-      step('Installing packages (npm ci)');
-      if ((await npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd, 20 * 60e3, add)).code !== 0) throw new Error('npm ci failed');
-      finish('done', { mode: m, restart: true });
+      const after = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
+      // the packages: only when they changed, and at the next start (a running server keeps them open on Windows)
+      const changed = before !== after && /(^|\n)(package\.json|package-lock\.json)\s*(\n|$)/.test((await git(['diff', '--name-only', before, after], { cwd })).out);
+      if (changed) {
+        require('../../core/preflight').queue({ dir: cwd, args: ['install', '--ignore-scripts', '--no-audit', '--no-fund'], by, reason: 'CMS update' });
+        step('The packages changed: they are installed when the server starts again');
+      } else add('The packages did not change.\n');
+      finish('done', { mode: m, restart: true, packages: changed });
+      // the tests run once the new code has started (src/app.js)
+      if (before !== after) { fs.mkdirSync(WORK(), { recursive: true }); fs.writeFileSync(path.join(WORK(), 'run-tests'), JSON.stringify({ from: before, to: after, by })); }
       if (restart) { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); }
       return;
     }
@@ -261,6 +269,7 @@ module.exports = {
       res.json({ installed: inst, mode: mode(), settings: publicSettings(), check: ck, job: view(), last: db.getSetting('cms_update_last', null),
         pending: pending && { state: pending.state, from: pending.from, to: pending.to }, history: (updater.read(updater.paths().history) || []).slice(0, 10).map((h) => ({ state: h.state, from: h.from, to: h.to, sha: h.sha, at: h.at, error: h.error, by: h.by })),
         code_dir: mode() === 'external' ? CODE_DIR : null, code_git: mode() === 'external' && codeGit(),
+        packages: { pending: require('../../core/preflight').pending(), last: require('../../core/preflight').last() },
         can_restore: mode() !== 'external' && (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
     });
     api.post('/updates/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await check()); } catch (e) { next(e); } });

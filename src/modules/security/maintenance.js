@@ -78,7 +78,11 @@ function supervised() {
 
 // ---------- packages ----------
 function scopes() {
-  const out = [{ id: 'cms', name: 'Hemweb CMS', dir: config.ROOT }];
+  // a site that is a project of its own next to the CMS (modules/updates/site.js): the CMS's own folder, and the site's
+  const own = (() => { try { return require('../updates/site').applies(); } catch { return false; } })();
+  const siteName = () => { try { return JSON.parse(fs.readFileSync(path.join(config.ROOT, 'package.json'), 'utf8')).name || 'Website'; } catch { return 'Website'; } };
+  const out = own ? [{ id: 'cms', name: 'Hemweb CMS', dir: path.resolve(__dirname, '..', '..', '..') }, { id: 'site', name: siteName(), dir: config.ROOT }]
+    : [{ id: 'cms', name: 'Hemweb CMS', dir: config.ROOT }];
   try { for (const m of fs.readdirSync(MOD_DIR())) if (fs.existsSync(path.join(MOD_DIR(), m, 'package.json'))) out.push({ id: 'module:' + m, module: m, name: m, dir: path.join(MOD_DIR(), m) }); } catch {}
   return out.filter((s) => fs.existsSync(path.join(s.dir, 'package.json')));
 }
@@ -93,7 +97,7 @@ function backup(s) {
 async function restore(s, dir) {
   add(`Putting the previous package files back for ${s.name}\n`);
   for (const f of ['package.json', 'package-lock.json']) if (fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(dir, f), path.join(s.dir, f));
-  await npm(s.id === 'cms' ? ['install', '--omit=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], s.dir, 15 * 60e3, add);
+  await npm(s.id === 'site' ? ['install', '--no-audit', '--no-fund'] : s.id === 'cms' ? ['install', '--omit=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], s.dir, 15 * 60e3, add);
 }
 async function auditCount(s) {
   const r = await npm(['audit', '--omit=dev', '--json'], s.dir, 4 * 60e3);
@@ -139,7 +143,7 @@ async function fixPackages({ major = false, restart = false, by } = {}) {
         rounds++;
         const force = major && rounds >= 2;   // first the safe updates, then (if allowed) major versions
         step(`${s.name}: updating packages (round ${rounds}${force ? ', also major versions' : ''})`);
-        const args = ['audit', 'fix', '--omit=dev', '--no-fund', ...(s.id === 'cms' ? [] : ['--ignore-scripts']), ...(force ? ['--force'] : [])];
+        const args = ['audit', 'fix', '--omit=dev', '--no-fund', ...(s.id === 'cms' || s.id === 'site' ? [] : ['--ignore-scripts']), ...(force ? ['--force'] : [])];
         add(`$ npm ${args.join(' ')}\n`);
         await npm(args, s.dir, 15 * 60e3, add);
         const next = await auditCount(s);
@@ -152,8 +156,8 @@ async function fixPackages({ major = false, restart = false, by } = {}) {
       }
       // check that it still works; otherwise back to the backup
       try {
-        if (s.id === 'cms') {
-          step('Checking that the CMS packages still load');
+        if (s.id === 'cms' || s.id === 'site') {
+          step(`Checking that the packages of ${s.name} still load`);
           const bad = verifyCms(s.dir);
           if (bad) { add(bad + '\n'); await restore(s, saved); summary.push({ name: s.name, status: 'restored', before, after: before, error: 'The updated packages did not load, so the previous ones are back: ' + bad }); continue; }
           cmsChanged = cmsChanged || changed;
@@ -187,7 +191,7 @@ async function rebuild({ restart = true, by } = {}) {
   (async () => {
     const out = [];
     for (const s of scopes()) {
-      if (s.id === 'cms') {
+      if (s.id === 'cms' || s.id === 'site') {
         step('Rebuilding the native packages of the CMS (npm rebuild)');
         const r = await npm(['rebuild'], s.dir, 20 * 60e3, add);
         if (r.code !== 0) throw new Error('npm rebuild failed');

@@ -47,16 +47,17 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   try { for (const r of db.get().prepare("SELECT id FROM pages WHERE status = 'published'").all()) add(require('../pages').pathOf(r.id)); } catch {}
 
   // cookies, as a visitor's browser keeps them (a page that starts a session and then redirects is no loop)
-  const jar = new Map();
-  const keep = (r) => { for (const c of (r.headers.getSetCookie ? r.headers.getSetCookie() : [])) { const [kv] = c.split(';'); const i = kv.indexOf('='); if (i > 0) { const k = kv.slice(0, i).trim(), v = kv.slice(i + 1).trim(); if (v === '' || /max-age=0/i.test(c)) jar.delete(k); else jar.set(k, v); } } };
-  const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  // one cookie jar per worker: four "visitors" side by side, each with their own session
+  const shared = new Map();
+  const keep = (r, jar = shared) => { for (const c of (r.headers.getSetCookie ? r.headers.getSetCookie() : [])) { const [kv] = c.split(';'); const i = kv.indexOf('='); if (i > 0) { const k = kv.slice(0, i).trim(), v = kv.slice(i + 1).trim(); if (v === '' || /max-age=0/i.test(c)) jar.delete(k); else jar.set(k, v); } } };
+  const cookie = (jar) => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
 
-  async function get(p, method = 'GET') {
+  async function get(p, method = 'GET', jar = shared) {
     const t0 = Date.now();
     let url = base + p, hops = 0, r;
     for (;;) {
-      r = await fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*', ...(jar.size ? { Cookie: cookie() } : {}) }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
-      keep(r);
+      r = await fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*', ...(jar.size ? { Cookie: cookie(jar) } : {}) }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
+      keep(r, jar);
       if (r.status >= 300 && r.status < 400 && r.headers.get('location') && hops < 5) {
         const next = new URL(r.headers.get('location'), url);
         if (!own.has(next.origin)) break;
@@ -78,11 +79,11 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   };
   const tags = (html, name) => [...html.matchAll(new RegExp(`<${name}\\b([^>]*)>`, 'gi'))].map((m) => attrs(m[1]));
 
-  async function page(p) {
+  async function page(p, jar) {
     const res = { path: p, status: 0, ms: 0, title: '', issues: [] };
     const issue = (level, text) => res.issues.push({ level, text });
     let x;
-    try { x = await get(p); } catch (e) { res.status = 0; issue('error', `Did not answer: ${e.name === 'TimeoutError' ? 'took longer than 20 seconds' : e.message}`); return res; }
+    try { x = await get(p, 'GET', jar); } catch (e) { res.status = 0; issue('error', `Did not answer: ${e.name === 'TimeoutError' ? 'took longer than 20 seconds' : e.message}`); return res; }
     res.status = x.r.status; res.ms = x.ms;
     if (x.hops >= 5) issue('error', 'Redirects more than 5 times (a redirect loop?)');
     else if (x.hops) res.redirect = x.finalPath;
@@ -130,11 +131,12 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   // pages, four at a time
   let done = 0;
   async function worker() {
+    const jar = new Map();
     while (queue.length && pages.size < maxPages) {
       if (signal && signal.aborted) return;
       const p = queue.shift();
       pages.set(p, null);
-      pages.set(p, await page(p));
+      pages.set(p, await page(p, jar));
       done++; onProgress({ step: 'pages', done, queued: queue.length });
     }
   }

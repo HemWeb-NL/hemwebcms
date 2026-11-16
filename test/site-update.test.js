@@ -44,7 +44,9 @@ test('Website update: check, update from the repository, refuse local changes, r
     assert.equal(JSON.stringify(st).includes('site-token-1'), false);
 
     // a new version in the repository
-    fs.writeFileSync(path.join(work, 'page.txt'), 'version 2'); g(['commit', '-qam', 'Version 2'], work); g(['push', '-q', bare, 'main'], work);
+    fs.writeFileSync(path.join(work, 'page.txt'), 'version 2');
+    fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name: 'example-site', version: '2.0.0', dependencies: {} }));
+    g(['commit', '-qam', 'Version 2'], work); g(['push', '-q', bare, 'main'], work);
     const v2 = g(['rev-parse', 'HEAD'], work);
     const c = (await admin.post('/admin/api/updates/site/check', {})).json;
     assert.equal(c.latest.sha, v2);
@@ -71,6 +73,10 @@ test('Website update: check, update from the repository, refuse local changes, r
     const pending = JSON.parse(fs.readFileSync(path.join(dataDir, 'site-update', 'pending.json'), 'utf8'));
     assert.deepEqual([pending.state, pending.from, pending.to], ['applied', v1, v2]);
     assert.equal(JSON.stringify(job).includes('site-token-1'), false, 'the token is not in the log');
+    // the packages changed: installed at the next start, before anything loads them (a running server keeps them open on Windows)
+    assert.match(job.log, /installed when the server starts again/);
+    const queued = JSON.parse(fs.readFileSync(path.join(dataDir, 'package-install', 'pending.json'), 'utf8'));
+    assert.deepEqual(queued.map((x) => x.dir), [fs.realpathSync(root) === root ? root : path.resolve(root)]);
   } finally { await srv.stop(); }
 
   // the next start confirms it; then the previous version can be put back
@@ -81,6 +87,8 @@ test('Website update: check, update from the repository, refuse local changes, r
     assert.equal(st.history[0].state, 'done');
     assert.equal(st.can_restore, true);
     assert.equal(fs.existsSync(path.join(dataDir, 'site-update', 'pending.json')), false);
+    assert.equal(fs.existsSync(path.join(dataDir, 'package-install', 'pending.json')), false);
+    assert.deepEqual(st.packages.last.results.map((x) => x.code), [0]);
     const exited = new Promise((r) => srv2.child.once('exit', r));
     assert.equal((await admin.post('/admin/api/updates/site/restore', {})).status, 202);
     await exited;

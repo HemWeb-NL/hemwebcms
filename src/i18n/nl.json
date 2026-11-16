@@ -2055,6 +2055,13 @@
 "The address of the website’s repository, e.g. https://github.com/owner/site": "Het adres van de repository van de website, bijvoorbeeld https://github.com/eigenaar/site",
 "Yes, at night (05:00)": "Ja, 's nachts (05:00)",
 "Restart the server? The site is offline for a moment.": "De server opnieuw starten? De site is even offline.",
-"A new version of the website is available: {}": "Er is een nieuwe versie van de website: {}"
+"A new version of the website is available: {}": "Er is een nieuwe versie van de website: {}",
+"Packages are installed at the next start": "De pakketten worden bij de volgende start geïnstalleerd",
+"Installing the packages failed at the last start ({}). Restart the server to try again.": "Het installeren van de pakketten is bij de laatste start mislukt ({}). Start de server opnieuw om het nog eens te proberen.",
+"Tests and security": "Tests en beveiliging",
+"Packages and security": "Pakketten en beveiliging",
+"Known security problems in the packages of the CMS, the website and its modules (npm audit), checked every day.": "Bekende beveiligingsproblemen in de pakketten van het CMS, de website en de modules (npm audit), elke dag gecontroleerd.",
+"{} vulnerable package(s)": "{} kwetsbare pakket(ten)",
+"{} not checked": "{} niet gecontroleerd"
 }
 }

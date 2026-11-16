@@ -1151,6 +1151,17 @@
   }
 
   V.tests = { title: 'Tests', render: function (c, id) {
+    // one panel for the health of the site: the tests, and the packages and security (V.security) as a second tab
+    var tabs = function (on) {
+      if (!App.can('security.view')) return '';
+      return '<div class="tabs" id="t-tabs"><button data-tab="#/tests" class="' + (on === 'tests' ? 'on' : '') + '">' + esc(App.t('Tests')) + '</button><button data-tab="#/tests/security" class="' + (on === 'security' ? 'on' : '') + '">' + esc(App.t('Packages and security')) + '</button></div>';
+    };
+    var tabClicks = function () { var t = $('#t-tabs', c); if (t) t.addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) App.go(b.getAttribute('data-tab')); }); };
+    if (id === 'security') {
+      c.innerHTML = tabs('security') + '<div id="t-sec"></div>';
+      tabClicks();
+      return V.security.render($('#t-sec', c));
+    }
     if (typeof id !== 'string' || !/^\d+$/.test(id)) id = null;
     var timer = null, chain = [];
     App.onLeave(function () { clearTimeout(timer); App.onEvent = null; c.removeEventListener('click', onClick); });
@@ -1159,27 +1170,42 @@
     if (id) return detail();
     return list();
 
+    // the packages of the CMS and its modules (the security module's check) as one more card
+    function pkgCard(sec, busy) {
+      if (!sec) return '';
+      var a = sec.packages, total = a ? a.scopes.reduce(function (n, x) { return n + (x.total || 0); }, 0) : 0, errs = a ? a.scopes.filter(function (x) { return x.status === 'error'; }).length : 0;
+      var st = sec.running ? stChip('running') : !a ? chip('Not run yet') : total ? stChip('fail') : errs ? stChip('warn') : stChip('pass');
+      return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(App.t('Package vulnerabilities')) + '</h2>' + st + '</div>' +
+        '<p class="small muted">' + esc(App.t('Known security problems in the packages of the CMS, the website and its modules (npm audit), checked every day.')) + '</p>' +
+        (a ? '<p class="small">' + esc(App.t('{} vulnerable package(s)', total)) + (errs ? ' · ' + esc(App.t('{} not checked', errs)) : '') + '<br><span class="muted">' + esc(App.date(a.checked_at)) + '</span></p>' : '') +
+        '<div class="row"><button class="btn btn-sm btn-dark" id="t-audit"' + (sec.running || busy ? ' disabled' : '') + '>' + I('check') + 'Run</button><a class="btn btn-sm" href="#/tests/security">Results</a></div></div>';
+    }
     function list() {
-      return App.api('GET', '/tests').then(function (r) {
+      var canSec = App.can('security.view');
+      return Promise.all([App.api('GET', '/tests'), canSec ? App.api('GET', '/security/report?days=1').catch(function () { return null; }) : null]).then(function (rr) {
+        var r = rr[0], sec = rr[1];
         App.setTitle('Tests', '<button class="btn btn-red" id="t-all"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run all tests</button>');
-        c.innerHTML = '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
+        c.innerHTML = tabs('tests') + '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
           '<div class="grid tests-grid">' + r.suites.map(function (s) {
             var run = r.running && r.running.suite === s.id;
             return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(s.name) + '</h2>' + (run ? stChip('running') : s.last ? stChip(s.last.status) : chip('Not run yet')) + '</div>' +
               '<p class="small muted">' + esc(s.description) + '</p>' +
               (run ? '<p class="small"><b>' + esc(progText(r.running.progress)) + '</b></p>' : s.last ? '<p class="small">' + esc(sumText(s.last)) + '<br><span class="muted">' + esc(App.date(s.last.started_at)) + ' · ' + esc(dur(s.last.ms || 0)) + '</span></p>' : '') +
               '<div class="row"><button class="btn btn-sm btn-dark" data-run="' + s.id + '"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run</button>' + (s.last && !run ? '<a class="btn btn-sm" href="#/tests/' + s.last.id + '">Results</a>' : '') + '</div></div>';
-          }).join('') + '</div>' +
+          }).join('') + pkgCard(sec, r.running) + '</div>' +
           '<div class="grid-2" style="margin-top:1rem"><div class="card"><h2>History</h2>' + (r.runs.length ? '<table class="table"><thead><tr><th>When</th><th>Test</th><th>Result</th><th>By</th></tr></thead><tbody>' + r.runs.map(function (x) {
             return '<tr><td class="small"><a href="#/tests/' + x.id + '">' + esc(App.date(x.started_at)) + '</a></td><td>' + esc((r.suites.find(function (s) { return s.id === x.suite; }) || {}).name || x.suite) + '</td><td>' + stChip(x.status) + '<div class="small muted">' + esc(sumText(x)) + '</div></td><td class="small">' + esc(x.by === 'schedule' ? 'Nightly' : x.by) + '</td></tr>';
           }).join('') + '</tbody></table>' : '<p class="muted">No tests run yet.</p>') + '</div>' +
           '<div class="card"><h2>Automatic</h2><label class="check"><input type="checkbox" id="t-nightly"' + (r.settings.nightly ? ' checked' : '') + '><span>Run all tests every night (around 03:00) and notify me when something fails</span></label>' +
           '<label class="check" style="margin-top:.7rem"><input type="checkbox" id="t-ext"' + (r.settings.external ? ' checked' : '') + '><span>The crawler also checks links to other websites</span></label></div></div>';
-        $('#t-all').addEventListener('click', function () { chain = r.suites.map(function (s) { return s.id; }); next(); });
+        tabClicks();
+        var audit = function () { return canSec ? App.api('POST', '/security/audit').catch(function () {}) : Promise.resolve(); };
+        $('#t-all').addEventListener('click', function () { chain = r.suites.map(function (s) { return s.id; }); audit().then(next); });
+        var ab = $('#t-audit', c); if (ab) ab.addEventListener('click', function (e) { App.busy(e.currentTarget, audit().then(function () { App.toast('Checking the packages. This takes a minute.', 'info'); list(); })); });
         var save = function () { App.api('PUT', '/tests/settings', { nightly: $('#t-nightly').checked, external: $('#t-ext').checked }).then(function () { App.toast('Saved'); }).catch(App.fail); };
         $('#t-nightly').addEventListener('change', save); $('#t-ext').addEventListener('change', save);
         clearTimeout(timer);
-        if (r.running) timer = setTimeout(list, 1500);
+        if (r.running || (sec && sec.running)) timer = setTimeout(list, 1500);
         else if (chain.length) next();
       });
     }
@@ -1270,6 +1296,13 @@
       box.innerHTML = '<div class="row"><h2 style="margin:0">' + (site ? esc(App.t('Website updates')) + ' <span class="muted small" translate="no">' + esc(u.installed.name || '') + '</span>' : 'CMS updates') + '</h2>' + (j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet')) + '</div>' +
         (site ? '<p class="muted small">Updates the website to the newest version in its repository (git, fast-forward only), installs its packages when they changed, and restarts the server. If the new version does not start, the previous one is put back by itself.</p>' + (u.installed.dirty && u.installed.dirty.length ? '<p class="unsaved-note">' + esc(App.t('Files on the server have changes that are not in git: {}. Commit and push them, or undo them, before updating.', u.installed.dirty.slice(0, 6).join(', '))) + '</p>' : '')
           : '<p class="muted small">Updates the CMS to the newest version in its repository: the new version is built, tried on a copy of this site, and installed when the server restarts. Your content, settings, uploads, own themes and modules are kept, and the previous version stays available to go back to.</p>') +
+        // packages that wait for the next start, or failed then (src/core/preflight.js)
+        (function (pk) {
+          if (!pk) return '';
+          var bad = ((pk.last && pk.last.results) || []).filter(function (x) { return x.code !== 0; });
+          return (pk.pending && pk.pending.length ? '<p class="small">' + chip(App.t('Packages are installed at the next start'), 'info') + '</p>' : '') +
+            (bad.length ? '<p class="unsaved-note">' + esc(App.t('Installing the packages failed at the last start ({}). Restart the server to try again.', bad.map(function (x) { return x.dir; }).join(', '))) + '</p><details><summary class="small">npm</summary><pre class="maint-log" translate="no">' + esc(bad.map(function (x) { return x.out; }).join('\n')) + '</pre></details>' : '');
+        })(u.packages) +
         '<div class="maint-vers"><div class="maint-ver"><span>Installed</span><b translate="no">' + esc(u.installed.version || '') + (u.installed.sha ? ' · ' + esc(u.installed.sha.slice(0, 7)) : '') + '</b></div>' +
         '<div class="maint-ver"><span>Newest in the repository</span><b translate="no">' + esc(latest) + '</b>' + (ck && ck.latest && ck.latest.message ? '<span class="small muted" translate="no">' + esc(ck.latest.message) + '</span>' : '') + '</div>' +
         '<div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo) + ' (' + esc(st.branch) + ')</b><span class="small muted">' + (st.has_token ? (st.token_from_env ? 'Access token from .env' : 'Access token stored (encrypted)') : 'No access token') + '</span></div></div>' +

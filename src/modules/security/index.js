@@ -26,7 +26,11 @@ const d = () => db.get();
 const { npm } = require('./npm');
 // the places with packages: the CMS itself and every custom module with a package.json
 function scopes() {
-  const out = [{ id: 'cms', name: 'Hemweb CMS', dir: config.ROOT }];
+  // a site that is a project of its own next to the CMS (modules/updates/site.js): the CMS's own folder, and the site's
+  const own = (() => { try { return require('../updates/site').applies(); } catch { return false; } })();
+  const siteName = () => { try { return JSON.parse(fs.readFileSync(path.join(config.ROOT, 'package.json'), 'utf8')).name || 'Website'; } catch { return 'Website'; } };
+  const out = own ? [{ id: 'cms', name: 'Hemweb CMS', dir: path.resolve(__dirname, '..', '..', '..') }, { id: 'site', name: siteName(), dir: config.ROOT }]
+    : [{ id: 'cms', name: 'Hemweb CMS', dir: config.ROOT }];
   const mods = path.join(config.ROOT, 'modules');
   try { for (const m of fs.readdirSync(mods)) if (fs.existsSync(path.join(mods, m, 'package.json'))) out.push({ id: 'module:' + m, name: m, dir: path.join(mods, m) }); } catch {}
   return out.filter((s) => fs.existsSync(path.join(s.dir, 'package.json')));
@@ -77,7 +81,7 @@ async function audit({ by = 'schedule' } = {}) {
     if (fresh.length) {
       const worst = SEV.find((s) => fresh.some((i) => i.severity === s));
       const names = [...new Set(fresh.map((i) => i.package))];
-      require('../notifications').send({ type: 'security', title: 'New vulnerability in {} package(s): {}', args: [String(names.length), names.slice(0, 4).join(', ') + (names.length > 4 ? ' …' : '')], body: `${worst} · ${[...new Set(fresh.map((i) => i.scope))].join(', ')}`, link: '#/security' });
+      require('../notifications').send({ type: 'security', title: 'New vulnerability in {} package(s): {}', args: [String(names.length), names.slice(0, 4).join(', ') + (names.length > 4 ? ' …' : '')], body: `${worst} · ${[...new Set(fresh.map((i) => i.scope))].join(', ')}`, link: '#/tests/security' });
     }
     return result;
   })().finally(() => { running = null; });
@@ -165,7 +169,7 @@ async function weekly(force = false) {
       (r.events.length ? `<p><strong>${esc(T('Security log'))}</strong></p><ul>${r.events.slice(0, 10).map((e) => `<li>${esc(T(e.label))}: ${e.count}</li>`).join('')}</ul>` : '');
     const template = { key: 'security_report', enabled: true, subject: T('Security report for {}', r.site || 'your site'), preheader: T('Packages, sign-ins and settings of the last 7 days'),
       design: mail.normalizeDesign({ settings: {}, blocks: [{ type: 'header', data: { title: '{{site.name}}', bg: '#17191E' } }, { type: 'heading', data: { text: T('Weekly security report') } },
-        { type: 'text', data: { html } }, ...(base ? [{ type: 'button', data: { button: { label: T('Open the full report'), url: base + '/admin/#/security' } } }] : [])] }) };
+        { type: 'text', data: { html } }, ...(base ? [{ type: 'button', data: { button: { label: T('Open the full report'), url: base + '/admin/#/tests/security' } } }] : [])] }) };
     const res = await mail.send('security_report', u.email, {}, { template });
     if (res.status === 'sent' || res.status === 'logged') sent++;
   }
@@ -177,7 +181,8 @@ module.exports = {
   id: 'security', name: 'Security', core: true,
   description: 'Daily check of the Node.js packages (npm audit) for the CMS and custom modules, and the security report.',
   permissions: { [PERM]: 'See the security report and package vulnerabilities' },
-  admin: [{ id: 'security', label: 'Security', icon: 'shield', perm: PERM, order: 94, group: 'Admin' }],
+  // no menu item of its own: the second tab of Tests (#/tests/security), one panel for the health of the site
+  admin: [],
   audit, report, weekly, parse,
 
   setup({ api }) {

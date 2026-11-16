@@ -46,7 +46,7 @@ function runModuleTests(m, onProgress) {
   const results = [];
   const groupOf = (file) => path.basename(file || '').replace(/\.test\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
   return new Promise((resolve) => {
-    const child = require('child_process').spawn(process.execPath, ['--test', `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', path.join(__dirname, 'node-reporter.mjs'), '--test-reporter-destination', 'stdout', ...files],
+    const child = require('child_process').spawn(process.execPath, ['--test', `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', require('url').pathToFileURL(path.join(__dirname, 'node-reporter.mjs')).href, '--test-reporter-destination', 'stdout', ...files],
       { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '', err = '', current = '';
     const seenFiles = new Set();
@@ -131,12 +131,22 @@ function run(suite, { by = 'schedule', external = false } = {}) {
     d().prepare('DELETE FROM test_runs WHERE id NOT IN (SELECT id FROM test_runs ORDER BY id DESC LIMIT 50)').run();
     running = null;
     if (io) io.to('admins').emit('tests:done', { id, suite, status });
-    if (status === 'fail' && by === 'schedule') {
+    if (status === 'fail' && (by === 'schedule' || by === AFTER_UPDATE)) {
       const prev = d().prepare("SELECT status FROM test_runs WHERE suite = ? AND id < ? AND status != 'running' ORDER BY id DESC LIMIT 1").get(suite, id);
       if (!prev || prev.status !== 'fail') require('../notifications').send({ type: 'tests', title: 'The nightly {} found problems', args: [all[suite].name], body: s.errors !== undefined ? `${s.errors} error(s) on ${s.pages} page(s)` : `${s.failed} of ${s.total} failed`, link: '#/tests/' + id });
     }
   })().catch((e) => { console.error('[tests]', e); running = null; });
   return id;
+}
+
+// every suite, one after the other (the nightly run, and after an update of the CMS or the website)
+const AFTER_UPDATE = 'after update';
+async function runAll(by, { external = false } = {}) {
+  for (const s of Object.keys(suites())) {
+    while (running) await new Promise((r) => setTimeout(r, 2000));
+    try { run(s, { by, external }); } catch { return; }
+    while (running) await new Promise((r) => setTimeout(r, 2000));
+  }
 }
 
 const row = (r, full) => r && ({ id: r.id, suite: r.suite, status: r.status, by: r.by, started_at: r.started_at, finished_at: r.finished_at, ms: r.ms,
@@ -147,8 +157,9 @@ module.exports = {
   id: 'tests', name: 'Tests', core: true,
   description: 'Unit tests, functional tests and a crawler that checks the whole website for errors; by hand or every night.',
   permissions: { [PERM]: 'Run the automated tests and the website crawler' },
-  admin: [{ id: 'tests', label: 'Tests', icon: 'check', perm: PERM, order: 95, group: 'Admin' }],
-  SUITES, run,
+  // with the packages and security as a second tab (the security module's report)
+  admin: [{ id: 'tests', label: 'Tests and security', icon: 'check', perm: [PERM, 'security.view'], order: 94, group: 'Admin' }],
+  SUITES, run, runAll, AFTER_UPDATE,
   migrations: [{
     id: 'tests_001', version: '1.7.0', description: 'Tests in the CMS: results of unit tests, functional tests and the crawler',
     up(d1) {
