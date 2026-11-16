@@ -578,3 +578,19 @@ dl.answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .maint-fix { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.2rem; }
 .maint-job { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .maint-log { max-height: 18rem; overflow: auto; background: var(--dark); color: #d7dbe0; padding: .8rem; border-radius: 10px; font-size: .78rem; white-space: pre-wrap; }
+
+/* media: image optimisation */
+.media-proc { margin-bottom: 1rem; padding: .9rem 1rem; }
+.media-proc b { display: inline-flex; align-items: center; gap: .4rem; }
+.media-proc b svg { width: 18px; height: 18px; color: var(--red); }
+.media-proc p svg { width: 16px; height: 16px; vertical-align: -3px; }
+.drop > svg { display: block; width: 30px; height: 30px; margin: 0 auto .4rem; color: var(--muted); }
+.media-proc .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.media-proc .err { color: var(--red-text); }
+.media-tile .meta .dim { display: block; font-size: .7rem; opacity: .8; }
+.spin { display: inline-block; width: .9em; height: .9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -.12em; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* image fields in panels and forms: drop a file on them */
+.img-field.drop-over { outline: 2px dashed var(--red); outline-offset: 3px; background: #fff5f5; border-radius: 8px; }
+.img-field.uploading { opacity: .55; pointer-events: none; }

@@ -307,8 +307,9 @@ module.exports = {
     const multer = require('multer');
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 10 } });
     api.post('/hemweb/files', rbac.requirePerm('pages.edit'), (req, res, next) => (managed() ? next() : res.status(404).json({ error: 'Not available' })),
-      upload.array('files', 10), (req, res) => {
-        const out = (req.files || []).map((f) => files.save(f, req.user.id));
+      upload.array('files', 10), async (req, res) => {
+        const out = [];
+        for (const f of req.files || []) out.push(await files.save(f, req.user.id));
         res.status(out.some((x) => !x.rejected) ? 201 : 400).json({ files: out });
       });
     api.post('/hemweb/done', rbac.requirePerm('pages.edit'), async (_req, res) => {

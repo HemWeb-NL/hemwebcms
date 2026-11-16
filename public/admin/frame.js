@@ -70,6 +70,79 @@
   }, true);
   D.addEventListener('submit', function (e) { e.preventDefault(); }, true);
 
+  // ---------- drag and drop images from the computer ----------
+  // on an image: replaces it; on a block: a new image block above or below it (whichever half you are over)
+  var dropMark = null, dropLabel = null, dropAt = null;
+  function hasFiles(e) { var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, 'Files') >= 0; }
+  function editableBlock(el) {
+    var b = blockOf(el);
+    while (b && locked[b.getAttribute('data-cms-owner')]) b = blockOf(b.parentElement);
+    return b && ed.canEdit(b.getAttribute('data-cms-owner')) ? b : null;
+  }
+  function blockIndex(b) {
+    var owner = b.getAttribute('data-cms-owner'), i = 0, n = -1;
+    D.querySelectorAll('[data-cms-owner="' + css(owner) + '"][data-cms-block]').forEach(function (x) { if (blockOf(x.parentElement) && blockOf(x.parentElement).getAttribute('data-cms-owner') === owner) return; if (x === b) n = i; i++; });
+    return n;
+  }
+  function clearDrop() {
+    if (dropMark) { dropMark.classList.remove('cms-drop-target'); dropMark = null; }
+    if (dropLabel) dropLabel.hidden = true;
+    var line = D.querySelector('.cms-drop-line'); if (line) line.hidden = true;
+    dropAt = null;
+  }
+  function label(text, x, y) {
+    if (!dropLabel) { dropLabel = D.createElement('div'); dropLabel.className = 'cms-drop-label'; D.body.appendChild(dropLabel); }
+    dropLabel.textContent = T(text); dropLabel.hidden = false;
+    dropLabel.style.left = (x + scrollX + 14) + 'px'; dropLabel.style.top = (y + scrollY + 14) + 'px';
+  }
+  function where(e) {
+    var field = e.target.closest && e.target.closest('[data-cms-field][data-cms-kind="image"]');
+    if (field) {
+      var fb = blockOf(field), owner = fb && fb.getAttribute('data-cms-owner');
+      if (fb && !locked[owner] && ed.canEdit(owner) && !field.classList.contains('cms-peer-lock')) return { field: field, ref: ref(field) };
+    }
+    var ins = e.target.closest && e.target.closest('[data-cms-insert]');
+    if (ins && !locked[ins.getAttribute('data-cms-insert')] && ed.canEdit(ins.getAttribute('data-cms-insert'))) return { owner: ins.getAttribute('data-cms-insert'), index: +ins.getAttribute('data-cms-index'), line: ins.getBoundingClientRect().top + ins.getBoundingClientRect().height / 2 };
+    var b = editableBlock(e.target);
+    if (!b) return null;
+    var r = b.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2, i = blockIndex(b);
+    if (i < 0) return null;
+    return { owner: b.getAttribute('data-cms-owner'), index: i + (after ? 1 : 0), line: after ? r.bottom : r.top, left: r.left, width: r.width };
+  }
+  D.addEventListener('dragover', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    var w = where(e);
+    if (!w) { clearDrop(); e.dataTransfer.dropEffect = 'none'; return; }
+    e.dataTransfer.dropEffect = 'copy';
+    if (w.field) {
+      if (dropMark !== w.field) { clearDrop(); dropMark = w.field; dropMark.classList.add('cms-drop-target'); }
+      var line0 = D.querySelector('.cms-drop-line'); if (line0) line0.hidden = true;
+      label('Drop to replace this image', e.clientX, e.clientY);
+    } else {
+      if (dropMark) { dropMark.classList.remove('cms-drop-target'); dropMark = null; }
+      var line = D.querySelector('.cms-drop-line');
+      if (!line) { line = D.createElement('div'); line.className = 'cms-drop-line'; D.body.appendChild(line); }
+      line.hidden = false;
+      line.style.top = (w.line + scrollY - 2) + 'px';
+      line.style.left = ((w.left || 0) + scrollX) + 'px'; line.style.width = (w.width || D.documentElement.clientWidth) + 'px';
+      label('Drop to add the image here', e.clientX, e.clientY);
+    }
+    dropAt = w;
+  });
+  D.addEventListener('dragleave', function (e) { if (!e.relatedTarget || e.relatedTarget === D.documentElement) clearDrop(); });
+  D.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    var w = where(e) || dropAt, files = e.dataTransfer.files;
+    clearDrop();
+    if (!w) return;
+    if (w.field) {
+      w.field.classList.add('cms-uploading');
+      ed.dropImage(w.ref, files).then(function () { w.field.classList.remove('cms-uploading'); });
+    } else ed.dropImages(w.owner, w.index, files);
+  });
+
   function select(block) {
     if (selected) selected.classList.remove('cms-selected');
     selected = block;

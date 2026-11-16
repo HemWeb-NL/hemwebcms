@@ -50,3 +50,11 @@
 .cms-frame .cms-peer-lock { position: relative; cursor: not-allowed; }
 .cms-frame .cms-peer::after { content: attr(data-cms-peer); position: absolute; z-index: 40; left: -2px; top: -2px; translate: 0 -100%; padding: 2px 6px; border-radius: 4px 4px 4px 0;
   background: var(--peer); color: #fff; font: 600 11px/1.3 'Figtree', system-ui, sans-serif; white-space: nowrap; pointer-events: none; }
+
+/* drag and drop images from the computer */
+.cms-frame .cms-drop-target { box-shadow: 0 0 0 3px #E10600, 0 0 0 9px rgba(225,6,0,.18) !important; filter: brightness(.92); }
+.cms-frame .cms-drop-line { position: absolute; z-index: 2147483000; height: 4px; border-radius: 2px; background: #E10600; box-shadow: 0 0 0 4px rgba(225,6,0,.18); pointer-events: none; }
+.cms-frame .cms-drop-label { position: absolute; z-index: 2147483001; padding: 6px 10px; border-radius: 6px; background: #22262D; color: #fff; font: 600 13px/1.2 system-ui, sans-serif; pointer-events: none; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.cms-frame .cms-drop-line[hidden], .cms-frame .cms-drop-label[hidden] { display: none; }
+.cms-frame .cms-uploading { opacity: .55; animation: cms-pulse 1s ease-in-out infinite; }
+@keyframes cms-pulse { 50% { opacity: .3; } }

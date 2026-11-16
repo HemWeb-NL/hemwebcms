@@ -278,6 +278,35 @@ test('Content', 'Uploaded files in the media library exist on disk', () => {
   return `${rows.length} files`;
 });
 
+test('Media', 'Image processing (WebP, enlarging, scaling down) works', async () => {
+  const images = require('../media/images');
+  if (!images.available()) throw warn('The sharp package could not be loaded: images are stored as uploaded, not converted to WebP');
+  const s = { ...images.DEFAULTS, min: 1600, factor: 2, max: 2560 };
+  assert.deepEqual(images.plan(500, 250, s, false), [1000, 500, 'upscaled'], 'at most twice as large');
+  assert.deepEqual(images.plan(1000, 500, s, false), [1600, 800, 'upscaled'], 'up to the minimum long edge');
+  assert.deepEqual(images.plan(4000, 2000, s, false), [2560, 1280, 'downscaled']);
+  assert.deepEqual(images.plan(2000, 1000, s, false), [2000, 1000, null], 'between the limits: same size');
+  assert.deepEqual(images.plan(100, 50, s, true), [100, 50, null], 'animations are not enlarged');
+  const sharp = require('sharp');
+  const png = await sharp({ create: { width: 120, height: 80, channels: 4, background: { r: 10, g: 20, b: 200, alpha: 0.5 } } }).png().toBuffer();
+  const r = await images.process(png, s);
+  assert.equal(r.mime, 'image/webp'); assert.deepEqual([r.width, r.height, r.action], [240, 160, 'upscaled']);
+  const m = await sharp(r.buffer).metadata();
+  assert.deepEqual([m.format, m.width, m.height, m.hasAlpha], ['webp', 240, 160, true]);
+  assert.equal(images.signature(Buffer.from('<?php echo 1; ?> padding')), null, 'not an image');
+  return 'sharp ' + sharp.versions.sharp + ', libvips ' + sharp.versions.vips;
+});
+test('Media', 'Images are optimised (WebP, sized)', () => {
+  const images = require('../media/images');
+  const n = images.pending().length, s = images.settings();
+  const notes = [];
+  if (!s.webp) notes.push('converting to WebP is switched off');
+  if (n) throw warn(`${n} image(s) from before are not optimised yet: Media → Optimise existing images` + (notes.length ? '; ' + notes.join('; ') : ''));
+  if (notes.length) throw warn(notes.join('; '));
+  const t = db().get().prepare("SELECT COUNT(*) n, SUM(CASE WHEN mime = 'image/webp' THEN 1 ELSE 0 END) w FROM media WHERE mime <> 'image/svg+xml'").get();
+  return `${t.w || 0} of ${t.n} images are WebP`;
+});
+
 // ===================== Languages =====================
 test('Languages', 'Interface texts are translated (English → Dutch)', () => {
   const ui = require('../../core/ui-i18n');

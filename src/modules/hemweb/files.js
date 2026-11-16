@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const config = require('../../core/config');
 const db = require('../../core/db');
 const svg = require('../../core/svg');
+const media = require('../media/images');
 
 const DOC_DIR = path.join(config.DATA_DIR, 'hemweb-files');
 const IMAGE = [
@@ -32,15 +33,14 @@ function saveSvg(text, name, userId) {
   return { kind: 'image', id: Number(r.lastInsertRowid), name: String(name), url: '/uploads/' + filename, size: buf.length };
 }
 
+// returns the result, or a promise of it for an image
 function save(file, userId) {
   const buf = file.buffer, name = String(file.originalname || 'file').slice(0, 200);
   if (/\.svg$/i.test(name) || svg.isSvg(buf)) return saveSvg(buf.toString('utf8'), /\.svg$/i.test(name) ? name : name + '.svg', userId);
-  const img = IMAGE.find((x) => x.test(buf));
-  if (img) {
-    const filename = `${slug(path.parse(name).name)}-${crypto.randomBytes(4).toString('hex')}.${img.ext}`;
-    fs.writeFileSync(path.join(config.UPLOAD_DIR, filename), buf);
-    const r = db.get().prepare('INSERT INTO media (filename, original, mime, size, alt, uploaded_by) VALUES (?,?,?,?,?,?)').run(filename, name, img.mime, buf.length, '', userId || null);
-    return { kind: 'image', id: Number(r.lastInsertRowid), name, url: '/uploads/' + filename, size: buf.length };
+  if (IMAGE.find((x) => x.test(buf)) || media.signature(buf)) {
+    // through the media library: converted to WebP and resized like every upload
+    return media.store(buf, name, userId).then((m) => ({ kind: 'image', id: Number(m.id), name, url: m.url, size: m.size }),
+      (e) => ({ rejected: true, name, reason: e.status ? e.message : 'The image could not be processed' }));
   }
   const ext = path.extname(name).slice(1).toLowerCase();
   if (!DOCS[ext]) return { rejected: true, name, reason: DOCS_NOTE };

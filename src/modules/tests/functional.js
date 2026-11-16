@@ -112,7 +112,8 @@ test('Website', 'robots.txt keeps search engines out of the CMS', async (c) => {
   assert.equal(r.status, 200); assert.match(r.text, /Disallow: \/admin/);
 });
 test('Website', 'Pages are compressed', async (c) => {
-  const r = await c.get('/', { headers: { 'Accept-Encoding': 'gzip, br' } });
+  // the home page itself: on a site with more languages "/" is only a redirect to it (no body to compress)
+  const r = await c.get(require('../../core/i18n').homeHref(), { headers: { 'Accept-Encoding': 'gzip, br' } });
   if (!/gzip|br|deflate/.test(r.headers.get('content-encoding') || '')) throw warn('Pages are sent uncompressed');
 });
 test('Website', 'Styles and scripts of the theme load and are cached', async (c) => {
@@ -293,10 +294,45 @@ test('Media', 'An image: upload, serve, refuse other files, delete', async (c) =
   assert.equal(r.status, 201, r.text); assert.equal(j.saved.length, 1); assert.equal(j.rejected.length, 1, 'a file that is not an image is refused');
   try {
     const f = await c.get(j.saved[0].url);
-    assert.equal(f.status, 200); assert.match(f.headers.get('content-type') || '', /image\/png/);
+    assert.equal(f.status, 200);
+    const webp = require('../media/images').available() && require('../media/images').settings().webp;
+    assert.match(f.headers.get('content-type') || '', webp ? /image\/webp/ : /image\/png/, webp ? 'the upload was converted to WebP' : '');
     assert.equal(f.headers.get('x-content-type-options'), 'nosniff');
   } finally { await c.api('DELETE', '/media/' + j.saved[0].id); }
   assert.equal((await c.get(j.saved[0].url)).status, 404, 'the file is removed');
+});
+
+test('Media', 'Uploads become WebP: small photos enlarged, large ones scaled down, the original kept', async (c) => {
+  const images = require('../media/images');
+  if (!images.available()) throw warn('Image processing is not available on this server (the sharp package could not be loaded): images are stored as uploaded');
+  const s = images.settings(), sharp = require('sharp');
+  const photo = (w, h) => sharp({ create: { width: w, height: h, channels: 3, background: { r: 200, g: 120, b: 40 } } })
+    .composite([{ input: Buffer.from(`<svg width="${w}" height="${h}"><circle cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 3}" fill="#246"/></svg>`) }]).jpeg({ quality: 90 }).toBuffer();
+  const small = await photo(300, 200), big = await photo(Math.min(8000, s.max + 600), Math.round(Math.min(8000, s.max + 600) / 2));
+  const fd = new FormData();
+  fd.append('files', new Blob([small], { type: 'image/jpeg' }), 'cms-self-test-small.jpg');
+  fd.append('files', new Blob([big], { type: 'image/jpeg' }), 'cms-self-test-large.jpg');
+  const r = await c.get('/admin/api/media', { method: 'POST', headers: c.internal, body: fd });
+  const j = JSON.parse(r.text);
+  assert.equal(r.status, 201, r.text);
+  try {
+    const [a, b] = j.saved;
+    const [ew, eh, act] = images.plan(300, 200, s, false);
+    assert.equal(a.width, ew, 'width of the small photo'); assert.equal(a.height, eh);
+    assert.equal(a.processed, act || (s.webp ? 'converted' : 'kept'));
+    assert.equal(Math.max(b.width, b.height), s.max, 'the large photo is scaled down to ' + s.max + ' px');
+    if (s.webp) for (const m of [a, b]) { assert.equal(m.mime, 'image/webp'); assert.match(m.filename, /\.webp$/); }
+    const meta = await sharp(Buffer.from(await (await fetch(c.base + b.url)).arrayBuffer())).metadata();
+    assert.equal(meta.width, b.width, 'the served file has the recorded size'); assert.ok(!meta.exif, 'no photo metadata (EXIF) in the public file');
+    if (s.keep_original) {
+      const o = await c.get('/admin/api/media/' + b.id + '/original', { headers: c.internal });
+      assert.equal(o.status, 200, 'the original can be downloaded'); assert.match(o.headers.get('content-type') || '', /image\/jpeg/);
+      assert.equal((await c.get('/admin/api/media/' + b.id + '/original')).status, 401, 'only for signed-in users');
+    }
+    return `${a.width}×${a.height} (${a.processed}), ${b.width}×${b.height} (${b.processed}); ${Math.round(big.length / 1024)} KB → ${Math.round(b.size / 1024)} KB`;
+  } finally {
+    for (const m of j.saved) await c.api('DELETE', '/media/' + m.id);
+  }
 });
 
 // ===================== Forms =====================

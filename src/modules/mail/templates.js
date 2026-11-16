@@ -93,7 +93,7 @@ const TYPES = {
     defaults: { src: '', alt: '' },
     render(d, { f, s, v }) {
       const img = d.src ? `<img src="${esc(abs(d.src, v))}" alt="${esc(d.alt)}" width="${s.width - 72}" style="display:block;width:100%;max-width:${s.width - 72}px;height:auto;border:0;border-radius:8px">`
-        : `<div style="padding:40px;background:#EDF0F3;border-radius:8px;text-align:center;font-family:${FONT};color:#5D636C">Click to choose an image</div>`;
+        : `<div style="padding:40px;background:#EDF0F3;border-radius:8px;text-align:center;font-family:${FONT};color:#5D636C">Click to choose an image, or drop one here</div>`;
       return `<td${f('src', 'image')} style="padding:12px 36px">${d.href ? `<a href="${esc(safeUrl(fill(d.href, v, { raw: true })))}">${img}</a>` : img}</td>`;
     },
   },
@@ -192,7 +192,13 @@ const lookup = (vars, path) => String(path || '').split('.').reduce((o, k) => (o
 const WHEN = /^[a-z0-9_.]{1,80}$/i;
 
 // Absolute URLs for images in emails
-function abs(src, v) { const s = safeUrl(src); return s.startsWith('/') ? (v.site?.url || '') + s : s; }
+// WebP images from the media library go to e-mails as JPEG/PNG (Outlook on Windows cannot show WebP): /uploads/email/<name>
+function abs(src, v) {
+  let s = safeUrl(src);
+  const m = /^\/uploads\/([a-z0-9-]+)\.webp$/i.exec(s);
+  if (m) s = '/uploads/email/' + m[1];
+  return s.startsWith('/') ? (v.site?.url || '') + s : s;
+}
 
 function normalizeDesign(design) {
   const settings = normData(SETTINGS_FIELDS, design?.settings || {});

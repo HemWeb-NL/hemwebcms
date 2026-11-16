@@ -27,7 +27,8 @@
     globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20', refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5', indent: 'M3 8l4 4-4 4M11 6h10M11 12h10M11 18h10', outdent: 'M7 8l-4 4 4 4M11 6h10M11 12h10M11 18h10',
     lock: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', palette: 'M12 22a10 10 0 1 1 10-10c0 2.5-2 3-3.5 3H16a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 22zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01', history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3', link: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1',
     inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
-    external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3', check: 'M20 6L9 17l-5-5', map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01'
+    external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3', check: 'M20 6L9 17l-5-5', map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
+    sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z', alert: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01'
   };
   App.icon = function (n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || P.file) + '"/></svg>'; };
 
@@ -682,16 +683,38 @@
       load();
     });
   };
+  // image files out of a drop (or a file input); other files are left out
+  App.imageFiles = function (list) {
+    return Array.prototype.filter.call(list || [], function (f) { return /^image\/(jpeg|png|gif|webp|avif)$/i.test(f.type) || (!f.type && /\.(jpe?g|png|gif|webp|avif)$/i.test(f.name)); });
+  };
+  // a drag that carries files (not text or a link being dragged inside the page)
+  App.dragHasFiles = function (e) { var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, 'Files') >= 0; };
+  // upload to the media library (converted to WebP and sized by the server); resolves with the saved images
+  App.uploadImages = function (files) {
+    var list = Array.prototype.slice.call(files || [], 0, 10);
+    if (!list.length) return Promise.resolve([]);
+    var fd = new FormData(); list.forEach(function (f) { fd.append('files', f); });
+    return App.api('POST', '/media', fd).then(function (r) {
+      r.rejected.forEach(function (x) { App.toast(x.name + ': ' + x.reason, 'err'); });
+      return r.saved;
+    }, function (e) {
+      (e.data && e.data.rejected || []).forEach(function (x) { App.toast(x.name + ': ' + x.reason, 'err'); });
+      if (!(e.data && e.data.rejected && e.data.rejected.length)) App.toast(e.message, 'err');
+      return [];
+    });
+  };
+  // a file dropped anywhere else must not open in the tab (and lose unsaved typing)
+  ['dragover', 'drop'].forEach(function (type) {
+    window.addEventListener(type, function (e) { if (!e.defaultPrevented && App.dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+  });
   App.uploader = function (drop, done) {
     var send = function (files) {
       if (!files.length) return;
-      var fd = new FormData(); Array.prototype.forEach.call(files, function (f) { fd.append('files', f); });
       drop.classList.add('over');
-      App.api('POST', '/media', fd).then(function (r) {
-        r.rejected.forEach(function (x) { App.toast(x.name + ': ' + x.reason, 'err'); });
-        if (r.saved.length) App.toast(r.saved.length + ' image(s) uploaded');
-        done(r.saved);
-      }).catch(function (e) { App.toast(e.message, 'err'); }).finally(function () { drop.classList.remove('over'); });
+      App.uploadImages(files).then(function (saved) {
+        if (saved.length) App.toast(saved.length + ' image(s) uploaded');
+        done(saved);
+      }).finally(function () { drop.classList.remove('over'); });
     };
     drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
     drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });

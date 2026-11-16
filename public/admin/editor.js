@@ -32,7 +32,7 @@
       case 'number': return '<label class="field">' + label + '<input type="number" data-p="' + p + '" value="' + esc(v) + '"></label>';
       case 'checkbox': return '<label class="switch field"><input type="checkbox" data-p="' + p + '"' + (v ? ' checked' : '') + '>' + esc(f.label) + '</label>';
       case 'color': return '<div class="field">' + label + '<div class="color-row"><input type="color" data-p="' + p + '" data-pair value="' + esc(/^#[0-9a-f]{6}$/i.test(v || '') ? v : (/^#[0-9a-f]{6}$/i.test(f.placeholder || '') ? f.placeholder : '#000000')) + '"' + (f.label ? ' aria-label="' + esc(f.label) + '"' : '') + '><input type="text" data-p="' + p + '" value="' + esc(v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + ' spellcheck="false">' + (f.clearable ? '<button type="button" class="icon-btn" data-clear-color title="Back to the theme colour">' + App.icon('x') + '</button>' : '') + '</div>' + hint + '</div>';
-      case 'image': return '<div class="field">' + label + '<div class="img-field" data-p="' + p + '" data-kind="image">' + (v ? '<img src="' + esc(v) + '" alt="">' : '<span class="muted small">No image</span>') + '<button type="button" class="btn btn-sm" data-pick>Choose</button>' + (v ? '<button type="button" class="btn btn-sm btn-ghost" data-clear>Remove</button>' : '') + '</div></div>';
+      case 'image': return '<div class="field">' + label + '<div class="img-field" data-p="' + p + '" data-kind="image">' + (v ? '<img src="' + esc(v) + '" alt="">' : '<span class="muted small">No image: drop one here</span>') + '<button type="button" class="btn btn-sm" data-pick>Choose</button>' + (v ? '<button type="button" class="btn btn-sm btn-ghost" data-clear>Remove</button>' : '') + '</div></div>';
       case 'link': return '<fieldset class="field link-field" data-p="' + p + '" data-kind="link"><legend>' + esc(f.label) + '</legend><div class="form"><input placeholder="Button text" data-link="label" value="' + esc(v && v.label) + '">' + F.linkTarget(v && v.url, ctx.pages || App.pageList) + '</div></fieldset>';
       // an address only (a page of the site, or typed): stored as a string
       case 'url': return '<div class="field link-field" data-p="' + p + '" data-kind="url">' + label + '<div class="form">' + F.linkTarget(v || '', ctx.pages || App.pageList) + '</div>' + hint + '</div>';
@@ -96,6 +96,24 @@
       var k = el.getAttribute('data-p');
       clearTimeout(timers[k]);
       timers[k] = setTimeout(function () { send(el); }, el.tagName === 'SELECT' || el.type === 'checkbox' ? 0 : 180);
+    });
+    // drop an image file on an image field: uploaded (WebP, sized) and set
+    var imgHost = function (e) { var h = e.target.closest && e.target.closest('[data-kind=image]'); return h && root.contains(h) ? h : null; };
+    root.addEventListener('dragover', function (e) {
+      var h = imgHost(e); if (!h || !App.dragHasFiles(e)) return;
+      e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; h.classList.add('drop-over');
+    });
+    root.addEventListener('dragleave', function (e) { var h = imgHost(e); if (h && !h.contains(e.relatedTarget)) h.classList.remove('drop-over'); });
+    root.addEventListener('drop', function (e) {
+      var h = imgHost(e); if (!h || !App.dragHasFiles(e)) return;
+      e.preventDefault(); h.classList.remove('drop-over');
+      var files = App.imageFiles(e.dataTransfer.files);
+      if (!files.length) { App.toast('Drop an image (jpg, png, gif, webp or avif)', 'err'); return; }
+      h.classList.add('uploading');
+      App.uploadImages(files.slice(0, 1)).then(function (saved) {
+        h.classList.remove('uploading');
+        if (saved[0]) live.set(pathOf(h), saved[0].url).then(opts.after).then(function () { if (opts.rebuild) opts.rebuild(); }).catch(function () {});
+      });
     });
     root.addEventListener('focusin', function (e) { var el = target(e.target); if (el) live.focus(pathOf(el)); });
     root.addEventListener('focusout', function (e) { var el = target(e.target); if (el && !(e.relatedTarget && el.contains(e.relatedTarget))) live.focus(null); });
@@ -274,6 +292,41 @@
       fieldBlur: function (r) { var d = docs[r && r.owner]; if (d) d.live.focus(null); },
       fieldInput: function (r, value) { var d = docs[r.owner]; if (d) d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), value).catch(function () {}); },
       pickImage: function (r) { var d = docs[r.owner]; if (!d) return; App.pickMedia().then(function (url) { if (url) d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), url).catch(function () {}); }); },
+      // drag and drop from the computer into the page: on an image it replaces it, elsewhere new image blocks are added
+      dropImage: function (r, files) {
+        var d = docs[r.owner]; if (!d) return Promise.resolve();
+        status('Uploading…');
+        return App.uploadImages(App.imageFiles(files).slice(0, 1)).then(function (saved) {
+          status('All changes saved');
+          if (saved[0]) return d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), saved[0].url).catch(function () {});
+        });
+      },
+      dropImages: function (owner, index, files) {
+        var d = docs[owner]; if (!d) return Promise.resolve();
+        var list = App.imageFiles(files);
+        if (!list.length) { App.toast('Drop an image (jpg, png, gif, webp or avif)', 'err'); return Promise.resolve(); }
+        var t = typeMap.image;
+        if (!t || (t.fields || []).every(function (f) { return f.name !== 'src'; })) { App.toast('Drop the image on an image in the page', 'err'); return Promise.resolve(); }
+        status('Uploading…');
+        return App.uploadImages(list).then(function (saved) {
+          status('All changes saved');
+          if (!saved.length) return;
+          var first = null;
+          return saved.reduce(function (p, m, i) {
+            return p.then(function () {
+              var data = clone(t.defaults || {}); data.src = m.url;
+              var blk = { id: rid(), type: 'image', data: data };
+              first = first || blk.id;
+              return d.live.op({ t: 'ins', path: BASE(owner), index: index + i, v: blk });
+            });
+          }, Promise.resolve()).then(function () {
+            App.toast(saved.length > 1 ? saved.length + ' images added' : 'Image added: add an alternative text in the panel', 'info');
+            selected = { doc: owner, id: first }; showBlockPanel();
+            setTimeout(function () { if (frameWin) frameWin.CMSFrame.select(owner, first); }, 250);
+          }).catch(function () {});
+        });
+      },
+      canEdit: function (owner) { return !!docs[owner]; },
       editLink: function (r) {
         var d = docs[r.owner]; if (!d) return;
         var path = BASE(r.owner).concat([r.block, 'data'], segs(r.path));

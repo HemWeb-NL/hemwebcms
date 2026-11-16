@@ -204,7 +204,7 @@ test('Claude builds features: admin API, uploaded files and custom modules', asy
     assert.match((await run('read_document', { id: list.documents[0].id })).result.text, /Croissant € 1,80/);
     assert.match((await run('read_document', { id: list.documents[1].id })).result.text, /2611 tot 2629/);
     const img = (await run('view_image', { id: list.images[0].id })).result;
-    assert.equal(img.image.mime, 'image/png'); assert.ok(img.image.data.length > 20);
+    assert.equal(img.image.mime, 'image/webp', 'images from the chat are converted like every upload'); assert.ok(img.image.data.length > 20);
 
     // a logo the AI designs: cleaned SVG in the media library, shown as the site logo
     const noBox = await run('create_logo', { svg: '<svg><circle r="1"/></svg>' });

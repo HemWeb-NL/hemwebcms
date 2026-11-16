@@ -43,7 +43,14 @@ function settings() {
 }
 const publicSettings = () => { const s = settings(); return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, auto_check: s.auto_check, auto_install: s.auto_install }; };
 const github = (repo) => { const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(repo); return m && { owner: m[1], name: m[2] }; };
-const mode = () => fs.existsSync(path.join(config.ROOT, 'src')) ? (fs.existsSync(path.join(config.ROOT, '.git')) ? 'git' : 'source') : 'built';
+// the folder this CMS's code runs from (known for the source files: src/modules/updates)
+const CODE_DIR = path.basename(path.dirname(__dirname)) === 'modules' && path.basename(path.resolve(__dirname, '..', '..')) === 'src' ? path.resolve(__dirname, '..', '..', '..') : null;
+// 'external' (HEMWEB_CMS_EXTERNAL=1): whoever starts the CMS runs its code from another folder than the site
+// (HEMWEB_ROOT), as HemWeb's own site does: an update installed in the site folder would never run, so the
+// code is updated where it lives instead
+const mode = () => process.env.HEMWEB_CMS_EXTERNAL === '1' ? 'external'
+  : fs.existsSync(path.join(config.ROOT, 'src')) ? (fs.existsSync(path.join(config.ROOT, '.git')) ? 'git' : 'source') : 'built';
+const externalError = () => `This CMS runs from the files in ${CODE_DIR || 'its own folder'}, not from the site folder: update those files there (for example with git pull) and restart the site`;
 
 // git with the token in its environment (never on the command line or in a URL)
 function gitEnv(token) {
@@ -157,6 +164,7 @@ async function trial(dist) {
 }
 
 function update({ by, restart = true, allowOlder = false } = {}) {
+  if (mode() === 'external') throw err(400, externalError());
   newJob(by);
   (async () => {
     const s = settings();
@@ -172,6 +180,7 @@ function update({ by, restart = true, allowOlder = false } = {}) {
       return;
     }
     if (m === 'source') throw new Error('This CMS runs from source files without git: update it by hand or install the built version');
+    if (m === 'external') throw new Error(externalError());
     const id = Date.now().toString(36), dir = path.join(WORK(), 'src-' + id);
     fs.rmSync(WORK() + '/staged-old', { recursive: true, force: true });
     for (const f of fs.existsSync(WORK()) ? fs.readdirSync(WORK()) : []) if (f.startsWith('src-')) fs.rmSync(path.join(WORK(), f), { recursive: true, force: true });
@@ -233,7 +242,7 @@ module.exports = {
           } catch (e) { console.error('[updates] check:', e.message); }
         }
         const c = db.getSetting('cms_update_check', null);
-        if (s.auto_install && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
+        if (s.auto_install && mode() !== 'external' && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
           try { update({ by: 'automatic update' }); } catch {}
         }
       }, 10 * 60e3).unref();
@@ -252,7 +261,8 @@ module.exports = {
       }
       res.json({ installed: inst, mode: mode(), settings: publicSettings(), check: ck, job: view(), last: db.getSetting('cms_update_last', null),
         pending: pending && { state: pending.state, from: pending.from, to: pending.to }, history: (updater.read(updater.paths().history) || []).slice(0, 10).map((h) => ({ state: h.state, from: h.from, to: h.to, sha: h.sha, at: h.at, error: h.error, by: h.by })),
-        can_restore: (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
+        code_dir: mode() === 'external' ? CODE_DIR : null,
+        can_restore: mode() !== 'external' && (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
     });
     api.post('/updates/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await check()); } catch (e) { next(e); } });
     api.post('/updates/install', rbac.requirePerm(PERM), (req, res, next) => {
@@ -260,6 +270,7 @@ module.exports = {
     });
     api.get('/updates/job', rbac.requirePerm(PERM), (_req, res) => res.json({ job: view() }));
     api.post('/updates/restore', rbac.requirePerm(PERM), (req, res) => {
+      if (mode() === 'external') return res.status(400).json({ error: externalError() });
       fs.mkdirSync(WORK(), { recursive: true });
       fs.writeFileSync(updater.paths().file, JSON.stringify({ state: 'rollback', by: req.user.email }));
       res.status(202).json(require('../security/maintenance').restartServer(req.user.name || req.user.email));

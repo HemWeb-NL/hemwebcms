@@ -85,7 +85,7 @@ const BLOCKS = {
     defaults: { src: '', alt: '', caption: '' },
     render(d, { f, h }) {
       return `<section class="sec b-image"><figure class="wrap ${d.wide ? '' : 'wrap-narrow'}">
-  <div class="b-image__frame"${f('src', 'image')}>${d.src ? h.img(d.src, d.alt) : '<span class="cms-ph">Click to choose an image</span>'}</div>
+  <div class="b-image__frame"${f('src', 'image')}>${d.src ? h.img(d.src, d.alt) : '<span class="cms-ph">Click to choose an image, or drop one here</span>'}</div>
   ${d.caption || f('caption') ? `<figcaption${f('caption')}>${h.esc(d.caption)}</figcaption>` : ''}
 </figure></section>`;
     },

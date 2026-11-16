@@ -325,18 +325,60 @@
 
   // =========================== Media ===========================
   V.media = { title: 'Media', render: function (c) {
-    c.innerHTML = '<div class="drop" id="drop">' + I('image') + '<p>Drop images here or <label class="btn btn-sm">choose files<input type="file" accept="image/*" multiple hidden></label></p><small>JPG, PNG, GIF, WebP or AVIF, up to 10 MB each.</small></div><div class="media-grid" id="grid" style="margin-top:1.25rem"></div>';
-    var grid = $('#grid', c), items = [];
-    function load() { return App.api('GET', '/media').then(function (r) { items = r.media; grid.innerHTML = items.map(function (m) { return '<button class="media-tile" data-id="' + m.id + '"><img src="' + esc(m.url) + '" alt="' + esc(m.alt) + '" loading="lazy"><div class="meta">' + esc(m.original || m.filename) + '</div></button>'; }).join('') || '<p class="muted">No images yet.</p>'; }); }
-    App.uploader($('#drop', c), load);
+    c.innerHTML = '<div class="card media-proc" id="proc"></div><div class="drop" id="drop">' + I('image') + '<p>Drop images here or <label class="btn btn-sm">choose files<input type="file" accept="image/*" multiple hidden></label></p><small>JPG, PNG, GIF, WebP or AVIF, up to 20 MB each.</small></div><div class="media-grid" id="grid" style="margin-top:1.25rem"></div>';
+    var grid = $('#grid', c), proc = $('#proc', c), items = [], poll = null;
+    var kb = function (n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+    var fmt = function (mime) { return String(mime || '').replace('image/', '').replace('svg+xml', 'svg').replace('jpeg', 'jpg').toUpperCase(); };
+    var dims = function (w, h) { return w && h ? w + ' × ' + h : ''; };
+    function load() { return App.api('GET', '/media').then(function (r) { items = r.media; grid.innerHTML = items.map(function (m) { return '<button class="media-tile" data-id="' + m.id + '"><img src="' + esc(m.url) + '" alt="' + esc(m.alt) + '" loading="lazy"><div class="meta">' + esc(m.original || m.filename) + '<span class="dim" translate="no">' + esc([fmt(m.mime), dims(m.width, m.height)].filter(Boolean).join(' · ')) + '</span></div></button>'; }).join('') || '<p class="muted">No images yet.</p>'; }); }
+    function drawProc(st) {
+      var s = st.settings, j = st.job;
+      if (!st.available) { proc.innerHTML = '<p class="small">' + I('alert') + ' <span>Image processing is not available on this server: images are stored as uploaded.</span></p>'; return; }
+      var what = s.webp ? 'Uploads are converted to WebP.' : 'Uploads keep their format.';
+      var up = s.min && s.factor > 1 ? '<span class="chip">' + esc('Enlarged to at least ' + s.min + ' px (at most ×' + s.factor + ')') + '</span>' : '<span class="chip">Not enlarged</span>';
+      proc.innerHTML = '<div class="row" style="align-items:center;gap:.75rem;flex-wrap:wrap"><div class="grow"><b>' + I('sparkle') + ' <span>Image optimisation</span></b><p class="small muted" style="margin:.2rem 0 0">' + esc(what) + '</p><div class="chips" style="margin-top:.4rem">' + up +
+        '<span class="chip">' + esc('Scaled down to at most ' + s.max + ' px') + '</span><span class="chip">' + esc('Quality ' + s.quality) + '</span><span class="chip">' + (s.keep_original ? 'Originals kept' : 'Originals not kept') + '</span></div></div>' +
+        (j.running ? '<div class="small"><span class="spin"></span> <span>' + esc('Optimising images: ' + j.done + ' of ' + j.total) + '</span></div>'
+          : st.pending ? '<button class="btn btn-red btn-sm" id="opt">' + I('sparkle') + '<span>' + esc('Optimise existing images (' + st.pending + ')') + '</span></button>' : '') +
+        '<button class="btn btn-ghost btn-sm" id="proc-set">' + I('sliders') + 'Settings</button></div>' +
+        (!j.running && j.finished && j.total ? '<p class="small muted" style="margin:.5rem 0 0"><span>' + esc(j.saved > 0 ? (j.done - j.errors.length) + ' image(s) optimised, ' + kb(j.saved) + ' saved' : (j.done - j.errors.length) + ' image(s) optimised') + '</span>' + (j.errors.length ? ' · <span class="err">' + esc(j.errors.length + ' could not be converted') + '</span>' : '') + '</p>' : '');
+      if (j.running && !poll) poll = setInterval(function () { if (!document.body.contains(proc)) { clearInterval(poll); poll = null; return; } refresh(); }, 1200);
+      if (!j.running && poll) { clearInterval(poll); poll = null; load(); }
+      var opt = $('#opt', proc);
+      if (opt) opt.addEventListener('click', function () {
+        App.confirm('Convert the ' + st.pending + ' images uploaded earlier with these settings? Pages that use them are updated and the old addresses keep working.', 'Optimise').then(function (ok) {
+          if (ok) App.api('POST', '/media/optimise', {}).then(drawProc).catch(App.fail);
+        });
+      });
+      $('#proc-set', proc).addEventListener('click', function () {
+        App.prompt('Image optimisation', [
+          { name: 'webp', label: 'Format', options: [['1', 'Convert to WebP'], ['0', 'Keep the uploaded format']], value: s.webp ? '1' : '0' },
+          { name: 'min', label: 'Enlarge small images to (px, long side)', type: 'number', value: String(s.min), hint: '0 = never enlarge. Enlarging makes images sharp on large and high-resolution screens; it cannot add detail that is not there.' },
+          { name: 'factor', label: 'Enlarge at most', options: [['1', 'Never'], ['1.5', '×1.5'], ['2', '×2'], ['3', '×3'], ['4', '×4']], value: String(s.factor) },
+          { name: 'max', label: 'Scale large images down to (px, long side)', type: 'number', value: String(s.max) },
+          { name: 'quality', label: 'Quality (40–100)', type: 'number', value: String(s.quality), hint: '82 is a good balance between sharpness and file size.' },
+          { name: 'keep_original', label: 'Originals', options: [['1', 'Keep the original (not public)'], ['0', 'Do not keep']], value: s.keep_original ? '1' : '0' },
+        ], 'Save').then(function (v) {
+          if (!v) return;
+          App.api('PUT', '/media/processing', { webp: v.webp === '1', min: +v.min, factor: +v.factor, max: +v.max, quality: +v.quality, keep_original: v.keep_original === '1' })
+            .then(function (r) { App.toast('Saved'); drawProc(r); }).catch(App.fail);
+        });
+      });
+    }
+    function refresh() { return App.api('GET', '/media/processing').then(drawProc).catch(function () { proc.hidden = true; }); }
+    App.uploader($('#drop', c), function () { load(); refresh(); });
     grid.addEventListener('click', function (e) {
       var t = e.target.closest('[data-id]'); if (!t) return;
       var m = items.find(function (x) { return x.id === +t.getAttribute('data-id'); });
-      var md = App.modal(m.original || m.filename, '<img src="' + esc(m.url) + '" alt="" style="max-height:50vh;margin:auto;border-radius:10px"><div class="form" style="margin-top:1rem"><label class="field"><span>Address</span><div class="copy"><input readonly value="' + esc(m.url) + '"></div></label><label class="field"><span>Alternative text</span><input id="alt" value="' + esc(m.alt) + '"></label><p class="small muted">' + Math.round(m.size / 1024) + ' KB · ' + esc(m.mime) + ' · ' + esc(App.date(m.created_at)) + '</p></div>',
-        { foot: '<button class="btn btn-danger" id="m-del">Delete</button><span class="grow"></span><button class="btn" data-close>Close</button><button class="btn btn-red" id="m-save">Save</button>' });
+      var how = { upscaled: 'Enlarged from {}', downscaled: 'Scaled down from {}', converted: 'Converted from {}' }[m.processed];
+      var info = '<p class="small muted">' + esc([fmt(m.mime), dims(m.width, m.height), kb(m.size), App.date(m.created_at)].filter(Boolean).join(' · ')) + '</p>' +
+        (how && m.original_mime ? '<p class="small muted">' + esc(how.replace('{}', [fmt(m.original_mime), dims(m.original_width, m.original_height), kb(m.original_size)].filter(Boolean).join(' · '))) + '</p>' : '');
+      var md = App.modal(m.original || m.filename, '<img src="' + esc(m.url) + '" alt="" style="max-height:50vh;max-width:100%;width:auto;display:block;margin:auto;border-radius:10px"><div class="form" style="margin-top:1rem"><label class="field"><span>Address</span><div class="copy"><input readonly value="' + esc(m.url) + '"></div></label><label class="field"><span>Alternative text</span><input id="alt" value="' + esc(m.alt) + '"></label>' + info + '</div>',
+        { foot: '<button class="btn btn-danger" id="m-del">Delete</button>' + (m.has_original ? '<a class="btn btn-ghost" href="/admin/api/media/' + m.id + '/original" download>' + I('download') + 'Download original</a>' : '') + '<span class="grow"></span><button class="btn" data-close>Close</button><button class="btn btn-red" id="m-save">Save</button>' });
       $('#m-save', md.el).addEventListener('click', function () { App.api('PUT', '/media/' + m.id, { alt: $('#alt', md.el).value }).then(function () { md.close(); App.toast('Saved'); load(); }).catch(App.fail); });
       $('#m-del', md.el).addEventListener('click', function () { App.confirm('Delete this image? Pages that use it will show an empty spot.', 'Delete', true).then(function (ok) { if (ok) App.api('DELETE', '/media/' + m.id).then(function () { md.close(); load(); }).catch(App.fail); }); });
     });
+    refresh();
     return load();
   } };
 
@@ -1219,8 +1261,9 @@
         '<div class="maint-ver"><span>Newest in the repository</span><b translate="no">' + esc(latest) + '</b>' + (ck && ck.latest && ck.latest.message ? '<span class="small muted" translate="no">' + esc(ck.latest.message) + '</span>' : '') + '</div>' +
         '<div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo) + ' (' + esc(st.branch) + ')</b><span class="small muted">' + (st.has_token ? (st.token_from_env ? 'Access token from .env' : 'Access token stored (encrypted)') : 'No access token') + '</span></div></div>' +
         (u.mode === 'source' ? '<p class="unsaved-note">This CMS runs from source files without git; it cannot update itself.</p>' : '') +
+        (u.mode === 'external' ? '<p class="unsaved-note">This CMS runs from its own folder, not from the site folder, so it cannot update itself here. Update that folder (for example with git pull) and restart the site.</p><p class="small muted" translate="no" style="word-break:break-all">' + esc(u.code_dir || '') + '</p>' : '') +
         '<div class="row"><button class="btn" id="upd-check"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Check for updates</button>' +
-        '<button class="btn ' + (avail ? 'btn-red' : '') + '" id="upd-go"' + (j || u.mode === 'source' ? ' disabled' : '') + '>' + I('download') + 'Update now</button>' +
+        '<button class="btn ' + (avail ? 'btn-red' : '') + '" id="upd-go"' + (j || u.mode === 'source' || u.mode === 'external' ? ' disabled' : '') + '>' + I('download') + 'Update now</button>' +
         (u.can_restore ? '<button class="btn btn-ghost" id="upd-back"' + (j ? ' disabled' : '') + '>Restore previous version</button>' : '') + '<button class="btn btn-ghost right" id="upd-set">' + I('sliders') + 'Settings</button></div>' +
         (last ? '<div class="maint-job"><div class="row"><b>Last update</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + '</span></div>' +
           (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '') +
