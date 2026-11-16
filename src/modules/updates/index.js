@@ -1,0 +1,280 @@
+'use strict';
+/*
+ * CMS updates (System → CMS updates, permission system.update): updates the base CMS to the newest version in its
+ * repository.
+ *
+ *   check    the newest commit of the branch (git ls-remote; on GitHub also its version, date and message)
+ *   update   a job: download the source (git clone --depth 1, or the GitHub tarball when git is missing),
+ *            npm ci, npm run build (minified + obfuscated dist), npm install of the runtime packages next to it,
+ *            check that the packages load, and a trial start of the new version on a copy of the database
+ *            (migrations run on the copy, the home page and the CMS must open). Only then it is staged and the
+ *            CMS restarts: core/updater.js puts the new files in place before anything loads, keeps the old ones
+ *            in data/cms-backups/, and puts them back if the new version does not start three times.
+ *   restore  puts the previous version back (and restarts)
+ * A site that runs from a git checkout (source) is updated with git pull + npm ci instead.
+ * The repository and an access token (encrypted) are set in the CMS or in .env (CMS_REPO_URL, CMS_REPO_BRANCH,
+ * CMS_REPO_TOKEN). Daily check with a notification; installing at night is optional.
+ */
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
+const config = require('../../core/config');
+const db = require('../../core/db');
+const rbac = require('../../core/rbac');
+const security = require('../../core/security');
+const updater = require('../../core/updater');
+const migrator = require('../../core/migrator');
+const { npm } = require('../security/npm');
+
+const PERM = 'system.update';
+const DEFAULT_REPO = 'https://github.com/SourceCodeAndStuff/hemwebcms';
+const WORK = () => path.join(config.DATA_DIR, 'cms-update');
+const err = (status, message) => Object.assign(new Error(message), { status });
+let job = null, io = null;
+
+// ---------- settings ----------
+function settings() {
+  const s = db.getSetting('cms_update', {}) || {};
+  return { repo: s.repo || process.env.CMS_REPO_URL || DEFAULT_REPO, branch: s.branch || process.env.CMS_REPO_BRANCH || 'main', token: s.token ? security.decrypt(s.token) : (process.env.CMS_REPO_TOKEN || ''),
+    token_from_env: !s.token && !!process.env.CMS_REPO_TOKEN, auto_check: s.auto_check !== false, auto_install: !!s.auto_install };
+}
+const publicSettings = () => { const s = settings(); return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, auto_check: s.auto_check, auto_install: s.auto_install }; };
+const github = (repo) => { const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(repo); return m && { owner: m[1], name: m[2] }; };
+const mode = () => fs.existsSync(path.join(config.ROOT, 'src')) ? (fs.existsSync(path.join(config.ROOT, '.git')) ? 'git' : 'source') : 'built';
+
+// git with the token in its environment (never on the command line or in a URL)
+function gitEnv(token) {
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never' };
+  if (token) Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64') });
+  return env;
+}
+function git(args, { cwd, token, log, timeout = 10 * 60e3 } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn('git', args, { cwd, env: gitEnv(token), windowsHide: true });
+    let out = '';
+    const add = (x) => { const t = x.toString(); out += t; if (log) log(t.replace(/(Authorization: )\S+ \S+/gi, '$1***')); };
+    child.stdout.on('data', add); child.stderr.on('data', add);
+    const t = setTimeout(() => child.kill('SIGKILL'), timeout);
+    child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: e.message, missing: e.code === 'ENOENT' }); });
+    child.on('close', (code) => { clearTimeout(t); resolve({ code, out }); });
+  });
+}
+async function gh(pathname, token) {
+  const r = await fetch('https://api.github.com' + pathname, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'HemwebCMS-updater', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, signal: AbortSignal.timeout(20e3) });
+  if (r.status === 404 || r.status === 401) throw err(400, 'The repository could not be read: check the address and the access token');
+  if (!r.ok) throw err(502, `GitHub answered ${r.status}`);
+  return r;
+}
+const installed = () => {
+  const h = (updater.read(updater.paths().history) || []).find((x) => x.state === 'done');
+  return { version: config.CMS_VERSION, sha: h && h.to === config.CMS_VERSION ? h.sha : (db.getSetting('cms_installed_sha', '') || '') };
+};
+
+// ---------- check ----------
+async function check() {
+  const s = settings(), g = github(s.repo);
+  const out = { repo: s.repo, branch: s.branch, checked_at: new Date().toISOString(), installed: installed(), mode: mode() };
+  if (g) {
+    const c = await (await gh(`/repos/${g.owner}/${g.name}/commits/${encodeURIComponent(s.branch)}`, s.token)).json();
+    out.latest = { sha: c.sha, date: c.commit && c.commit.committer && c.commit.committer.date, message: String(c.commit && c.commit.message || '').split('\n')[0].slice(0, 200), author: c.commit && c.commit.author && c.commit.author.name };
+    try {
+      const f = await (await gh(`/repos/${g.owner}/${g.name}/contents/package.json?ref=${c.sha}`, s.token)).json();
+      out.latest.version = JSON.parse(Buffer.from(f.content, 'base64').toString('utf8')).version;
+    } catch {}
+  } else {
+    const r = await git(['ls-remote', s.repo, 'refs/heads/' + s.branch], { token: s.token, timeout: 60e3 });
+    if (r.code !== 0) throw err(400, r.missing ? 'git is not installed on this server' : 'The repository could not be read: ' + r.out.trim().split('\n').pop());
+    out.latest = { sha: (r.out.split(/\s/)[0] || '').trim() || null };
+  }
+  const cmp = out.latest.version ? migrator.cmpVersion(out.latest.version, out.installed.version) : 0;
+  out.available = cmp > 0 || (cmp === 0 && !!out.installed.sha && !!out.latest.sha && out.installed.sha !== out.latest.sha);
+  out.newer_commits_same_version = cmp === 0 && !out.installed.sha;   // unknown which commit is installed
+  db.setSetting('cms_update_check', out);
+  return out;
+}
+
+// ---------- the update job ----------
+const view = () => job && { id: job.id, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-25000), restarting: job.restarting };
+function newJob(by) {
+  if (job && !job.finished) throw err(409, 'An update is already running');
+  job = { id: crypto.randomBytes(6).toString('hex'), by, state: 'running', step: 'starting', log: '', started: new Date().toISOString(), finished: null, error: null, result: null, restarting: false };
+  return job;
+}
+const add = (s) => { job.log += s; if (job.log.length > 400e3) job.log = job.log.slice(-200e3); };
+const step = (s) => { job.step = s; add(`\n▸ ${s}\n`); };
+const finish = (state, result, error) => {
+  Object.assign(job, { state, result: result || null, error: error || null, finished: new Date().toISOString() });
+  db.setSetting('cms_update_last', { state, by: job.by, step: job.step, error: job.error, result: job.result, started: job.started, finished: job.finished, log: job.log.slice(-30000) });
+  if (io) io.to('admins').emit('update:done', { state });
+};
+const freePort = () => new Promise((resolve, reject) => { const s = net.createServer(); s.on('error', reject); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+
+async function download(s, dir) {
+  const g = github(s.repo);
+  const r = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, dir], { token: s.token, log: add });
+  if (r.code === 0) return (await git(['rev-parse', 'HEAD'], { cwd: dir })).out.trim();
+  if (!r.missing || !g) throw new Error('Downloading failed: ' + r.out.trim().split('\n').slice(-2).join(' '));
+  // no git on this server: the GitHub tarball, unpacked with tar (built into Windows 10 / Server 2019 and later)
+  add('git is not installed: downloading the archive from GitHub\n');
+  const c = await (await gh(`/repos/${g.owner}/${g.name}/commits/${encodeURIComponent(s.branch)}`, s.token)).json();
+  const buf = Buffer.from(await (await gh(`/repos/${g.owner}/${g.name}/tarball/${c.sha}`, s.token)).arrayBuffer());
+  const tgz = dir + '.tar.gz'; fs.writeFileSync(tgz, buf); fs.mkdirSync(dir, { recursive: true });
+  const t = spawnSync('tar', ['-xzf', tgz, '-C', dir, '--strip-components=1'], { encoding: 'utf8', windowsHide: true });
+  fs.rmSync(tgz, { force: true });
+  if (t.status !== 0) throw new Error('Unpacking failed: ' + (t.stderr || t.error?.message));
+  return c.sha;
+}
+
+// a trial start of the new version on a copy of the database: migrations, home page and CMS must work
+async function trial(dist) {
+  const tmp = path.join(WORK(), 'trial');
+  fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(path.join(tmp, 'data'), { recursive: true });
+  await db.get().backup(path.join(tmp, 'data', 'cms.sqlite'));
+  for (const f of ['secrets.json']) if (fs.existsSync(path.join(config.DATA_DIR, f))) fs.copyFileSync(path.join(config.DATA_DIR, f), path.join(tmp, 'data', f));
+  if (fs.existsSync(path.join(config.ROOT, 'themes'))) fs.cpSync(path.join(config.ROOT, 'themes'), path.join(tmp, 'themes'), { recursive: true });
+  if (fs.existsSync(path.join(dist, 'themes'))) fs.cpSync(path.join(dist, 'themes'), path.join(tmp, 'themes'), { recursive: true, force: true });
+  const port = await freePort();
+  const env = { ...process.env, HEMWEB_ROOT: tmp, DATA_DIR: path.join(tmp, 'data'), PORT: String(port), HOST: '127.0.0.1', PUBLIC_DIR: path.join(dist, 'public'), HEMWEB_AUDIT: 'off', HEMWEB_TESTS_NIGHTLY: 'off', HEMWEB_WAIT_FOR_PORT: '' };
+  const child = spawn(process.execPath, [path.join(dist, 'server.js')], { cwd: tmp, env, windowsHide: true });
+  let out = '';
+  child.stdout.on('data', (x) => { out += x; add(String(x)); }); child.stderr.on('data', (x) => { out += x; add(String(x)); });
+  try {
+    const up = await new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), 90e3);
+      const tick = setInterval(() => { if (/running on http/.test(out)) { clearInterval(tick); clearTimeout(t); resolve(true); } }, 200);
+      child.on('exit', () => { clearInterval(tick); clearTimeout(t); resolve(false); });
+    });
+    if (!up) throw new Error('The new version did not start on a copy of the site:\n' + out.slice(-1500));
+    for (const p of ['/', '/admin/']) {
+      const r = await fetch(`http://127.0.0.1:${port}${p}`, { redirect: 'manual', signal: AbortSignal.timeout(20e3) });
+      add(`GET ${p} → ${r.status}\n`);
+      if (r.status >= 400) throw new Error(`The new version answers ${r.status} on ${p}`);
+    }
+  } finally { child.kill(); setTimeout(() => fs.rmSync(tmp, { recursive: true, force: true }), 2000).unref(); }
+}
+
+function update({ by, restart = true, allowOlder = false } = {}) {
+  newJob(by);
+  (async () => {
+    const s = settings();
+    const m = mode();
+    if (m === 'git') {
+      step('Updating the source (git pull)');
+      const p = await git(['pull', '--ff-only', 'origin', s.branch], { cwd: config.ROOT, token: s.token, log: add });
+      if (p.code !== 0) throw new Error('git pull failed');
+      step('Installing packages (npm ci)');
+      if ((await npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], config.ROOT, 20 * 60e3, add)).code !== 0) throw new Error('npm ci failed');
+      finish('done', { mode: m, restart: true });
+      if (restart) { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); }
+      return;
+    }
+    if (m === 'source') throw new Error('This CMS runs from source files without git: update it by hand or install the built version');
+    const id = Date.now().toString(36), dir = path.join(WORK(), 'src-' + id);
+    fs.rmSync(WORK() + '/staged-old', { recursive: true, force: true });
+    for (const f of fs.existsSync(WORK()) ? fs.readdirSync(WORK()) : []) if (f.startsWith('src-')) fs.rmSync(path.join(WORK(), f), { recursive: true, force: true });
+    step(`Downloading ${s.repo} (${s.branch})`);
+    const sha = await download(s, dir);
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    add(`Version ${pkg.version} · ${sha.slice(0, 10)}\n`);
+    if (migrator.cmpVersion(pkg.version, config.CMS_VERSION) < 0 && !allowOlder) throw new Error(`The repository has version ${pkg.version}, older than the installed ${config.CMS_VERSION}: not installed`);
+    if (!fs.existsSync(path.join(dir, 'build', 'build.js'))) throw new Error('This is not a Hemweb CMS repository (build/build.js is missing)');
+    step('Installing the build tools (npm ci)');
+    let r = await npm([fs.existsSync(path.join(dir, 'package-lock.json')) ? 'ci' : 'install', '--ignore-scripts', '--no-audit', '--no-fund'], dir, 20 * 60e3, add);
+    if (r.code !== 0) throw new Error('Installing the build tools failed');
+    step('Building the new version (minified and obfuscated)');
+    r = await npm(['run', 'build'], dir, 20 * 60e3, add);
+    const dist = path.join(dir, 'dist');
+    if (r.code !== 0 || !fs.existsSync(path.join(dist, 'server.js'))) throw new Error('The build failed');
+    step('Installing the packages of the new version');
+    r = await npm(['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], dist, 20 * 60e3, add);
+    if (r.code !== 0) throw new Error('Installing the packages failed');
+    const bad = require('../security/maintenance').verifyCms(dist);
+    if (bad) throw new Error('The packages of the new version do not load: ' + bad);
+    step('Trial start of the new version on a copy of the site');
+    await trial(dist);
+    step('Ready: the new version is installed when the CMS restarts');
+    const staged = { state: 'staged', staged: dist, from: config.CMS_VERSION, to: pkg.version, sha, by, prepared_at: new Date().toISOString() };
+    fs.writeFileSync(updater.paths().file, JSON.stringify(staged, null, 2));
+    // remove the build tools; keep only what is installed
+    for (const f of fs.readdirSync(dir)) if (f !== 'dist') fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+    try { security.audit('cms_update_staged', { detail: `${config.CMS_VERSION} → ${pkg.version} (${sha.slice(0, 10)}) by ${by}` }); } catch {}
+    finish('done', { from: config.CMS_VERSION, to: pkg.version, sha, restart });
+    if (restart) { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); }
+  })().catch((e) => { add('\n' + e.message + '\n'); finish('failed', null, e.message); });
+  return view();
+}
+
+module.exports = {
+  id: 'updates', name: 'CMS updates', core: true,
+  description: 'Updates the base CMS to the newest version of its repository: build, trial start on a copy, install on restart, automatic way back.',
+  permissions: {},
+  check, update, settings: publicSettings,
+
+  setup(ctx) {
+    io = ctx.io;
+    const { api } = ctx;
+    // daily check (and, when switched on, install at night between 04:00 and 05:00)
+    if (process.env.NODE_ENV !== 'test' && process.env.HEMWEB_UPDATE_CHECK !== 'off') {
+      setInterval(async () => {
+        const s = settings();
+        if (!s.auto_check) return;
+        const last = db.getSetting('cms_update_check', null);
+        if (!(last && Date.now() - new Date(last.checked_at).getTime() < 23 * 3600e3)) {
+          try {
+            const r = await check();
+            const told = db.getSetting('cms_update_notified', '');
+            if (r.available && told !== (r.latest.sha || r.latest.version)) {
+              db.setSetting('cms_update_notified', r.latest.sha || r.latest.version);
+              require('../notifications').send({ type: 'updates', title: 'A new version of Hemweb CMS is available: {}', args: [r.latest.version || (r.latest.sha || '').slice(0, 7)], body: r.latest.message || '', link: '#/system' });
+            }
+          } catch (e) { console.error('[updates] check:', e.message); }
+        }
+        const c = db.getSetting('cms_update_check', null);
+        if (s.auto_install && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
+          try { update({ by: 'automatic update' }); } catch {}
+        }
+      }, 10 * 60e3).unref();
+    }
+
+    api.get('/updates', rbac.requirePerm(PERM), (_req, res) => {
+      const pending = updater.read(updater.paths().file);
+      const inst = installed(), ck = db.getSetting('cms_update_check', null);
+      // a check made before the last update: compare with what is installed now
+      if (ck && ck.latest) {
+        const cmp = ck.latest.version ? migrator.cmpVersion(ck.latest.version, inst.version) : 0;
+        ck.installed = inst;
+        ck.available = cmp > 0 || (cmp === 0 && !!inst.sha && !!ck.latest.sha && inst.sha !== ck.latest.sha);
+        ck.newer_commits_same_version = cmp === 0 && !inst.sha;
+        if (inst.sha && ck.latest.sha === inst.sha) { ck.available = false; ck.newer_commits_same_version = false; }
+      }
+      res.json({ installed: inst, mode: mode(), settings: publicSettings(), check: ck, job: view(), last: db.getSetting('cms_update_last', null),
+        pending: pending && { state: pending.state, from: pending.from, to: pending.to }, history: (updater.read(updater.paths().history) || []).slice(0, 10).map((h) => ({ state: h.state, from: h.from, to: h.to, sha: h.sha, at: h.at, error: h.error, by: h.by })),
+        can_restore: (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
+    });
+    api.post('/updates/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await check()); } catch (e) { next(e); } });
+    api.post('/updates/install', rbac.requirePerm(PERM), (req, res, next) => {
+      try { res.status(202).json({ job: update({ by: req.user.name || req.user.email, restart: req.body?.restart !== false }) }); } catch (e) { next(e); }
+    });
+    api.get('/updates/job', rbac.requirePerm(PERM), (_req, res) => res.json({ job: view() }));
+    api.post('/updates/restore', rbac.requirePerm(PERM), (req, res) => {
+      fs.mkdirSync(WORK(), { recursive: true });
+      fs.writeFileSync(updater.paths().file, JSON.stringify({ state: 'rollback', by: req.user.email }));
+      res.status(202).json(require('../security/maintenance').restartServer(req.user.name || req.user.email));
+    });
+    api.put('/updates/settings', rbac.requirePerm(PERM), (req, res, next) => {
+      try {
+        const b = req.body || {}, cur = db.getSetting('cms_update', {}) || {};
+        const repo = String(b.repo ?? cur.repo ?? '').trim();
+        if (repo && !/^(https:\/\/|git@|ssh:\/\/|file:\/\/)/.test(repo)) throw err(400, 'Enter the repository address, e.g. https://github.com/owner/repo');
+        const next = { ...cur, repo, branch: String(b.branch ?? cur.branch ?? '').trim().replace(/[^\w./-]/g, '').slice(0, 100), auto_check: b.auto_check !== false, auto_install: !!b.auto_install };
+        if (typeof b.token === 'string') next.token = b.token.trim() ? security.encrypt(b.token.trim()) : '';
+        db.setSetting('cms_update', next);
+        db.setSetting('cms_update_check', null);
+        res.json({ settings: publicSettings() });
+      } catch (e) { next(e); }
+    });
+  },
+};

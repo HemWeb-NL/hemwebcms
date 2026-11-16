@@ -73,10 +73,62 @@
     var jobs = [App.api('GET', '/pages').catch(function () { return null; })];
     jobs.push(App.can('shop.orders') ? App.api('GET', '/shop/orders').catch(function () { return null; }) : null);
     jobs.push(App.can('system.update') ? App.api('GET', '/system').catch(function () { return null; }) : null);
+    // visitors (the built-in statistics), when the analytics module is on and the user may see it
+    var statsOn = App.can('analytics.view') && (App.boot.modules || []).some(function (m) { return m.id === 'analytics' && m.enabled; });
+    var days = 7, stats = null;
+    jobs.push(statsOn ? App.api('GET', '/analytics/summary?days=' + days).catch(function () { return null; }) : null);
+    // the parts of modules (module.dashboard): their figures and lists, in the dashboard's own style
+    jobs.push(App.api('GET', '/dashboard').catch(function () { return null; }));
+    var mtile = function (t) {
+      var inner = '<b>' + esc(t.value) + '</b><span>' + esc(t.label) + '</span>' + (t.sub ? '<small class="muted">' + esc(t.sub) + '</small>' : '');
+      return t.href ? '<a class="card wedge stat' + (t.alert ? ' alert' : '') + '" href="' + esc(t.href) + '">' + inner + '</a>' : '<div class="card wedge stat' + (t.alert ? ' alert' : '') + '">' + inner + '</div>';
+    };
+    var mrow = function (r) {
+      var meter = r.meter && r.meter.max ? '<span class="db-fill" title="' + esc(r.meter.value + ' / ' + r.meter.max) + '"><span style="width:' + Math.min(100, Math.round(r.meter.value / r.meter.max * 100)) + '%"></span></span>' : '';
+      var main = '<span class="db-row-main"><b>' + esc(r.title) + '</b>' + (r.meta ? '<span class="muted small">' + esc(r.meta) + '</span>' : '') + '</span>' + meter + (r.value != null && r.value !== '' ? '<span class="db-row-val">' + esc(r.value) + '</span>' : '');
+      return r.href ? '<a class="db-row" href="' + esc(r.href) + '">' + main + '</a>' : '<div class="db-row">' + main + '</div>';
+    };
+    var mcard = function (cd, i) {
+      var head = '<div class="row" style="gap:.6rem;flex-wrap:wrap"><h2 style="margin:0">' + esc(cd.title) + '</h2><span class="right row" style="gap:.5rem">' +
+        (cd.link ? '<a class="small" href="' + esc(cd.link.href) + '">' + esc(cd.link.label) + '</a>' : '') +
+        (cd.action ? '<a class="btn btn-sm" href="' + esc(cd.action.href) + '">' + (cd.action.icon ? I(cd.action.icon) : '') + esc(cd.action.label) + '</a>' : '') + '</span></div>';
+      var body = cd.chart ? '<div class="chart-wrap db-chart" data-mchart="' + i + '"></div>'
+        : (cd.rows && cd.rows.length ? '<div class="db-rows">' + cd.rows.map(mrow).join('') + '</div>' : '<p class="muted">' + esc(cd.empty || 'Nothing here yet.') + '</p>');
+      return '<div class="card' + (cd.chart ? ' db-wide' : '') + '">' + head + body + '</div>';
+    };
+    function visitors() {
+      var S = App.stats, t = stats.totals, p = stats.previous;
+      return '<div class="card" style="margin-bottom:1rem"><div class="row" style="flex-wrap:wrap;gap:.6rem"><h2 style="margin:0">Visitors</h2>' +
+        '<span class="live-pill" id="db-live"><span class="dot"></span><span>' + S.nf.format(stats.live.count) + ' online now</span></span>' +
+        '<div class="seg light right" id="db-range">' + [[7, '7 days'], [30, '30 days'], [90, '90 days']].map(function (r) { return '<button class="' + (r[0] === days ? 'on' : '') + '" data-d="' + r[0] + '">' + r[1] + '</button>'; }).join('') + '</div>' +
+        '<a class="btn btn-sm" href="#/analytics">' + I('chart') + 'All statistics</a></div>' +
+        '<div class="db-kpis"><div><b>' + S.nf.format(t.visitors) + S.delta(t.visitors, p.visitors) + '</b><span>visitors</span></div><div><b>' + S.nf.format(t.views) + S.delta(t.views, p.views) + '</b><span>page views</span></div>' +
+        '<div><b>' + (t.visitors ? (t.views / t.visitors).toFixed(1) : '0') + '</b><span>pages per visit</span></div><div><b>' + stats.bounce_rate + '%</b><span>left after one page</span></div></div>' +
+        '<div class="chart-wrap db-chart" id="db-chart"></div>' +
+        '<div class="grid-2" style="margin-top:1rem"><div><h3>Top pages</h3>' + S.meter(stats.pages.slice(0, 5), function (l) { return '<a href="' + esc(l) + '" target="_blank" rel="noopener" translate="no">' + esc(l) + '</a>'; }) + '</div>' +
+        '<div><h3>Referrers</h3>' + S.meter(stats.referrers.slice(0, 5)) + '</div></div></div>';
+    }
+    function drawStats(c) {
+      var box = $('#db-stats', c); if (!box || !App.stats) return;
+      box.innerHTML = visitors();
+      App.stats.chart($('#db-chart', box), stats.series, 'visitors', 190);
+      $('#db-range', box).addEventListener('click', function (e) {
+        var b = e.target.closest('[data-d]'); if (!b) return;
+        days = +b.getAttribute('data-d');
+        App.api('GET', '/analytics/summary?days=' + days).then(function (r) { stats = r; drawStats(c); }).catch(function () {});
+      });
+    }
     return Promise.all(jobs).then(function (r) {
+      stats = r[3];
+      var parts = (r[4] && r[4].parts) || [], mtiles = [], mcards = [];
+      parts.forEach(function (p) { mtiles = mtiles.concat(p.tiles || []); mcards = mcards.concat(p.cards || []); });
       var flat = []; (function walk(n) { (n || []).forEach(function (p) { flat.push(p); walk(p.children); }); })(r[0] && r[0].tree);
       var changes = flat.filter(function (p) { return p.has_changes; });
-      var html = '<div class="grid">' +
+      // the module's figures first (what the site is about), then the visitors, then the module's lists, then the CMS's own
+      var html = (mtiles.length ? '<div class="grid db-tiles" style="margin-bottom:1rem">' + mtiles.map(mtile).join('') + '</div>' : '') +
+        (stats ? '<div id="db-stats"></div>' : '') +
+        (mcards.length ? '<div class="grid-2 db-mod" style="margin-bottom:1rem">' + mcards.map(mcard).join('') + '</div>' : '') +
+        '<div class="grid">' +
         '<div class="card wedge stat"><b>' + flat.length + '</b><span>pages</span></div>' +
         '<div class="card wedge stat"><b>' + changes.length + '</b><span>pages with unpublished changes</span></div>' +
         (r[1] ? '<div class="card wedge stat"><b>' + App.money(r[1].stats.revenue) + '</b><span>revenue · ' + r[1].stats.orders + ' orders</span></div><div class="card wedge stat"><b>' + (r[1].stats.to_handle || 0) + '</b><span>paid orders to handle</span></div>' : '') +
@@ -86,6 +138,19 @@
         (r[2] ? '<div class="card"><h2>Hemweb CMS ' + esc(r[2].codeVersion) + '</h2><p class="muted">Site created with ' + esc(r[2].createdWith || '–') + ' · database at ' + esc(r[2].siteVersion) + '</p>' + (r[2].pending.length ? chip(r[2].pending.length + ' pending migrations', 'warn') : chip('Up to date', 'ok')) + '</div>' : '') +
         '<div class="card"><h2>Tips</h2><p class="muted">Open a page and click any text to change it. When colleagues open the same page or form you see their changes as they type, with their name on the field they are editing.</p></div></div>';
       c.innerHTML = html;
+      mcards.forEach(function (cd, i) {
+        if (!cd.chart) return;
+        var box = $('[data-mchart="' + i + '"]', c), fmt = function (v) { return cd.chart.money ? App.money(Math.round(v * 100)) : App.stats.nf.format(v); }, axis = function (v) { return (cd.chart.money ? '€ ' : '') + App.stats.nf.format(v); };
+        var draw = function () { if (box.isConnected) App.stats.chart(box, cd.chart.series, 'value', 190, function (d) { return fmt(d.value) + (cd.chart.money ? '' : ' ' + esc(cd.chart.label || '')); }, cd.chart.label, axis); };
+        draw(); var redraw = App.debounce(draw, 150); addEventListener('resize', redraw); App.onLeave(function () { removeEventListener('resize', redraw); });
+      });
+      if (stats) {
+        drawStats(c);
+        var redraw = App.debounce(function () { var el = $('#db-chart', c); if (el) App.stats.chart(el, stats.series, 'visitors', 190); }, 150);
+        addEventListener('resize', redraw);
+        App.onEvent = function (ev, m) { if (ev !== 'analytics:live') return; var el = $('#db-live', c); if (el) el.lastChild.textContent = App.stats.nf.format(m.count) + ' online now'; };
+        App.onLeave(function () { removeEventListener('resize', redraw); App.onEvent = null; });
+      }
     });
   } };
 
@@ -108,6 +173,7 @@
       var acts = '<a class="btn btn-sm" href="#/edit/page/' + p.id + '">' + I('edit') + 'Edit</a>' +
         '<a class="icon-btn" href="' + esc(p.path) + (p.status === 'published' ? '' : '?cms_preview=1') + '" target="_blank" rel="noopener" title="View">' + I('eye') + '</a>' +
         (App.can('pages.edit') ? '<button class="icon-btn" data-a="sub" title="Add subpage">' + I('plus') + '</button><button class="icon-btn" data-a="dup" title="Duplicate">' + I('copy') + '</button>' : '') +
+        (App.can('pages.edit') && p.has_changes && p.published_at ? '<button class="btn btn-sm btn-ghost" data-a="discard" title="Go back to the published version">Discard changes</button>' : '') +
         (App.can('pages.publish') && !p.is_home ? (p.status === 'published' ? '<button class="btn btn-sm btn-ghost" data-a="unpub">Unpublish</button>' : '<button class="btn btn-sm btn-ghost" data-a="pub">Publish</button>') : '') +
         (App.can('pages.delete') && !p.is_home ? '<button class="icon-btn" data-a="del" title="Delete">' + I('trash') + '</button>' : '');
       return '<li data-id="' + p.id + '"' + (App.can('pages.edit') ? ' draggable="true"' : '') + '><div class="tree-row"><span class="handle">' + I('drag') + '</span><a class="title" href="#/edit/page/' + p.id + '">' + esc(p.title) + '</a><span class="path">' + esc(p.path) + '</span>' +
@@ -139,6 +205,7 @@
       if (a === 'tr') App.api('POST', '/pages/' + id + '/translate', { lang: b.getAttribute('data-lang') }).then(function (r) { App.toast('Translation created: translate the text and publish'); App.go('#/edit/page/' + r.page.id); }).catch(App.fail);
       if (a === 'dup') App.api('POST', '/pages/' + id + '/duplicate').then(function () { App.toast('Page duplicated'); load(); }).catch(App.fail);
       if (a === 'pub') App.api('POST', '/pages/' + id + '/publish').then(function () { App.toast('Published'); load(); }).catch(App.fail);
+      if (a === 'discard') App.confirm('Discard the unpublished changes to “' + title + '”? The page goes back to the version that was last published.', 'Discard changes', true).then(function (ok) { if (ok) App.api('POST', '/pages/' + id + '/discard').then(function () { App.toast('Changes discarded'); load(); }).catch(App.fail); });
       if (a === 'unpub') App.api('POST', '/pages/' + id + '/unpublish').then(function () { App.toast('Page is now hidden from visitors'); load(); }).catch(App.fail);
       if (a === 'del') App.confirm('Delete “' + title + '”? Menu items pointing to it are removed too.', 'Delete', true).then(function (ok) { if (ok) App.api('DELETE', '/pages/' + id).then(function () { App.toast('Page deleted'); load(); }).catch(App.fail); });
     });
@@ -177,7 +244,7 @@
         c.innerHTML = '<p class="muted">Fixed blocks are shared content: the header bar, footer or a call to action that appears on many pages. Edit once, it changes everywhere.</p><div class="grid">' + r.fixed.map(function (f) {
           return '<div class="card wedge"><h3>' + esc(f.name) + '</h3><p class="small muted">' + esc(f.description || '') + '</p><p class="small"><span class="mono">' + esc(f.key) + '</span> · ' + (f.used_on.length ? 'on ' + f.used_on.map(function (p) { return esc(p.title); }).join(', ') : 'used by the theme') + '</p>' +
             '<div class="row">' + (f.has_changes ? chip('Unpublished changes', 'info') : chip('Published', 'ok')) + '</div><div class="row" style="margin-top:.8rem"><a class="btn btn-sm" href="#/edit/fixed/' + encodeURIComponent(f.key) + '">' + I('edit') + 'Edit</a>' +
-            (f.has_changes ? '<button class="btn btn-sm" data-pub="' + esc(f.key) + '">Publish</button>' : '') + '<button class="icon-btn right" data-del="' + esc(f.key) + '" title="Delete">' + I('trash') + '</button></div></div>';
+            (f.has_changes ? '<button class="btn btn-sm" data-pub="' + esc(f.key) + '">Publish</button>' : '') + (f.has_changes && f.has_published ? '<button class="btn btn-sm" data-discard="' + esc(f.key) + '" title="Go back to the published version">Discard changes</button>' : '') + '<button class="icon-btn right" data-del="' + esc(f.key) + '" title="Delete">' + I('trash') + '</button></div></div>';
         }).join('') + '</div>';
       });
     }
@@ -191,7 +258,8 @@
       });
     });
     c.addEventListener('click', function (e) {
-      var p = e.target.closest('[data-pub]'), d = e.target.closest('[data-del]');
+      var p = e.target.closest('[data-pub]'), d = e.target.closest('[data-del]'), x = e.target.closest('[data-discard]');
+      if (x) App.confirm('Discard the unpublished changes to this fixed block? It goes back to the version visitors see now.', 'Discard changes', true).then(function (ok) { if (ok) App.api('POST', '/fixed/' + encodeURIComponent(x.getAttribute('data-discard')) + '/discard').then(function () { App.toast('Changes discarded'); load(); }).catch(App.fail); });
       if (p) App.api('POST', '/fixed/' + encodeURIComponent(p.getAttribute('data-pub')) + '/publish').then(function () { App.toast('Published'); load(); }).catch(App.fail);
       if (d) App.confirm('Delete this fixed block? Pages that place it will show nothing there.', 'Delete', true).then(function (ok) { if (ok) App.api('DELETE', '/fixed/' + encodeURIComponent(d.getAttribute('data-del'))).then(load).catch(App.fail); });
     });
@@ -617,7 +685,8 @@
       var s = r[0].site, pages = [];
       (function walk(n, d) { n.forEach(function (p) { pages.push([String(p.id), new Array(d + 1).join('— ') + p.title + ((s.languages || []).length ? ' (' + p.lang.toUpperCase() + ')' : ''), p.lang]); walk(p.children, d + 1); }); })(r[1].tree, 0);
       App.setTitle('Settings', '<div class="presence" id="st-people"></div>' + saveBtn());
-      c.innerHTML = '<div class="grid-2"><div class="card" id="st-form"><h2>Website</h2></div><div class="card"><h2>Modules</h2><div id="mods" class="stack"></div></div></div>';
+      c.innerHTML = '<div class="grid-2"><div class="card" id="st-form"><h2>Website</h2></div><div class="card"><h2>Modules</h2><div id="mods" class="stack"></div></div></div><div class="grid-2" id="st-mod-panels" style="margin-top:1rem"></div>';
+      App.modulePanels($('#st-mod-panels', c), 'settings').catch(App.fail);
       $('#mods').innerHTML = r[0].modules.map(function (m) {
         return '<div class="row"><div class="grow"><b>' + esc(m.name) + '</b> <span class="small muted">' + esc(m.version) + (m.external ? ' · site module' : '') + '</span><div class="small muted">' + esc(m.description) + '</div></div>' +
           (m.core ? chip('Core') : '<label class="switch"><input type="checkbox" data-mod="' + esc(m.id) + '"' + (m.enabled ? ' checked' : '') + '></label>') + '</div>';
@@ -655,18 +724,56 @@
     });
   } };
 
+  // ---- settings of modules (module.settingsPanels): one card per panel, each a shared live form with its own Save ----
+  App.modulePanels = function (box, place) {
+    return App.api('GET', '/module-settings?place=' + place).then(function (r) {
+      return Promise.all(r.panels.map(function (p) {
+        var card = document.createElement('div'), key = (p.module + '-' + p.id).replace(/[^\w-]/g, '');
+        card.className = 'card mod-panel';
+        card.innerHTML = '<div class="row" style="gap:.6rem;flex-wrap:wrap"><h2 style="margin:0">' + esc(p.title) + '</h2><div class="presence right" id="mp-people-' + key + '"></div></div>' +
+          (p.description ? '<p class="small muted" style="margin:.35rem 0 .5rem">' + esc(p.description) + '</p>' : '') + '<div data-form></div>' +
+          '<div class="row" style="margin-top:.75rem;gap:.5rem;flex-wrap:wrap">' + (p.fields.length ? '<button class="btn btn-red" data-save>Save</button>' : '') +
+          p.actions.map(function (a) { return '<button class="btn" data-action="' + esc(a.id) + '">' + (a.icon ? I(a.icon) : '') + esc(a.label) + '</button>'; }).join('') + '</div><div class="small" data-result style="margin-top:.6rem"></div>';
+        box.appendChild(card);
+        var url = '/module-settings/' + encodeURIComponent(p.module) + '/' + encodeURIComponent(p.id), result = $('[data-result]', card);
+        return App.liveFields(p.doc, $('[data-form]', card), p.fields, p.values, { avatars: '#mp-people-' + key }).then(function (f) {
+          var save = $('[data-save]', card);
+          if (save) save.addEventListener('click', function (e) {
+            App.busy(e.currentTarget, App.api('PUT', url, f.data()).then(function (res) { f.saved(res.values); result.innerHTML = ''; App.toast('Saved'); }).catch(App.fail));
+          });
+          $$('[data-action]', card).forEach(function (b) {
+            b.addEventListener('click', function () {
+              App.busy(b, App.api('POST', url + '/' + encodeURIComponent(b.getAttribute('data-action')), f.data()).then(function (x) {
+                result.innerHTML = chip('OK', 'ok') + ' ' + esc(x.message || '');
+              }).catch(function (err) { result.innerHTML = chip('Failed', 'red') + ' ' + esc(err.message); }));
+            });
+          });
+        });
+      })).then(function () { return r.panels.length; });
+    });
+  };
+
+  // =========================== Integrations ===========================
+  V.integrations = { title: 'Integrations', render: function (c) {
+    App.setTitle('Integrations');
+    c.innerHTML = '<p class="muted" style="margin-top:0">The connections of this site with other services. Keys are stored encrypted or on the server and are never shown again: type a new one to replace it.</p><div class="grid-2" id="int-panels"></div>';
+    return App.modulePanels($('#int-panels', c), 'integrations').then(function (n) { if (!n) $('#int-panels', c).outerHTML = '<div class="card empty">No integrations on this site.</div>'; });
+  } };
+
   // =========================== System ===========================
   V.system = { title: 'System', render: function (c) {
     function load() {
       return App.api('GET', '/system').then(function (s) {
         App.setTitle('System', '<button class="btn" id="bk">' + I('server') + 'Create backup</button>' + (s.pending.length ? '<button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button>' : ''));
         c.innerHTML = '<div class="grid"><div class="card wedge stat"><b>' + esc(s.codeVersion) + '</b><span>CMS version (code)</span></div><div class="card wedge stat"><b>' + esc(s.siteVersion) + '</b><span>site database version</span></div><div class="card wedge stat"><b>' + esc(s.createdWith || '–') + '</b><span>site created with</span></div><div class="card wedge stat"><b>' + esc(s.node) + '</b><span>Node.js</span></div></div>' +
+          '<div class="card" style="margin-top:1rem" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
           '<div class="card" style="margin-top:1rem"><h2>Updating</h2><p class="muted">Replace the CMS files with a newer version and restart. On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
           (s.pending.length ? '<p class="unsaved-note">Pending: ' + s.pending.map(function (p) { return esc(p.id + ' (' + p.version + ')'); }).join(', ') + '</p>' : chip('Database is up to date', 'ok')) + '</div>' +
           '<div class="grid-2" style="margin-top:1rem"><div><h2>Migration history</h2><table class="table"><thead><tr><th>Migration</th><th>Version</th><th>Applied</th></tr></thead><tbody>' + s.history.map(function (h) { return '<tr><td><span class="mono small">' + esc(h.id) + '</span><div class="small muted">' + esc(h.description) + '</div></td><td>' + esc(h.version) + '</td><td class="small">' + esc(App.date(h.applied_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
           '<div><h2>Backups</h2>' + (s.backups.length ? '<table class="table"><tbody>' + s.backups.map(function (b) { return '<tr><td class="mono small">' + esc(b.file) + '</td><td class="small">' + Math.round(b.size / 1024) + ' KB</td><td class="actions"><a class="btn btn-sm" href="/admin/api/system/backups/' + encodeURIComponent(b.file) + '">Download</a></td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">No backups yet. One is made automatically before every update.</p>') + '</div></div>';
         $('#bk').addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/backup').then(function (r) { App.toast('Backup ' + r.file + ' created'); load(); }).catch(App.fail)); });
         var mig = $('#mig'); if (mig) mig.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/migrate').then(function (r) { App.toast(r.applied.length + ' migration(s) applied'); load(); }).catch(App.fail)); });
+        App.updatesCard($('#cms-upd', c));
       });
     }
     return load();
@@ -711,6 +818,7 @@
   'use strict';
   var App = window.App, $ = App.$, $$ = App.$$, esc = App.esc, V = App.views, I = App.icon;
   var nf = new Intl.NumberFormat('en-GB');
+  var loc = function () { return window.HemwebLang && HemwebLang.get() === 'nl' ? 'nl-NL' : 'en-GB'; };
   function delta(cur, prev) {
     if (!prev) return '';
     var d = Math.round((cur - prev) / prev * 100);
@@ -724,36 +832,41 @@
     }).join('') + '</div>';
   }
   // Single-series bar chart (brand red, validated), thin bars with 4px rounded tops and a 2px gap, hover tooltip.
-  function chart(box, series, key) {
-    var W = box.clientWidth || 800, H = 260, padL = 40, padB = 26, padT = 10, n = series.length;
+  // tip(d): the tooltip's text for a day (default: visitors and page views); label: what the bars count; fmt: the axis numbers
+  function chart(box, series, key, height, tip, label, fmt) {
+    var fmtAxis = fmt || function (v) { return nf.format(v); };
+    var W = box.clientWidth || 800, H = height || 260, padL = 40, padB = 26, padT = 10, n = series.length;
     var max = Math.max.apply(null, series.map(function (d) { return d[key]; })) || 1;
     var step = Math.pow(10, Math.floor(Math.log10(max))), nice = Math.ceil(max / step) * step; if (nice / step > 5) step *= 2; if (nice < 4) { nice = 4; step = 1; }
     var ticks = []; for (var t = 0; t <= nice; t += step) ticks.push(t);
     var y = function (v) { return padT + (H - padT - padB) * (1 - v / nice); };
     var bw = (W - padL) / n, barW = Math.max(2, Math.min(28, bw - 2));
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (key === 'visitors' ? 'Visitors' : 'Page views') + ' per day">';
-    ticks.forEach(function (tk) { svg += '<line class="grid-line" x1="' + padL + '" x2="' + W + '" y1="' + y(tk) + '" y2="' + y(tk) + '"/><text class="axis-label" x="' + (padL - 8) + '" y="' + (y(tk) + 4) + '" text-anchor="end">' + nf.format(tk) + '</text>'; });
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(label || (key === 'visitors' ? 'Visitors' : 'Page views')) + ' per day">';
+    ticks.forEach(function (tk) { svg += '<line class="grid-line" x1="' + padL + '" x2="' + W + '" y1="' + y(tk) + '" y2="' + y(tk) + '"/><text class="axis-label" x="' + (padL - 8) + '" y="' + (y(tk) + 4) + '" text-anchor="end">' + fmtAxis(tk) + '</text>'; });
     var every = Math.ceil(n / 8);
     series.forEach(function (d, i) {
       var x = padL + i * bw + (bw - barW) / 2, top = y(d[key]), h = Math.max(0, H - padB - top), r = Math.min(4, barW / 2, h);
       svg += '<rect class="hit" data-i="' + i + '" x="' + (padL + i * bw) + '" y="' + padT + '" width="' + bw + '" height="' + (H - padT - padB) + '"/>';
       svg += h > 0 ? '<path class="bar" data-b="' + i + '" d="M' + x + ',' + (H - padB) + 'V' + (top + r) + 'Q' + x + ',' + top + ' ' + (x + r) + ',' + top + 'H' + (x + barW - r) + 'Q' + (x + barW) + ',' + top + ' ' + (x + barW) + ',' + (top + r) + 'V' + (H - padB) + 'Z"/>' : '<path class="bar" data-b="' + i + '" d=""/>';
-      if (i % every === 0) svg += '<text class="axis-label" x="' + (padL + i * bw + bw / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + new Date(d.day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '</text>';
+      if (i % every === 0) svg += '<text class="axis-label" x="' + (padL + i * bw + bw / 2) + '" y="' + (H - 8) + '" text-anchor="middle">' + new Date(d.day).toLocaleDateString(loc(), { day: 'numeric', month: 'short' }) + '</text>';
     });
     svg += '</svg><div class="chart-tip" hidden></div>';
     box.innerHTML = svg;
-    var tip = $('.chart-tip', box);
+    var tipEl = $('.chart-tip', box), tipText = tip || function (d) { return nf.format(d.visitors) + ' visitors · ' + nf.format(d.views) + ' page views'; };
     box.onmousemove = function (e) {
       var h = e.target.closest('.hit');
       $$('.bar.on', box).forEach(function (b) { b.classList.remove('on'); });
-      if (!h) { tip.hidden = true; return; }
+      if (!h) { tipEl.hidden = true; return; }
       var i = +h.getAttribute('data-i'), d = series[i], b = $('[data-b="' + i + '"]', box); if (b) b.classList.add('on');
       var r = box.getBoundingClientRect(), hr = h.getBoundingClientRect();
-      tip.innerHTML = '<b>' + new Date(d.day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long' }) + '</b>' + nf.format(d.visitors) + ' visitors · ' + nf.format(d.views) + ' page views';
-      tip.style.left = (hr.left - r.left + hr.width / 2) + 'px'; tip.style.top = (y(d[key]) / H * r.height) + 'px'; tip.hidden = false;
+      tipEl.innerHTML = '<b>' + new Date(d.day).toLocaleDateString(loc(), { weekday: 'short', day: 'numeric', month: 'long' }) + '</b>' + tipText(d);
+      tipEl.style.left = (hr.left - r.left + hr.width / 2) + 'px'; tipEl.style.top = (y(d[key]) / H * r.height) + 'px'; tipEl.hidden = false;
     };
-    box.onmouseleave = function () { tip.hidden = true; $$('.bar.on', box).forEach(function (b) { b.classList.remove('on'); }); };
+    box.onmouseleave = function () { tipEl.hidden = true; $$('.bar.on', box).forEach(function (b) { b.classList.remove('on'); }); };
   }
+
+  // also used by the dashboard
+  App.stats = { nf: nf, delta: delta, meter: meter, chart: chart };
 
   V.analytics = { title: 'Analytics', render: function (c, tab) {
     var days = 30, key = 'visitors', data;
@@ -763,10 +876,10 @@
     function setLive(l) { var el = $('#live'); if (el) el.lastChild.textContent = nf.format(l.count) + ' online now'; var lp = $('#live-pages'); if (lp) lp.innerHTML = l.pages.length ? meter(l.pages.map(function (p) { return { label: p.path, visitors: p.visitors }; })) : '<p class="muted small">Nobody on the site right now.</p>'; }
     function draw() {
       var t = data.totals, p = data.previous;
-      c.innerHTML = '<div class="row" style="margin-bottom:1rem"><div class="seg" style="background:#fff;border:1px solid var(--line)" id="range">' + [[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']].map(function (r) { return '<button class="' + (r[0] === days ? 'on' : '') + '" data-d="' + r[0] + '" style="color:var(--ink);padding:.35rem .7rem">' + r[1] + '</button>'; }).join('') + '</div><span class="muted small right">Cookieless · no personal data stored · signed-in editors are not counted</span></div>' +
+      c.innerHTML = '<div class="row" style="margin-bottom:1rem"><div class="seg light" id="range">' + [[1, 'Today'], [7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']].map(function (r) { return '<button class="' + (r[0] === days ? 'on' : '') + '" data-d="' + r[0] + '">' + r[1] + '</button>'; }).join('') + '</div><span class="muted small right">Cookieless · no personal data stored · signed-in editors are not counted</span></div>' +
         '<div class="grid"><div class="card wedge stat"><b>' + nf.format(t.visitors) + delta(t.visitors, p.visitors) + '</b><span>visitors</span></div><div class="card wedge stat"><b>' + nf.format(t.views) + delta(t.views, p.views) + '</b><span>page views</span></div>' +
         '<div class="card wedge stat"><b>' + (t.visitors ? (t.views / t.visitors).toFixed(1) : '0') + '</b><span>pages per visit</span></div><div class="card wedge stat"><b>' + data.bounce_rate + '%</b><span>left after one page</span></div></div>' +
-        '<div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0" id="chart-title">' + (key === 'visitors' ? 'Visitors' : 'Page views') + ' per day</h2><div class="seg right" style="background:var(--slab-2)" id="metric"><button class="' + (key === 'visitors' ? 'on' : '') + '" data-k="visitors" style="color:var(--ink);padding:.3rem .7rem">Visitors</button><button class="' + (key === 'views' ? 'on' : '') + '" data-k="views" style="color:var(--ink);padding:.3rem .7rem">Page views</button></div><button class="btn btn-sm btn-ghost" id="as-table">Table</button></div><div class="chart-wrap" id="chart" style="margin-top:.75rem"></div></div>' +
+        '<div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0" id="chart-title">' + (key === 'visitors' ? 'Visitors' : 'Page views') + ' per day</h2><div class="seg light right" id="metric"><button class="' + (key === 'visitors' ? 'on' : '') + '" data-k="visitors">Visitors</button><button class="' + (key === 'views' ? 'on' : '') + '" data-k="views">Page views</button></div><button class="btn btn-sm btn-ghost" id="as-table">Table</button></div><div class="chart-wrap" id="chart" style="margin-top:.75rem"></div></div>' +
         '<div class="grid-2" style="margin-top:1rem"><div class="card"><h3>Top pages</h3>' + meter(data.pages, function (l) { return '<a href="' + esc(l) + '" target="_blank" rel="noopener">' + esc(l) + '</a>'; }) + '</div><div class="card"><h3>Right now</h3><div id="live-pages"></div></div>' +
         '<div class="card"><h3>Referrers</h3>' + meter(data.referrers) + (data.sources.length ? '<h3 style="margin-top:1rem">Campaigns (utm_source)</h3>' + meter(data.sources) : '') + '</div><div class="card"><h3>Devices</h3>' + meter(data.devices) + '<h3 style="margin-top:1rem">Browsers</h3>' + meter(data.browsers) + '</div>' +
         '<div class="card"><h3>Operating systems</h3>' + meter(data.os) + '</div><div class="card"><h3>Languages</h3>' + meter(data.languages, function (l) { try { return esc(new Intl.DisplayNames(['en'], { type: 'language' }).of(l)); } catch (e) { return esc(l); } }) + '</div></div>';
@@ -869,4 +982,274 @@
     });
     return App.api('GET', '/themes').then(function (r) { data = r; draw(); });
   } };
+})();
+
+// =========================== Security ===========================
+(function () {
+  'use strict';
+  var App = window.App, $ = App.$, esc = App.esc, V = App.views, I = App.icon;
+  var chip = function (t, k) { return '<span class="chip ' + (k || '') + '">' + esc(t) + '</span>'; };
+  var SEV = { critical: 'red', high: 'red', moderate: 'warn', low: 'info', info: '' };
+  var MARK = { ok: ['ok', 'OK'], warn: ['warn', 'Attention'], fail: ['red', 'Action needed'] };
+  V.security = { title: 'Security', render: function (c) {
+    var days = 30, data, poll = null;
+    App.onLeave(function () { clearTimeout(poll); });
+    function load() { return App.api('GET', '/security/report?days=' + days).then(function (r) { data = r; draw(); if (r.running) { clearTimeout(poll); poll = setTimeout(load, 3000); } }); }
+    function pkgs() {
+      var a = data.packages;
+      if (!a) return '<p class="muted">The packages have not been checked yet. ' + (data.running ? 'The check is running…' : 'Click “Check packages now”.') + '</p>';
+      return '<p class="muted small">Last check: ' + esc(App.date(a.checked_at)) + ' · ' + esc(a.by === 'schedule' ? 'automatic (daily)' : 'by ' + a.by) + '</p>' + a.scopes.map(function (s) {
+        var head = '<div class="row" style="margin:.9rem 0 .4rem"><b translate="no">' + esc(s.name) + '</b>' + (s.status === 'ok' ? chip('No known vulnerabilities', 'ok') : s.status === 'error' ? chip('Not checked', 'warn') : chip(s.total + ' vulnerable', 'red')) + '</div>';
+        if (s.status === 'error') return head + '<p class="small muted">' + esc(s.error) + '</p>';
+        if (!s.items || !s.items.length) return head;
+        return head + '<table class="table"><thead><tr><th>Package</th><th>Severity</th><th>Problem</th><th>Solution</th></tr></thead><tbody>' + s.items.map(function (i) {
+          return '<tr><td class="mono small" translate="no">' + esc(i.package) + (i.range ? '<div class="muted">' + esc(i.range) + '</div>' : '') + '</td><td>' + chip(i.severity, SEV[i.severity]) + '</td><td class="small">' + (i.url ? '<a href="' + esc(i.url) + '" target="_blank" rel="noopener" translate="no">' + esc(i.title) + '</a>' : '<span translate="no">' + esc(i.title) + '</span>') + '</td><td class="small">' + esc(i.fix) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      }).join('');
+    }
+    function draw() {
+      var r = data, a = r.packages, m = MARK[r.status];
+      App.setTitle('Security', '<button class="btn" id="sec-audit"' + (r.running ? ' disabled' : '') + '>' + I('refresh') + (r.running ? 'Checking…' : 'Check packages now') + '</button><a class="btn" href="/admin/api/security/report.json?days=' + days + '">' + I('download') + 'Download report</a><button class="btn" id="sec-print">Print</button>');
+      var failed = (r.events.find(function (e) { return e.event === 'login_failed'; }) || { count: 0 }).count;
+      c.innerHTML = '<div class="sec-report">' +
+        '<div class="grid"><div class="card wedge stat"><b>' + chip(m[1], m[0]) + '</b><span>overall</span></div>' +
+        '<div class="card wedge stat"><b>' + (a ? a.total : '–') + '</b><span><span>vulnerable packages</span>' + (a && a.total ? ' · ' + ['critical', 'high', 'moderate', 'low'].filter(function (s) { return a.counts[s]; }).map(function (s) { return '<span>' + a.counts[s] + ' ' + s + '</span>'; }).join(', ') : '') + '</span></div>' +
+        '<div class="card wedge stat"><b>' + failed + '</b><span>failed sign-ins · ' + days + ' days</span></div>' +
+        '<div class="card wedge stat"><b>' + esc(r.version) + '</b><span>CMS version</span></div></div>' +
+        '<div class="grid-2" style="margin-top:1rem"><div class="card"><h2>Checks</h2><div class="sec-checks">' + r.checks.map(function (k) {
+          return '<div class="sec-check ' + k.status + '"><span class="sec-icon">' + (k.status === 'ok' ? I('check') : '!') + '</span><div><b>' + esc(k.label) + '</b><div class="small muted">' + esc(k.detail) + '</div></div></div>';
+        }).join('') + '</div></div>' +
+        '<div class="card"><div class="row"><h2 style="margin:0">Security log</h2><div class="seg light right" id="sec-days">' + [[7, '7 days'], [30, '30 days'], [90, '90 days']].map(function (x) { return '<button class="' + (x[0] === days ? 'on' : '') + '" data-d="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
+          (r.events.length ? '<table class="table" style="margin-top:.6rem"><tbody>' + r.events.map(function (e) { return '<tr><td>' + esc(e.label) + '</td><td class="right-num">' + (e.warn && e.count ? chip(String(e.count), 'warn') : e.count) + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">Nothing logged in this period.</p>') +
+          (r.failed_ips.length ? '<h3 style="margin-top:1rem">Most failed sign-ins per IP address</h3><table class="table"><tbody>' + r.failed_ips.map(function (x) { return '<tr><td class="mono small" translate="no">' + esc(x.ip) + '</td><td>' + x.n + '</td><td class="small muted">' + esc(App.date(x.last)) + '</td></tr>'; }).join('') + '</tbody></table>' : '') + '</div></div>' +
+        '<div class="card" style="margin-top:1rem"><h2>Package vulnerabilities</h2><p class="small muted">The Node.js packages of the CMS and of custom modules are checked every day against the npm advisory database (npm audit). New vulnerabilities appear as a notification.</p>' + pkgs() + '</div>' +
+        '<div class="card" style="margin-top:1rem"><h2>Recent security events</h2>' + (r.recent.length ? '<table class="table"><thead><tr><th>When</th><th>Event</th><th>Account</th><th>IP address</th></tr></thead><tbody>' + r.recent.map(function (e) { return '<tr><td class="small">' + esc(App.date(e.created_at)) + '</td><td>' + esc(e.label) + '</td><td class="small" translate="no">' + esc(e.email || '–') + '</td><td class="mono small" translate="no">' + esc(e.ip || '–') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">No security events yet.</p>') + '</div>' +
+        (App.can('system.update') ? '<div class="card no-print" style="margin-top:1rem" id="sec-maint"><h2>Maintenance</h2><p class="muted small">Loading…</p></div>' : '') +
+        '<div class="card no-print" style="margin-top:1rem"><h2>Weekly report</h2><label class="check"><input type="checkbox" id="sec-weekly"' + (r.settings.weekly_email ? ' checked' : '') + '><span>Email this report every week to everyone who may see it</span></label><div class="row" style="margin-top:.8rem"><button class="btn btn-sm" id="sec-send">' + I('send') + 'Send the report now</button></div></div>' +
+        '<p class="muted small">Report made ' + esc(App.date(r.generated_at)) + '.</p></div>';
+      $('#sec-audit').addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/security/audit').then(function () { App.toast('Checking the packages. This takes a minute.', 'info'); return load(); }).catch(App.fail)); });
+      $('#sec-print').addEventListener('click', function () { window.print(); });
+      $('#sec-days', c).addEventListener('click', function (e) { var b = e.target.closest('[data-d]'); if (b) { days = +b.getAttribute('data-d'); load(); } });
+      $('#sec-weekly', c).addEventListener('change', function (e) { App.api('PUT', '/security/settings', { weekly_email: e.target.checked }).then(function () { App.toast('Saved'); }).catch(App.fail); });
+      $('#sec-send', c).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/security/weekly-test').then(function (x) { App.toast('Report sent to ' + x.sent + ' recipient(s)'); }).catch(App.fail)); });
+      if ($('#sec-maint', c)) maint();
+    }
+
+    // ---------- maintenance: fix vulnerabilities, update npm and Node.js, rebuild, restart ----------
+    var mtimer = null, polling = false;
+    App.onLeave(function () { clearTimeout(mtimer); });
+    var KIND = { fix: 'Fixing vulnerabilities', rebuild: 'Rebuilding', npm: 'Updating npm', node: 'Updating Node.js' };
+    function maint() {
+      return App.api('GET', '/security/maintenance').then(function (m) {
+        var box = $('#sec-maint', c); if (!box) return;
+        var j = m.job && !m.job.finished ? m.job : null, last = m.job || m.last;
+        var ver = function (label, x, extra) { return '<div class="maint-ver"><span>' + label + '</span><b translate="no">' + esc(x.current || '–') + '</b>' + (x.latest ? (x.update ? chip('Update: ' + x.latest, 'warn') : chip('Up to date', 'ok')) : '<span class="small muted">latest version unknown</span>') + (extra || '') + '</div>'; };
+        box.innerHTML = '<h2>Maintenance</h2><p class="muted small">Update the packages until no known vulnerabilities are left, update npm and Node.js, rebuild and restart the server. Package files are backed up first; if the updated packages do not work, the previous ones are put back.</p>' +
+          '<div class="maint-vers">' + ver('Node.js', m.node, m.node.latest_name ? ' <span class="small muted">LTS ' + esc(m.node.latest_name) + '</span>' : '') + ver('npm', m.npm) + '<div class="maint-ver"><span>Restart</span><b>' + esc(m.service || 'starts a new copy itself') + '</b></div></div>' +
+          '<div class="maint-actions"><div class="maint-fix"><button class="btn btn-red" data-m="fix"' + (j ? ' disabled' : '') + '>' + I('shield') + 'Fix vulnerabilities</button>' +
+            '<label class="check small"><input type="checkbox" id="m-major"><span>Also allow major updates (newer versions may work differently)</span></label>' +
+            '<label class="check small"><input type="checkbox" id="m-restart" checked><span>Restart the server when the CMS packages changed</span></label></div>' +
+          '<div class="row"><button class="btn" data-m="npm"' + (j ? ' disabled' : '') + '>Update npm</button><button class="btn" data-m="node"' + (j || !m.can_update_node ? ' disabled' : '') + (m.can_update_node ? '' : ' title="Automatic Node.js updates are available on Windows servers"') + '>Update Node.js</button>' +
+            '<button class="btn" data-m="rebuild"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Rebuild and restart</button><button class="btn btn-dark" data-m="restart"' + (j ? ' disabled' : '') + '>Restart server</button></div></div>' +
+          (last ? '<div class="maint-job"><div class="row"><b>' + esc(KIND[last.kind] || last.kind) + '</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : last.state === 'warn' ? 'Partly done' : 'Failed', last.state === 'done' ? 'ok' : last.state === 'warn' ? 'warn' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + ' · ' + esc(last.by || '') + '</span></div>' +
+            (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') +
+            (last.result && last.result.scopes ? '<table class="table"><tbody>' + last.result.scopes.map(function (x) { return '<tr><td translate="no">' + esc(x.name) + '</td><td>' + chip({ ok: 'No vulnerabilities', fixed: 'Fixed', partly: 'Partly fixed', restored: 'Previous version back', error: 'Not checked', rebuilt: 'Rebuilt' }[x.status] || x.status, { ok: 'ok', fixed: 'ok', rebuilt: 'ok', partly: 'warn' }[x.status] || 'red') + '</td><td class="small">' + (x.before !== undefined ? esc(x.before + ' → ' + x.after) : '') + (x.remaining && x.remaining.length ? '<div class="muted" translate="no">' + esc(x.remaining.join(', ')) + '</div>' : '') + (x.error ? '<div class="muted">' + esc(x.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '') +
+            (last.result && last.result.restart_needed && !last.restart ? '<p class="small">The CMS packages changed: restart the server to use them.</p>' : '') +
+            '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '');
+        var pre = $('.maint-log', box); if (pre) pre.scrollTop = pre.scrollHeight;
+        box.onclick = function (e) {
+          var b = e.target.closest('[data-m]'); if (!b || b.disabled) return;
+          var k = b.getAttribute('data-m');
+          var ask = { fix: 'Update the packages of the CMS and of custom modules until no known vulnerabilities are left?', npm: 'Install the newest npm on the server?', node: 'Install the newest Node.js LTS? The site is offline for a few minutes: the service stops, Node.js is installed, the packages are rebuilt and the service starts again.', rebuild: 'Rebuild the packages and custom modules and restart the server? The site is offline for a moment.', restart: 'Restart the server? The site is offline for a moment; open pages reconnect by themselves.' }[k];
+          App.confirm(ask, { fix: 'Fix vulnerabilities', npm: 'Update npm', node: 'Update Node.js', rebuild: 'Rebuild and restart', restart: 'Restart' }[k], k !== 'fix').then(function (ok) {
+            if (!ok) return;
+            var body = k === 'fix' ? { major: $('#m-major', box).checked, restart: $('#m-restart', box).checked } : {};
+            App.api('POST', '/security/maintenance/' + k, body).then(function (r) { if (k === 'restart') return waitForRestart(); maint(); }).catch(App.fail);
+          });
+        };
+        clearTimeout(mtimer);
+        if (polling && !j && !(m.job && m.job.restart)) { polling = false; load(); return; }   // done: show the new state
+        polling = !!j;
+        if (j) mtimer = setTimeout(maint, 1500);
+        else if (m.job && m.job.restart) waitForRestart();
+      }).catch(function () { if (polling) return waitForRestart(); var box = $('#sec-maint', c); if (box) box.innerHTML = '<h2>Maintenance</h2><p class="muted">Not available.</p>'; });
+    }
+    // the server stops and starts again: wait until it answers, then load the CMS again
+    function waitForRestart() { clearTimeout(mtimer); App.waitForRestart(); }
+    return load();
+  } };
+})();
+
+// =========================== Tests ===========================
+(function () {
+  'use strict';
+  var App = window.App, $ = App.$, $$ = App.$$, esc = App.esc, V = App.views, I = App.icon;
+  var chip = function (t, k) { return '<span class="chip ' + (k || '') + '">' + esc(t) + '</span>'; };
+  var ST = { pass: ['ok', 'Passed'], warn: ['warn', 'Passed with warnings'], fail: ['red', 'Failed'], running: ['info', 'Running…'], skip: ['', 'Skipped'] };
+  var stChip = function (s) { var x = ST[s] || ['', s]; return chip(x[1], x[0]); };
+  var dur = function (ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'; };
+  function sumText(r) {
+    var s = r.summary || {};
+    if (s.interrupted) return 'Interrupted (the CMS restarted)';
+    if (r.suite === 'crawler') return s.pages === undefined ? '' : s.pages + ' pages · ' + s.files + ' files · ' + s.errors + ' errors · ' + s.warnings + ' warnings';
+    return s.total === undefined ? '' : s.passed + ' of ' + s.total + ' passed' + (s.failed ? ' · ' + s.failed + ' failed' : '') + (s.warnings ? ' · ' + s.warnings + ' warnings' : '');
+  }
+  function progText(p) {
+    if (!p) return 'Running…';
+    if (p.step) return p.step === 'pages' ? p.done + ' pages checked' : p.step === 'files' ? 'Files: ' + p.done + ' / ' + p.total : 'Links to other sites: ' + p.done + ' / ' + p.total;
+    return p.total ? p.done + ' / ' + p.total + ' tests' : 'Running…';
+  }
+
+  V.tests = { title: 'Tests', render: function (c, id) {
+    if (typeof id !== 'string' || !/^\d+$/.test(id)) id = null;
+    var timer = null, chain = [];
+    App.onLeave(function () { clearTimeout(timer); App.onEvent = null; c.removeEventListener('click', onClick); });
+    App.onEvent = function (ev) { if (ev === 'tests:done') { if (id) detail(); else list(); } };
+    if (!id) c.addEventListener('click', onClick);
+    if (id) return detail();
+    return list();
+
+    function list() {
+      return App.api('GET', '/tests').then(function (r) {
+        App.setTitle('Tests', '<button class="btn btn-red" id="t-all"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run all tests</button>');
+        c.innerHTML = '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site as visitors use it, and every page and link of the website. Running the tests changes nothing on the site.</p>' +
+          '<div class="grid tests-grid">' + r.suites.map(function (s) {
+            var run = r.running && r.running.suite === s.id;
+            return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(s.name) + '</h2>' + (run ? stChip('running') : s.last ? stChip(s.last.status) : chip('Not run yet')) + '</div>' +
+              '<p class="small muted">' + esc(s.description) + '</p>' +
+              (run ? '<p class="small"><b>' + esc(progText(r.running.progress)) + '</b></p>' : s.last ? '<p class="small">' + esc(sumText(s.last)) + '<br><span class="muted">' + esc(App.date(s.last.started_at)) + ' · ' + esc(dur(s.last.ms || 0)) + '</span></p>' : '') +
+              '<div class="row"><button class="btn btn-sm btn-dark" data-run="' + s.id + '"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run</button>' + (s.last && !run ? '<a class="btn btn-sm" href="#/tests/' + s.last.id + '">Results</a>' : '') + '</div></div>';
+          }).join('') + '</div>' +
+          '<div class="grid-2" style="margin-top:1rem"><div class="card"><h2>History</h2>' + (r.runs.length ? '<table class="table"><thead><tr><th>When</th><th>Test</th><th>Result</th><th>By</th></tr></thead><tbody>' + r.runs.map(function (x) {
+            return '<tr><td class="small"><a href="#/tests/' + x.id + '">' + esc(App.date(x.started_at)) + '</a></td><td>' + esc((r.suites.find(function (s) { return s.id === x.suite; }) || {}).name || x.suite) + '</td><td>' + stChip(x.status) + '<div class="small muted">' + esc(sumText(x)) + '</div></td><td class="small">' + esc(x.by === 'schedule' ? 'Nightly' : x.by) + '</td></tr>';
+          }).join('') + '</tbody></table>' : '<p class="muted">No tests run yet.</p>') + '</div>' +
+          '<div class="card"><h2>Automatic</h2><label class="check"><input type="checkbox" id="t-nightly"' + (r.settings.nightly ? ' checked' : '') + '><span>Run all tests every night (around 03:00) and notify me when something fails</span></label>' +
+          '<label class="check" style="margin-top:.7rem"><input type="checkbox" id="t-ext"' + (r.settings.external ? ' checked' : '') + '><span>The crawler also checks links to other websites</span></label></div></div>';
+        $('#t-all').addEventListener('click', function () { chain = ['unit', 'functional', 'crawler']; next(); });
+        var save = function () { App.api('PUT', '/tests/settings', { nightly: $('#t-nightly').checked, external: $('#t-ext').checked }).then(function () { App.toast('Saved'); }).catch(App.fail); };
+        $('#t-nightly').addEventListener('change', save); $('#t-ext').addEventListener('change', save);
+        clearTimeout(timer);
+        if (r.running) timer = setTimeout(list, 1500);
+        else if (chain.length) next();
+      });
+    }
+    function onClick(e) { var b = e.target.closest('[data-run]'); if (!b || b.disabled) return; b.disabled = true; start(b.getAttribute('data-run')); }
+    function start(suite) { return App.api('POST', '/tests/run', { suite: suite }).then(function () { list(); }).catch(function (e) { App.fail(e); list(); }); }
+    function next() { var s = chain.shift(); if (s) start(s); }
+
+    function detail() {
+      return App.api('GET', '/tests/runs/' + id).then(function (r) {
+        var run = r.run, out = run.results || {}, name = { unit: 'Unit tests', functional: 'Functional tests', crawler: 'Website crawler' }[run.suite] || run.suite;
+        App.setTitle(name, '<a class="btn" href="#/tests">' + I('back') + 'All tests</a>' + (run.status !== 'running' ? '<a class="btn" href="/admin/api/tests/runs/' + run.id + '/download">' + I('download') + 'Download</a><button class="btn btn-dark" id="t-again">' + I('refresh') + 'Run again</button>' : ''));
+        var head = '<div class="row" style="margin-bottom:1rem">' + stChip(run.status) + '<span class="muted small">' + esc(App.date(run.started_at)) + ' · ' + esc(run.by === 'schedule' ? 'Nightly' : run.by) + (run.ms ? ' · ' + esc(dur(run.ms)) : '') + '</span></div>';
+        if (run.status === 'running') { c.innerHTML = head + '<div class="card"><p><b>' + esc(progText(r.progress)) + '</b></p></div>'; clearTimeout(timer); timer = setTimeout(detail, 1500); return; }
+        if (out.error) { c.innerHTML = head + '<div class="card"><p class="unsaved-note">' + esc(out.error) + '</p></div>'; }
+        else if (run.suite === 'crawler') crawler(head, out);
+        else tests(head, out);
+        var again = $('#t-again'); if (again) again.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/tests/run', { suite: run.suite }).then(function (x) { App.go('#/tests/' + x.id); }).catch(App.fail)); });
+      });
+    }
+    function tests(head, out) {
+      var groups = []; (out.results || []).forEach(function (t) { if (groups.indexOf(t.group) < 0) groups.push(t.group); });
+      var s = out.summary || {};
+      c.innerHTML = head + '<div class="grid"><div class="card wedge stat"><b>' + (s.passed || 0) + '</b><span>passed</span></div><div class="card wedge stat"><b>' + (s.failed || 0) + '</b><span>failed</span></div><div class="card wedge stat"><b>' + (s.warnings || 0) + '</b><span>warnings</span></div><div class="card wedge stat"><b>' + (s.skipped || 0) + '</b><span>skipped</span></div></div>' +
+        groups.map(function (g) {
+          return '<div class="card" style="margin-top:1rem"><h2>' + esc(g) + '</h2><div class="test-list">' + out.results.filter(function (t) { return t.group === g; }).map(function (t) {
+            return '<div class="test-row ' + t.status + '"><span class="sec-icon">' + (t.status === 'pass' ? I('check') : t.status === 'skip' ? '–' : '!') + '</span><div class="grow"><b>' + esc(t.name) + '</b>' + (t.message ? '<div class="small ' + (t.status === 'fail' ? 'test-err' : 'muted') + '" translate="no">' + esc(t.message) + '</div>' : '') + '</div><span class="small muted">' + esc(dur(t.ms)) + '</span></div>';
+          }).join('') + '</div></div>';
+        }).join('');
+    }
+    function crawler(head, out) {
+      var s = out.summary || {}, only = true;
+      var lvl = { error: ['red', 'Error'], warn: ['warn', 'Warning'], info: ['', 'Note'] };
+      function rows() {
+        var list = (out.pages || []).filter(function (p) { return !only || p.issues.some(function (i) { return i.level !== 'info'; }); });
+        if (!list.length) return '<p class="muted">' + (only ? 'No problems found.' : 'No pages.') + '</p>';
+        return '<table class="table crawl"><thead><tr><th>Page</th><th>Status</th><th>Time</th><th>Problems</th></tr></thead><tbody>' + list.map(function (p) {
+          return '<tr><td><a href="' + esc(p.path) + '" target="_blank" rel="noopener" class="mono small" translate="no">' + esc(p.path) + '</a>' + (p.title ? '<div class="small muted" translate="no">' + esc(p.title) + '</div>' : '') + (p.redirect ? '<div class="small muted">→ <span translate="no">' + esc(p.redirect) + '</span></div>' : '') + '</td>' +
+            '<td>' + chip(String(p.status || '–'), p.status >= 400 || !p.status ? 'red' : 'ok') + '</td><td class="small">' + (p.ms ? esc(dur(p.ms)) : '–') + '</td>' +
+            '<td>' + (p.issues.length ? p.issues.filter(function (i) { return !only || i.level !== 'info'; }).map(function (i) { return '<div class="crawl-issue">' + chip(lvl[i.level][1], lvl[i.level][0]) + ' <span>' + esc(i.text) + '</span></div>'; }).join('') : '<span class="muted small">–</span>') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+      }
+      c.innerHTML = head + '<div class="grid"><div class="card wedge stat"><b>' + s.pages + '</b><span>pages</span></div><div class="card wedge stat"><b>' + s.errors + '</b><span>errors</span></div><div class="card wedge stat"><b>' + s.warnings + '</b><span>warnings</span></div><div class="card wedge stat"><b>' + esc(dur(s.average_ms || 0)) + '</b><span>average answer time</span></div></div>' +
+        (s.truncated ? '<p class="unsaved-note" style="margin-top:1rem">The site has more pages than one run checks (400); the rest was skipped.</p>' : '') +
+        '<div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0">Pages</h2><span class="muted small">' + s.files + ' files' + (s.external ? ' · ' + s.external + ' links to other sites' : '') + '</span><div class="seg light right" id="c-filter"><button class="on" data-f="1">Problems</button><button data-f="0">All pages</button></div></div><div id="c-rows" style="margin-top:.6rem">' + rows() + '</div></div>';
+      $('#c-filter', c).addEventListener('click', function (e) { var b = e.target.closest('[data-f]'); if (!b) return; only = b.getAttribute('data-f') === '1'; $$('#c-filter button', c).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#c-rows', c).innerHTML = rows(); });
+    }
+  } };
+})();
+
+// =========================== CMS updates (System page) ===========================
+(function () {
+  'use strict';
+  var App = window.App, $ = App.$, esc = App.esc, I = App.icon;
+  var chip = function (t, k) { return '<span class="chip ' + (k || '') + '">' + esc(t) + '</span>'; };
+  var timer = null;
+  // the server stops and starts again: wait until it answers with a (new) version, then load the CMS again
+  var waiting = false;
+  App.waitForRestart = function (title) {
+    if (waiting) return; waiting = true;
+    var m = App.modal(title || 'Restarting the server', '<p>The CMS saves open documents, stops and starts again. This page reloads by itself when the server is back.</p><p class="muted small" id="rs-status">Waiting for the server…</p>', { foot: '' });
+    var before = App.boot && App.boot.version, down = false, t0 = Date.now();
+    (function poll() {
+      fetch('/admin/api/version', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (v) {
+        if (down || (v && v.version !== before) || Date.now() - t0 > 30000) { location.reload(); return; }
+        setTimeout(poll, 1000);
+      }).catch(function () { down = true; var st = $('#rs-status', m.el); if (st) st.textContent = App.t('The server is starting… ({} s)', Math.round((Date.now() - t0) / 1000)); setTimeout(poll, 1500); });
+    })();
+  };
+  App.updatesCard = function (box) {
+    if (!box) return;
+    clearTimeout(timer);
+    App.onLeave(function () { clearTimeout(timer); });
+    App.api('GET', '/updates').then(function (u) {
+      if (!document.body.contains(box)) return;
+      var j = u.job && !u.job.finished ? u.job : null, last = u.job || u.last, ck = u.check, st = u.settings;
+      var latest = ck && ck.latest ? (ck.latest.version ? ck.latest.version : '') + (ck.latest.sha ? ' · ' + ck.latest.sha.slice(0, 7) : '') : '–';
+      var avail = ck && (ck.available || ck.newer_commits_same_version);
+      box.innerHTML = '<div class="row"><h2 style="margin:0">CMS updates</h2>' + (j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet')) + '</div>' +
+        '<p class="muted small">Updates the CMS to the newest version in its repository: the new version is built, tried on a copy of this site, and installed when the server restarts. Your content, settings, uploads, own themes and modules are kept, and the previous version stays available to go back to.</p>' +
+        '<div class="maint-vers"><div class="maint-ver"><span>Installed</span><b translate="no">' + esc(u.installed.version) + (u.installed.sha ? ' · ' + esc(u.installed.sha.slice(0, 7)) : '') + '</b></div>' +
+        '<div class="maint-ver"><span>Newest in the repository</span><b translate="no">' + esc(latest) + '</b>' + (ck && ck.latest && ck.latest.message ? '<span class="small muted" translate="no">' + esc(ck.latest.message) + '</span>' : '') + '</div>' +
+        '<div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo) + ' (' + esc(st.branch) + ')</b><span class="small muted">' + (st.has_token ? (st.token_from_env ? 'Access token from .env' : 'Access token stored (encrypted)') : 'No access token') + '</span></div></div>' +
+        (u.mode === 'source' ? '<p class="unsaved-note">This CMS runs from source files without git; it cannot update itself.</p>' : '') +
+        '<div class="row"><button class="btn" id="upd-check"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Check for updates</button>' +
+        '<button class="btn ' + (avail ? 'btn-red' : '') + '" id="upd-go"' + (j || u.mode === 'source' ? ' disabled' : '') + '>' + I('download') + 'Update now</button>' +
+        (u.can_restore ? '<button class="btn btn-ghost" id="upd-back"' + (j ? ' disabled' : '') + '>Restore previous version</button>' : '') + '<button class="btn btn-ghost right" id="upd-set">' + I('sliders') + 'Settings</button></div>' +
+        (last ? '<div class="maint-job"><div class="row"><b>Last update</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + '</span></div>' +
+          (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '') +
+        (u.history.length ? '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + u.history.map(function (h) { return '<tr><td class="small">' + esc(App.date(h.at)) + '</td><td translate="no">' + esc((h.from || '?') + ' → ' + (h.to || '?')) + '</td><td>' + chip({ done: 'Installed', failed: 'Failed', 'rolled-back': 'Rolled back', restored: 'Previous version back' }[h.state] || h.state, h.state === 'done' ? 'ok' : h.state === 'restored' ? 'info' : 'red') + (h.error ? '<div class="small muted">' + esc(h.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '');
+      var pre = $('.maint-log', box); if (pre) pre.scrollTop = pre.scrollHeight;
+      $('#upd-check', box).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/check').then(function () { App.updatesCard(box); }).catch(App.fail)); });
+      $('#upd-go', box).addEventListener('click', function () {
+        App.confirm('Update the CMS to the newest version? It is built and tried first (a few minutes); then the server restarts and the site is offline for a moment.', 'Update now', true).then(function (ok) {
+          if (ok) App.api('POST', '/updates/install', {}).then(function () { App.updatesCard(box); }).catch(App.fail);
+        });
+      });
+      var back = $('#upd-back', box); if (back) back.addEventListener('click', function () {
+        App.confirm('Put the previous version of the CMS back? The server restarts. Content made since then is kept, but the database may already have changes of the newer version.', 'Restore previous version', true).then(function (ok) {
+          if (ok) App.api('POST', '/updates/restore', {}).then(function () { App.waitForRestart(); }).catch(App.fail);
+        });
+      });
+      $('#upd-set', box).addEventListener('click', function () {
+        App.prompt('Update settings', [
+          { name: 'repo', label: 'Repository', value: st.repo, required: true, hint: 'The address of the CMS repository, e.g. https://github.com/owner/hemwebcms' },
+          { name: 'branch', label: 'Branch', value: st.branch, required: true },
+          { name: 'token', label: 'Access token', type: 'password', placeholder: st.has_token ? '•••••• (stored; leave empty to keep)' : 'For a private repository', hint: 'GitHub: a fine-grained token with read access to this repository (Contents: read).' },
+          { name: 'auto_install', label: 'Install updates automatically', options: [['0', 'No, notify me'], ['1', 'Yes, at night (04:00)']], value: st.auto_install ? '1' : '0' },
+        ], 'Save').then(function (v) {
+          if (!v) return;
+          var body = { repo: v.repo, branch: v.branch, auto_install: v.auto_install === '1' };
+          if (v.token) body.token = v.token;
+          App.api('PUT', '/updates/settings', body).then(function () { App.toast('Saved'); App.updatesCard(box); }).catch(App.fail);
+        });
+      });
+      if (j) box.setAttribute('data-polling', '1'); else box.removeAttribute('data-polling');
+      if (j) timer = setTimeout(function () { App.updatesCard(box); }, 2000);
+      else if (u.job && u.job.restarting) App.waitForRestart('Installing the update');
+    }).catch(function (e) {
+      if (box.getAttribute('data-polling')) return App.waitForRestart('Installing the update');
+      box.innerHTML = '<h2>CMS updates</h2><p class="muted">' + esc(e.message) + '</p>';
+    });
+  };
 })();

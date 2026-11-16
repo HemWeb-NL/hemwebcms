@@ -83,12 +83,13 @@
     pick: function (user, site) {
       var l = (user && user.ui_lang) || store('hw_ui_lang') || '';
       if (!l) l = (site && site.language === 'nl') || /^nl/i.test(navigator.language || '') ? 'nl' : 'en';
-      this.set(l, true);
+      this.set(l, true, true);
     },
-    set: function (l, quiet) {
+    // auto: a guess (not the user's choice), so it isn't remembered and a later pick can still change it
+    set: function (l, quiet, auto) {
       l = l === 'nl' ? 'nl' : 'en';
       var changed = l !== lang;
-      lang = l; store('hw_ui_lang', l);
+      lang = l; if (!auto) store('hw_ui_lang', l);
       document.documentElement.lang = l;
       if (l === 'nl') watch(); else if (observer) { observer.disconnect(); observer = null; }
       return changed && !quiet;

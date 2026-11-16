@@ -300,6 +300,7 @@ module.exports = {
     const d = () => db.get();
     const notify = (key, user, kind) => {
       io.to('admins').emit('fixed:changed', { key, by: user?.name || user?.email, userId: user?.id, kind });
+      require('../../core/events').changed('fixed', key, kind);
       if (kind === 'draft') live.invalidate('fixed:' + key, user?.name || user?.email);
       if (kind === 'deleted') live.drop('fixed:' + key, 'This fixed block was deleted');
     };
@@ -323,10 +324,14 @@ module.exports = {
       render.fixedPreview(req, res, f.key, f.name);
     });
 
-    api.get('/block-types', rbac.requireAuth, (_req, res) => res.json({ types: blocks.list() }));
+    // a theme can leave out block types it does not style (theme.hideBlocks: ['hero', …]); pages that have them still render
+    api.get('/block-types', rbac.requireAuth, (_req, res) => {
+      const hide = new Set(require('../../core/themes').active().hideBlocks || []);
+      res.json({ types: blocks.list().filter((t) => !hide.has(t.type)) });
+    });
 
     api.get('/fixed', rbac.requireAuth, (_req, res) => {
-      const rows = d().prepare(`SELECT id, key, name, description, updated_at, draft_rev, (published IS NULL OR published != draft) has_changes FROM fixed_blocks ORDER BY name`).all();
+      const rows = d().prepare(`SELECT id, key, name, description, updated_at, draft_rev, (published IS NULL OR published != draft) has_changes, (published IS NOT NULL) has_published FROM fixed_blocks ORDER BY name`).all();
       // which pages use each fixed block
       const usage = {};
       for (const p of pages.all()) {
@@ -389,6 +394,7 @@ module.exports = {
         d().prepare('UPDATE fixed_blocks SET published = draft WHERE id = ?').run(f.id);
         pages.revision('fixed', f.id, JSON.stringify(f.draft), req.user.id, 'Published');
         notify(f.key, req.user, 'published');
+        if (f.has_changes) require('../notifications').send({ type: 'content', title: '{} published the fixed block {}', args: [req.user.name || req.user.email, f.name], link: '#/edit/fixed/' + encodeURIComponent(f.key), exclude: req.user.id });
         res.json({ fixed: loadFixed(f.key) });
       } catch (e) { next(e); }
     });

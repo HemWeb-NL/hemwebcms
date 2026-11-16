@@ -40,4 +40,4 @@ async function page(path) {
   return { status: r.status, location: r.headers.get('location'), html: (await r.text()).slice(0, 60000) };
 }
 
-module.exports = { fromRequest, call, page, setPort: (p) => { port = p; } };
+module.exports = { fromRequest, call, page, setPort: (p) => { port = p; }, port: () => port };

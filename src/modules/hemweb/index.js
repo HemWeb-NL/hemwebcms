@@ -260,7 +260,7 @@ module.exports = {
     });
 
     app.get('/api/setup/tools', toolsGuard, (_req, res) => res.json({ tools: T.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
-    app.post('/api/setup/actions', toolsGuard, express.json({ limit: '1mb' }), async (req, res) => {
+    app.post('/api/setup/actions', toolsGuard, express.json({ limit: '6mb' }), async (req, res) => {
       const t = T.find(x => x.name === req.body?.tool);
       if (!t) return res.status(400).json({ ok: false, error: 'Unknown tool' });
       try {

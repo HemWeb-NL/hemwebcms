@@ -1,0 +1,30 @@
+'use strict';
+// Stands in for npm in test/security-report.test.js:
+//   install --package-lock-only   writes a lock file
+//   audit --json                  one vulnerability in the module "shopx" until "audit fix" ran there
+//   audit fix                     marks the folder as fixed
+//   -v, view npm version, rebuild, run build, install   answer like npm
+const fs = require('fs');
+const path = require('path');
+const args = process.argv.slice(2), [cmd] = args;
+const here = process.cwd();
+if (cmd === '-v') { console.log('10.9.0'); process.exit(0); }
+if (cmd === 'view') { console.log('11.6.2'); process.exit(0); }
+if (cmd === 'run' && args[1] === 'build' && fs.existsSync(path.join(here, 'build', 'build.js'))) {
+  const r = require('child_process').spawnSync(process.execPath, [path.join(here, 'build', 'build.js')], { cwd: here, stdio: 'inherit' });
+  process.exit(r.status);
+}
+if (cmd === 'rebuild' || cmd === 'run' || cmd === 'ci') { console.log(`${cmd} ok`); process.exit(0); }
+if (cmd === 'install') { if (args.includes('--package-lock-only')) fs.writeFileSync(path.join(here, 'package-lock.json'), '{"lockfileVersion":3}'); process.exit(0); }
+if (cmd === 'audit' && args[1] === 'fix') { fs.writeFileSync(path.join(here, '.fixed'), '1'); console.log('fixed 1 package'); process.exit(0); }
+if (cmd === 'audit') {
+  const vulnerable = path.basename(here) === 'shopx' && !fs.existsSync(path.join(here, '.fixed'));
+  const vulnerabilities = vulnerable ? {
+    'left-pad': { name: 'left-pad', severity: 'high', isDirect: true, range: '<1.3.1', fixAvailable: { name: 'left-pad', version: '1.3.1', isSemVerMajor: false },
+      via: [{ source: 1, name: 'left-pad', title: 'Prototype pollution in left-pad', url: 'https://github.com/advisories/GHSA-test-0001', severity: 'high', range: '<1.3.1' }] },
+  } : {};
+  const n = Object.keys(vulnerabilities).length;
+  process.stdout.write(JSON.stringify({ auditReportVersion: 2, vulnerabilities, metadata: { vulnerabilities: { info: 0, low: 0, moderate: 0, high: n, critical: 0, total: n } } }));
+  process.exit(n ? 1 : 0);
+}
+process.exit(2);

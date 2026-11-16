@@ -34,6 +34,8 @@
       case 'color': return '<div class="field">' + label + '<div class="color-row"><input type="color" data-p="' + p + '" data-pair value="' + esc(/^#[0-9a-f]{6}$/i.test(v || '') ? v : (/^#[0-9a-f]{6}$/i.test(f.placeholder || '') ? f.placeholder : '#000000')) + '"' + (f.label ? ' aria-label="' + esc(f.label) + '"' : '') + '><input type="text" data-p="' + p + '" value="' + esc(v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + ' spellcheck="false">' + (f.clearable ? '<button type="button" class="icon-btn" data-clear-color title="Back to the theme colour">' + App.icon('x') + '</button>' : '') + '</div>' + hint + '</div>';
       case 'image': return '<div class="field">' + label + '<div class="img-field" data-p="' + p + '" data-kind="image">' + (v ? '<img src="' + esc(v) + '" alt="">' : '<span class="muted small">No image</span>') + '<button type="button" class="btn btn-sm" data-pick>Choose</button>' + (v ? '<button type="button" class="btn btn-sm btn-ghost" data-clear>Remove</button>' : '') + '</div></div>';
       case 'link': return '<fieldset class="field link-field" data-p="' + p + '" data-kind="link"><legend>' + esc(f.label) + '</legend><div class="form"><input placeholder="Button text" data-link="label" value="' + esc(v && v.label) + '">' + F.linkTarget(v && v.url, ctx.pages || App.pageList) + '</div></fieldset>';
+      // an address only (a page of the site, or typed): stored as a string
+      case 'url': return '<div class="field link-field" data-p="' + p + '" data-kind="url">' + label + '<div class="form">' + F.linkTarget(v || '', ctx.pages || App.pageList) + '</div>' + hint + '</div>';
       case 'page': return '<label class="field">' + label + '<select data-p="' + p + '"><option value="">–</option>' + (ctx.pages || []).map(function (pg) { return '<option translate="no" value="' + pg.id + '"' + (String(pg.id) === String(v) ? ' selected' : '') + '>' + esc(pg.label) + '</option>'; }).join('') + '</select></label>';
       case 'fixed': return '<label class="field">' + label + '<select data-p="' + p + '"><option value="">Choose a fixed block…</option>' + (ctx.fixed || []).map(function (x) { return '<option translate="no" value="' + esc(x.key) + '"' + (x.key === v ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select><small>Fixed blocks are shared: editing one changes it everywhere.</small></label>';
       case 'list': {
@@ -80,6 +82,7 @@
       if (el.getAttribute('data-kind') === 'richtext') return el.innerHTML;
       if (el.getAttribute('data-kind') === 'checks') return $$('input:checked', el).map(function (c) { return c.value; });
       if (el.getAttribute('data-kind') === 'link') { var src = el._src; el._src = null; return F.linkValue(el, src); }
+      if (el.getAttribute('data-kind') === 'url') { var usrc = el._src; el._src = null; return ((F.linkValue(el, usrc) || {}).url) || ''; }
       if (el.type === 'checkbox') return el.checked;
       if (el.type === 'number') return el.value === '' ? 0 : +el.value;
       return el.value;
@@ -88,7 +91,7 @@
     var target = function (t) { return t.closest('[data-kind=link]') || t.closest('[data-kind=checks]') || t.closest('[data-p]'); };
     root.addEventListener('input', function (e) {
       var el = target(e.target); if (!el || el.getAttribute('data-kind') === 'image') return;
-      if (el.getAttribute('data-kind') === 'link') { el._src = e.target; F.linkValue(el, e.target); }
+      if (el.getAttribute('data-kind') === 'link' || el.getAttribute('data-kind') === 'url') { el._src = e.target; F.linkValue(el, e.target); }
       if (el.hasAttribute('data-pair')) { var tx = el.parentNode.querySelector('input[type=text]'); tx.value = el.value; el = tx; }
       var k = el.getAttribute('data-p');
       clearTimeout(timers[k]);
@@ -139,6 +142,7 @@
           if (kind === 'richtext') { if (el.innerHTML !== (v || '')) el.innerHTML = v || ''; }
           else if (kind === 'checks') { $$('input', el).forEach(function (c) { c.checked = Array.isArray(v) && v.indexOf(c.value) >= 0; }); }
           else if (kind === 'link') F.linkRefresh(el, v);
+          else if (kind === 'url') F.linkRefresh(el, { url: v || '' });
           else if (kind === 'image') { if (opts.rebuild) opts.rebuild(); }
           else if (el.type === 'checkbox') el.checked = !!v;
           else if (el.type === 'color') { if (/^#[0-9a-f]{6}$/i.test(v || '')) el.value = v; }
@@ -206,7 +210,7 @@
       (isMail ? '<button class="btn btn-sm" id="ed-sample">' + App.icon('eye') + 'Sample data</button><button class="btn btn-sm" id="ed-test">' + App.icon('send') + 'Send test</button>'
         : '<a class="btn btn-sm" id="ed-preview" target="_blank" rel="noopener">' + App.icon('eye') + 'Preview</a>' +
           (isPage ? '<button class="btn btn-sm" id="ed-settings">' + App.icon('sliders') + 'Page settings</button><button class="btn btn-sm" id="ed-history">' + App.icon('history') + '</button>' : '') +
-          '<button class="btn btn-sm btn-red" id="ed-publish">Publish</button>') +
+          '<button class="btn btn-sm" id="ed-discard" hidden title="Go back to the published version">' + App.icon('history') + 'Discard changes</button><button class="btn btn-sm btn-red" id="ed-publish">Publish</button>') +
       '</header><div class="ed-body"><div class="ed-canvas" id="ed-canvas"><iframe id="ed-frame" title="Page being edited"></iframe></div><aside class="ed-panel" id="ed-panel"></aside></div></div><datalist id="cms-paths"></datalist>';
     frame = $('#ed-frame', root);
 
@@ -227,7 +231,9 @@
       frameWin.CMSFrame.peers(marks);
       if (panelBinder && docs[selected ? selected.doc : mainDoc]) panelBinder.presence(docs[selected ? selected.doc : mainDoc].live.peers);
     };
-    var markUnpublished = function () { if (isMail) return; unpublished = true; var b = $('#ed-publish'); if (b) { b.textContent = 'Publish changes'; b.disabled = !App.can(isFixed ? 'blocks.manage' : 'pages.publish'); } };
+    var markUnpublished = function () { if (isMail) return; unpublished = true; var b = $('#ed-publish'); if (b) { b.textContent = 'Publish changes'; b.disabled = !App.can(isFixed ? 'blocks.manage' : 'pages.publish'); } showDiscard(); };
+    // "Discard changes": back to the published version (only when there is one)
+    var showDiscard = function () { var b = $('#ed-discard'); if (b) b.hidden = !(unpublished && meta && meta.published != null && App.can(isFixed ? 'blocks.manage' : 'pages.edit')); };
 
     // ---------- frame ----------
     var frameSrc = function () {
@@ -303,7 +309,7 @@
     function openDoc(docId) {
       var live = new App.Live(docId, {
         op: function (op, info) { applyOp(docId, op, info); },
-        reset: function () { reloadFrame(); if (docId === mainDoc || (selected && selected.doc === docId)) rebuildPanel(); },
+        reset: function () { reloadFrame(); if (docId === mainDoc || (selected && selected.doc === docId)) rebuildPanel(); if (docId === mainDoc) refreshState(); },
         presence: function () { people(); },
         saving: function (on) { status(on ? 'Saving…' : 'All changes saved'); },
         stored: function () { status('All changes saved'); },
@@ -312,6 +318,16 @@
       docs[docId] = { live: live };
       return live.join().then(function () { status('All changes saved'); people(); return live; })
         .catch(function (e) { delete docs[docId]; throw e; });
+    }
+
+    // after a reset (someone discarded or restored): read whether there are unpublished changes again
+    function refreshState() {
+      if (isMail) return;
+      App.api('GET', isPage ? '/pages/' + key : '/fixed/' + encodeURIComponent(key), undefined, { quiet: true }).then(function (r) {
+        var m = isPage ? r.page : r.fixed; meta.published = m.published; unpublished = m.has_changes;
+        var pub = $('#ed-publish'); if (pub) pub.textContent = unpublished ? 'Publish changes' : isPage && meta.status !== 'published' ? 'Publish' : 'Published';
+        showDiscard();
+      }).catch(function () {});
     }
 
     function applyOp(docId, op, info) {
@@ -467,6 +483,8 @@
         pub.textContent = unpublished ? 'Publish changes' : isPage && meta.status !== 'published' ? 'Publish' : 'Published';
         if (!App.can(isFixed ? 'blocks.manage' : 'pages.publish')) { pub.disabled = true; pub.title = 'You do not have permission to publish'; }
         pub.addEventListener('click', publish);
+        $('#ed-discard').addEventListener('click', discard);
+        showDiscard();
       }
       return openDoc(mainDoc);
     }).then(function () {
@@ -497,10 +515,29 @@
         r.fixed.filter(function (f) { return f.has_changes && fixedDocs.indexOf('fixed:' + f.key) >= 0; }).forEach(function (f) { jobs.push(App.api('POST', '/fixed/' + encodeURIComponent(f.key) + '/publish')); });
       }) : Promise.resolve();
       App.busy(btn, go.then(function () { return Promise.all(jobs); }).then(function () {
-        unpublished = false; btn.textContent = 'Published';
+        unpublished = false; btn.textContent = 'Published'; meta.published = meta.published || []; showDiscard();
         if (isPage) { meta.status = 'published'; $('#ed-sub').textContent = meta.path + ' · published'; }
         App.toast('Published. Visitors now see the new version.');
       }).catch(App.fail));
+    }
+
+    // Throws away the unpublished changes of this page (or fixed block), and of the fixed blocks edited here.
+    // Everyone who has it open gets the published version back (doc:reset).
+    function discard(e) {
+      var btn = e.currentTarget;
+      App.confirm('Discard all unpublished changes? ' + (isPage ? 'The page' : 'The fixed block') + ' goes back to the version visitors see now. This cannot be undone, but earlier published versions stay under History.', 'Discard changes', true).then(function (ok) {
+        if (!ok) return;
+        var fixedDocs = Object.keys(docs).filter(function (d) { return d.indexOf('fixed:') === 0 && d !== mainDoc; });
+        var jobs = [App.api('POST', isPage ? '/pages/' + key + '/discard' : '/fixed/' + encodeURIComponent(key) + '/discard')];
+        var go = fixedDocs.length && App.can('blocks.manage') ? App.api('GET', '/fixed').then(function (r) {
+          r.fixed.filter(function (f) { return f.has_changes && f.has_published && fixedDocs.indexOf('fixed:' + f.key) >= 0; }).forEach(function (f) { jobs.push(App.api('POST', '/fixed/' + encodeURIComponent(f.key) + '/discard')); });
+        }) : Promise.resolve();
+        App.busy(btn, go.then(function () { return Promise.all(jobs); }).then(function () {
+          unpublished = false; showDiscard();
+          var pub = $('#ed-publish'); pub.textContent = isPage && meta.status !== 'published' ? 'Publish' : 'Published';
+          App.toast('Changes discarded. You see the published version again.');
+        }).catch(App.fail));
+      });
     }
 
     function pageSettings() {

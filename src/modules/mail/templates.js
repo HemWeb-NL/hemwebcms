@@ -10,9 +10,11 @@ const HEAD_FONT = "'Bricolage Grotesque', 'Segoe UI', Arial, Helvetica, sans-ser
 function fill(str, vars, { edit = false, html = false, raw = false } = {}) {
   const s = String(str ?? '');
   if (edit) return html || raw ? s : esc(s);
-  const out = s.replace(/\{\{\s*([a-z0-9_.]+)\s*\}\}/gi, (_, path) => {
+  // an empty value takes the space before it along: "Hello {{customer.name}}," → "Hello," without a name
+  const out = s.replace(/([ \t]?)\{\{\s*([a-z0-9_.]+)\s*\}\}/gi, (_, space, path) => {
     const v = path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), vars);
-    return v == null ? '' : html ? esc(v) : String(v);
+    if (v == null || v === '') return '';
+    return space + (html ? esc(v) : String(v));
   });
   return html || raw ? out : esc(out);
 }
@@ -125,6 +127,46 @@ const TYPES = {
 </td>`;
     },
   },
+  note: {
+    label: 'Highlighted note', icon: 'star', description: 'Text with a coloured bar on the left (a tip)',
+    fields: [{ name: 'html', type: 'richtext', label: 'Text' }],
+    defaults: { html: '<p>A tip for the reader.</p>' },
+    render(d, { f, s, v, edit }) {
+      const html = fill(sanitizeHtml(d.html), v, { edit, html: true }).replace(/<p>/g, '<p style="margin:0 0 8px">').replace(/<a /g, `<a style="color:${esc(s.accent)}" `);
+      return `<td style="padding:12px 36px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+  <td width="5" style="width:5px;background:${esc(s.accent)};border-radius:3px"></td>
+  <td${f('html', 'richtext')} style="padding:4px 0 4px 16px;font-family:${FONT};font-size:15px;line-height:1.55;color:${esc(s.text_color)}">${html}</td>
+</tr></table></td>`;
+    },
+  },
+  details: {
+    label: 'Details table', icon: 'list', description: 'Label and value rows the system fills in (dates, prices, numbers)',
+    fields: [
+      { name: 'title', type: 'text', label: 'Heading (optional)' },
+      { name: 'source', type: 'text', label: 'Data from the system (variable)', default: 'details' },
+    ],
+    defaults: { title: '', source: 'details' },
+    render(d, { f, s, v, edit }) {
+      // rows: [[label, value HTML, strong?]]: the value is HTML made by the system that sends the mail
+      let rows = lookup(v, d.source);
+      if (!Array.isArray(rows) || !rows.length) rows = edit ? [['…', esc(`{{${d.source}}}`)]] : [];
+      if (!rows.length) return '<td style="height:0;line-height:0;font-size:0"></td>';
+      const body = rows.filter(Array.isArray).map(([k, val, strong], i) => `<tr><td valign="top" style="padding:9px 12px 9px 20px;width:38%;font-family:${FONT};font-size:14px;line-height:1.45;color:#5D636C;${i ? 'border-top:1px solid #DDE3EC;' : ''}">${esc(k)}</td><td valign="top" style="padding:9px 20px 9px 0;font-family:${FONT};font-size:${strong ? 17 : 15}px;line-height:1.45;font-weight:${strong ? 800 : 600};color:${esc(s.text_color)};${i ? 'border-top:1px solid #DDE3EC;' : ''}">${String(val ?? '')}</td></tr>`).join('');
+      return `<td style="padding:12px 36px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F5;border-radius:12px">
+  ${d.title || edit ? `<tr><td colspan="2"${f('title')} style="padding:14px 20px 2px;font-family:${FONT};font-size:13px;font-weight:800;color:#5D636C">${fill(d.title, v, { edit })}</td></tr>` : ''}${body}
+</table></td>`;
+    },
+  },
+  slot: {
+    label: 'Content from the system', icon: 'grid', description: 'A part the system writes when it sends the mail (a schedule, an overview)',
+    fields: [{ name: 'source', type: 'text', label: 'Data from the system (variable)', default: 'content' }],
+    defaults: { source: 'content' },
+    render(d, { v, edit }) {
+      const html = lookup(v, d.source);
+      if (typeof html === 'string' && html.trim()) return `<td style="padding:8px 36px;font-family:${FONT};font-size:16px;line-height:1.6">${html}</td>`;
+      return edit ? `<td style="padding:8px 36px"><div style="padding:14px;border:1px dashed #C9CED6;border-radius:8px;font-family:${FONT};font-size:13px;color:#5D636C">Filled in by the system: ${esc(d.source)}</div></td>` : '<td style="height:0;line-height:0;font-size:0"></td>';
+    },
+  },
   divider: {
     label: 'Divider', icon: 'menu', description: 'Thin line',
     fields: [], defaults: {},
@@ -146,6 +188,9 @@ const TYPES = {
   },
 };
 
+const lookup = (vars, path) => String(path || '').split('.').reduce((o, k) => (o == null ? undefined : o[k]), vars);
+const WHEN = /^[a-z0-9_.]{1,80}$/i;
+
 // Absolute URLs for images in emails
 function abs(src, v) { const s = safeUrl(src); return s.startsWith('/') ? (v.site?.url || '') + s : s; }
 
@@ -160,6 +205,8 @@ function normalizeDesign(design) {
     // keep variable URLs such as {{order.url}} (checked again after filling in)
     const rawUrl = b.data?.button?.url;
     if (data.button && typeof rawUrl === 'string' && /^\{\{\s*[a-z0-9_.]+\s*\}\}$/i.test(rawUrl.trim())) data.button.url = rawUrl.trim();
+    // when: the block shows only when this variable is set (a module's mail with parts that are not always there)
+    if (typeof b.when === 'string' && WHEN.test(b.when)) return { id: /^[a-z0-9]{6,24}$/i.test(b.id || '') ? b.id : newId(), type: b.type, data, when: b.when };
     return { id: /^[a-z0-9]{6,24}$/i.test(b.id || '') ? b.id : newId(), type: b.type, data };
   }).filter(Boolean);
   return { settings, blocks };
@@ -174,7 +221,7 @@ function row(b, s, vars, edit, owner) {
   const def = TYPES[b.type];
   const f = (path, kind = 'text') => edit ? ` data-cms-field="${esc(path)}" data-cms-kind="${kind}"` : '';
   const cell = def.render(b.data, { f, s, v: vars, edit });
-  return edit ? `<tr class="cms-block" data-cms-block="${esc(b.id)}" data-cms-type="${esc(b.type)}" data-cms-owner="${esc(owner)}" data-cms-label="${esc(def.label)}">${cell}</tr>` : `<tr>${cell}</tr>`;
+  return edit ? `<tr class="cms-block" data-cms-block="${esc(b.id)}" data-cms-type="${esc(b.type)}" data-cms-owner="${esc(owner)}" data-cms-label="${esc(def.label + (b.when ? ' · only when needed' : ''))}">${cell}</tr>` : `<tr>${cell}</tr>`;
 }
 /** One block row, for live re-rendering in the editor */
 function renderRow(design, blockId, vars, owner) {
@@ -188,7 +235,7 @@ function render(design, vars, { edit = false, subject = '', preheader = '', owne
   const { settings: s, blocks } = normalizeDesign(design);
   const ins = (i) => edit ? `<tr data-cms-unit><td><div class="cms-insert" data-cms-insert="${esc(owner)}" data-cms-index="${i}" hidden><button type="button" aria-label="Add block">+</button></div></td></tr>` : '';
   const rows = [ins(0)];
-  blocks.forEach((b, i) => { rows.push(row(b, s, vars, edit, owner)); rows.push(ins(i + 1)); });
+  blocks.forEach((b, i) => { if (edit || !b.when || lookup(vars, b.when)) rows.push(row(b, s, vars, edit, owner)); rows.push(ins(i + 1)); });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only"><meta name="x-apple-disable-message-reformatting">

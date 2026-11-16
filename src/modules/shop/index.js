@@ -76,7 +76,10 @@ function applyPayment(order, payment, io) {
   })();
   const updated = loadOrder('id', order.id);
   io?.to('admins').emit('order:updated', { id: order.id, number: order.number, status: next, total_cents: order.total_cents });
-  if (next === 'paid') sendOrderMails(updated).catch(e => console.error('[shop] mail', e.message));
+  if (next === 'paid') {
+    sendOrderMails(updated).catch(e => console.error('[shop] mail', e.message));
+    require('../notifications').send({ type: 'orders', title: 'New paid order {}', args: [updated.number], body: `${updated.customer?.name || ''} · ${blocks.helpers.money(updated.total_cents, updated.currency)}`, link: '#/orders/' + updated.id });
+  }
   return updated;
 }
 

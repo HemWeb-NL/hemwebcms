@@ -23,6 +23,7 @@ function normField(field, v) {
       return String(v ?? field.default ?? '').slice(0, field.max || 5000);
     case 'richtext': return sanitizeHtml(v ?? field.default ?? '');
     case 'image': return String(v ?? '').slice(0, 500);
+    case 'url': { const u = String(v ?? field.default ?? '').trim().slice(0, 500); return u ? safeUrl(u) : ''; }
     case 'number': { const n = Number(v ?? field.default ?? 0); return Number.isFinite(n) ? n : 0; }
     case 'checkbox': return !!(v ?? field.default);
     case 'link': return v && typeof v === 'object' && (v.label || v.url) ? { label: String(v.label || '').slice(0, 200), url: safeUrl(v.url) } : null;

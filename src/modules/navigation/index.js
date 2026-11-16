@@ -92,6 +92,7 @@ module.exports = {
           save(req.body.items, null, 1);
         })();
         io.to('admins').emit('nav:changed', { menu, by: req.user.name || req.user.email, userId: req.user.id });
+        require('../../core/events').changed('menu', menu, 'saved');
         res.json({ items: rawTree(menu) });
       } catch (e) { next(e); }
     });

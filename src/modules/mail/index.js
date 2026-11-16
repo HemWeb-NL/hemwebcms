@@ -107,6 +107,13 @@ const SEED = [
     blocks: [header, { type: 'heading', data: { text: 'Welcome, {{user.name}}' } },
       { type: 'text', data: { html: '<p>An account was created for you on <strong>{{site.name}}</strong> with the role {{user.role}}. Your administrator will give you your password, or you can sign in with a linked Google, Microsoft or Apple account.</p>' } },
       { type: 'button', data: { button: { label: 'Sign in', url: '{{login_url}}' } } }, footer] },
+  { key: 'user_password_reset', name: 'Forgotten password', description: 'Sent when someone asks for a new password on the sign-in screen. The link works once, for an hour.',
+    subject: 'A new password for {{site.name}}', preheader: 'Choose a new password for the CMS.',
+    variables: ['user.name', 'user.email', 'reset_url'],
+    sample: { user: { name: 'Mark', email: 'mark@example.com' }, reset_url: 'https://example.com/admin/#/reset?token=…' },
+    blocks: [header, { type: 'heading', data: { text: 'A new password' } },
+      { type: 'text', data: { html: '<p>Someone asked for a new password for {{user.email}} on <strong>{{site.name}}</strong>. Choose one with the button below; the link works once, for an hour.</p><p>Did you not ask for this? Then you can ignore this e-mail; your password stays as it is.</p>' } },
+      { type: 'button', data: { button: { label: 'Choose a new password', url: '{{reset_url}}' } } }, footer] },
   { key: 'test', name: 'Test message', description: 'Used by "Send test mail" in the SMTP settings.',
     subject: 'Test mail from {{site.name}}', preheader: 'Your mail settings work.', variables: [], sample: {},
     blocks: [header, { type: 'heading', data: { text: 'It works!' } },
@@ -145,8 +152,21 @@ module.exports = {
         if (p.includes('shop.orders') && !p.includes('mail.log')) { p.push('mail.log'); d.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(JSON.stringify(p), r.id); }
       }
     },
+  }, {
+    // templates added after 1.3.0: inserted once on sites that already have the template table, in the site's language
+    id: 'mail_002_password_reset', version: '1.6.0', order: 20, description: 'Mail: template for the forgotten-password link',
+    up(d) {
+      const t = SEED.find((x) => x.key === 'user_password_reset');
+      if (d.prepare('SELECT 1 FROM mail_templates WHERE key = ?').get(t.key)) return;
+      const ui = require('../../core/ui-i18n');
+      const row = d.prepare("SELECT value FROM settings WHERE key = 'site'").get();
+      let lang = 'en';
+      try { lang = (JSON.parse(row && row.value) || {}).language || 'en'; } catch { /* no site settings yet */ }
+      d.prepare('INSERT INTO mail_templates (key, name, description, subject, preheader, design, variables, sample, system) VALUES (?,?,?,?,?,?,?,?,1)')
+        .run(t.key, t.name, t.description, ui.tr(lang, t.subject), ui.tr(lang, t.preheader), JSON.stringify(ui.deep(lang, T.normalizeDesign({ settings: {}, blocks: t.blocks }))), JSON.stringify(t.variables), JSON.stringify(t.sample));
+    },
   }],
-  send, settings, loadTemplate, render: T.render, transporter,
+  send, settings, loadTemplate, render: T.render, transporter, log, normalizeDesign: T.normalizeDesign, toText: T.toText, fill: T.fill,
 
   setup({ app, api, gate, live }) {
     const d = () => db.get();

@@ -17,7 +17,7 @@ const coreMigrations = require('./migrations');
 
 const allMigrations = () => [...coreMigrations, ...modules.migrations()];
 
-async function prepare({ log = console.log, seed = true } = {}) {
+async function prepare({ log = console.log, seed = true, wizard = true } = {}) {
   db.open();
   modules.registerStatic();
   const r = migrator.migrate(db.get(), allMigrations(), { log });
@@ -30,7 +30,7 @@ async function prepare({ log = console.log, seed = true } = {}) {
     if (seed && !process.env.HEMWEB_NO_SEED && d.prepare('SELECT COUNT(*) c FROM pages').get().c === 0) require('./seed').run(log);
   }
   if (users() > 0) { if (!db.getSetting('setup_complete', false)) db.setSetting('setup_complete', { at: new Date().toISOString(), version: config.CMS_VERSION, via: 'existing' }); }
-  else modules.list().find(m => m.id === 'setup').begin(log);
+  else if (wizard) modules.list().find(m => m.id === 'setup').begin(log);
   security.clientParams(); // makes sure the client salt exists
   return r;
 }
@@ -64,7 +64,9 @@ function createApp() {
   app.disable('x-powered-by');
   // gzip for pages, styles, scripts and JSON (a dependency; an install without it still starts)
   try { app.use(require('compression')()); } catch { console.warn('[cms] The "compression" package is missing (run npm install): responses are sent uncompressed.'); }
-  app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
+  // TRUST_PROXY: a number of proxies (1 behind one Cloudflare tunnel or nginx), true/false, or addresses ("loopback, 10.0.0.1")
+  const tp = String(process.env.TRUST_PROXY || 'loopback').trim();
+  app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp === 'false' ? false : tp);
 
   app.use((req, res, next) => {
     res.set({
@@ -80,14 +82,18 @@ function createApp() {
   });
   // Cross-site request protection for every state-changing request (also the ones without a session,
   // such as sign-in and checkout). Provider callbacks and the Mollie webhook come from other origins by design.
+  // Modules add their own (crossSiteAllowed: [/^\/webhooks\//, …]): payment webhooks, APIs for other servers.
   const crossSiteAllowed = /^\/(admin\/auth\/callback\/|shop-api\/mollie\/webhook)/;
+  const moduleCrossSite = () => modules.list().filter((m) => modules.isEnabled(m.id)).flatMap((m) => m.crossSiteAllowed || []);
   app.use((req, res, next) => {
-    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || crossSiteAllowed.test(req.path)) return next();
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method) || crossSiteAllowed.test(req.path) || moduleCrossSite().some((r) => r.test(req.path))) return next();
     const site = db.getSetting('site', {}) || {};
     if (security.sameOrigin(req, [config.SITE_URL, site.public_url].filter(Boolean))) return next();
     security.audit('cross_site_request_blocked', { ip: req.ip, ua: req.get('user-agent'), detail: `${req.method} ${req.originalUrl} from ${req.get('origin') || req.get('referer')}` });
     res.status(403).json({ error: 'Cross-site request blocked' });
   });
+  // apps that custom modules run in their own process (e.g. a Next.js app under /trade)
+  app.use(require('./modules/hemweb/apps').proxy);
   app.use(rbac.attach);
 
   // ---------- static assets ----------
@@ -104,12 +110,23 @@ function createApp() {
   app.use('/admin/assets', express.static(path.join(pub, 'admin'), longCache));
   app.use('/shop-assets', express.static(path.join(pub, 'shop'), longCache));
   app.use('/site-assets', express.static(path.join(pub, 'site'), longCache));
+  // a module's own files (module.assetsDir): its admin scripts and styles, images, …
+  app.use('/module-assets/:id', (req, res, next) => {
+    const m = modules.list().find((x) => x.id === req.params.id && x.assetsDir);
+    if (!m || !modules.isEnabled(m.id)) return next();
+    express.static(m.assetsDir, longCache)(req, res, next);
+  });
   app.use('/theme/:id', (req, res, next) => {
     const t = themes.load(String(req.params.id).replace(/[^a-z0-9_-]/gi, ''));
     if (!t) return next();
     express.static(t.assetDir, longCache)(req, res, next);
   });
-  app.get('/favicon.ico', (req, res) => res.redirect(301, `/theme/${themes.active().id}/favicon.svg`));
+  // the theme's favicon.svg; a theme without one leaves /favicon.ico to the site (a module's own favicon.ico)
+  app.get('/favicon.ico', (req, res, next) => {
+    const t = themes.active();
+    if (t.assetDir && !fs.existsSync(path.join(t.assetDir, 'favicon.svg'))) return next();
+    res.redirect(301, `/theme/${t.id}/favicon.svg`);
+  });
   // modules may add lines (robots: () => ['Disallow: /x', 'Sitemap: …'])
   app.get('/robots.txt', (_req, res) => {
     const extra = modules.list().filter((m) => typeof m.robots === 'function' && modules.isEnabled(m.id)).flatMap((m) => { try { return m.robots() || []; } catch { return []; } });
@@ -125,27 +142,88 @@ function createApp() {
   api.get('/version', (_req, res) => res.json({ version: config.CMS_VERSION }));
   api.get('/bootstrap', rbac.requireAuth, (req, res) => {
     const sections = modules.info().filter(m => m.enabled).flatMap(m => m.admin.map(a => ({ ...a, module: m.id })))
-      .filter(a => !a.perm || rbac.can(req.user, a.perm)).sort((a, b) => a.order - b.order);
+      // perm: one permission, or a list (any of them)
+      .filter(a => !a.perm || [].concat(a.perm).some(p => rbac.can(req.user, p))).sort((a, b) => (a.order || 0) - (b.order || 0))
+      // Integrations: only when a module has a panel there for this user
+      .filter(a => a.id !== 'integrations' || panelsFor(req.user, 'integrations').length);
     const site = db.getSetting('site', {}) || {};
-    res.json({ user: req.user, csrf: req.session.csrf, version: config.CMS_VERSION, sections, site: { name: site.name, home_page_id: site.home_page_id, language: site.language || 'en' },
+    // a module's start screen for the admin (module.adminHome: the id of one of its sections), when this user may open it
+    const homeMod = modules.list().find((m) => modules.isEnabled(m.id) && m.adminHome);
+    const homeSec = homeMod && sections.find((a) => a.module === homeMod.id && a.id === homeMod.adminHome);
+    const home = homeSec ? (homeSec.frame ? '#/f' + homeSec.frame : homeSec.screen ? `#/s/${homeSec.module}${homeSec.screen}` : '#/' + homeSec.id) : null;
+    // scripts and styles of modules for their screens in the admin (module.adminAssets: { scripts, styles } in assetsDir)
+    const adminAssets = { scripts: [], styles: [] };
+    for (const m of modules.list().filter((x) => modules.isEnabled(x.id) && x.adminAssets)) {
+      for (const k of ['scripts', 'styles']) for (const f of m.adminAssets[k] || []) adminAssets[k].push(`/module-assets/${m.id}/${String(f).replace(/^\/+/, '')}?v=${encodeURIComponent(m.version || config.CMS_VERSION)}`);
+    }
+    res.json({ user: req.user, csrf: req.session.csrf, version: config.CMS_VERSION, sections, adminAssets, home, site: { name: site.name, home_page_id: site.home_page_id, language: site.language || 'en' },
       theme: { id: themes.active().id, templates: themes.active().templates, regions: themes.active().regions, menus: themes.active().menus },
       modules: modules.info().map(m => ({ id: m.id, enabled: m.enabled })) });
   });
+  // settings of modules (module.settingsPanels): cards on Settings (place 'settings') and on Integrations (place
+  // 'integrations'), each its own shared live form; the module keeps and checks its values (get / save / actions)
+  const panelPerm = (p) => p.perm || 'settings.manage';
+  const panelsFor = (user, place) => modules.list().filter((m) => modules.isEnabled(m.id)).flatMap((m) => (m.settingsPanels || [])
+    .filter((p) => (!place || (p.place || 'settings') === place) && rbac.can(user, panelPerm(p))).map((p) => ({ m, p })));
+  const panelOf = (req) => panelsFor(req.user).find((x) => x.m.id === req.params.module && x.p.id === req.params.id);
+  for (const m of modules.list()) for (const p of m.settingsPanels || []) live.registerForm(`mod-${m.id}-${p.id}`, panelPerm(p));
+  api.get('/module-settings', rbac.requireAuth, async (req, res) => {
+    const panels = [];
+    for (const { m, p } of panelsFor(req.user, req.query.place ? String(req.query.place) : null)) {
+      try {
+        panels.push({ module: m.id, id: p.id, place: p.place || 'settings', title: p.title, description: p.description || '', icon: p.icon || '', doc: `form:mod-${m.id}-${p.id}`,
+          fields: typeof p.fields === 'function' ? await p.fields(req) : (p.fields || []), values: p.get ? (await p.get(req)) || {} : {},
+          actions: (p.actions || []).map((a) => ({ id: a.id, label: a.label, icon: a.icon || '' })) });
+      } catch (e) { console.error(`[settings] ${m.id}/${p.id}: ${e.message}`); }
+    }
+    res.set('Cache-Control', 'no-store').json({ panels });
+  });
+  api.put('/module-settings/:module/:id', rbac.requireAuth, async (req, res) => {
+    const x = panelOf(req);
+    if (!x || !x.p.save) return res.status(404).json({ error: 'Not found' });
+    try {
+      const values = await x.p.save(req.body || {}, req);
+      require('./core/events').changed('settings', `${x.m.id}:${x.p.id}`, 'saved');
+      res.json({ ok: true, values: values || (x.p.get ? await x.p.get(req) : {}) });
+    } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  });
+  api.post('/module-settings/:module/:id/:action', rbac.requireAuth, async (req, res) => {
+    const x = panelOf(req), a = x && (x.p.actions || []).find((y) => y.id === req.params.action);
+    if (!a) return res.status(404).json({ error: 'Not found' });
+    try { res.json({ ok: true, ...((await a.run(req.body || {}, req)) || {}) }); } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  });
+  // the dashboard's parts from modules (module.dashboard(req) → { tiles, cards }), for the signed-in user
+  api.get('/dashboard', rbac.requireAuth, async (req, res) => {
+    const parts = [];
+    for (const m of modules.list().filter((x) => modules.isEnabled(x.id) && typeof x.dashboard === 'function')) {
+      try {
+        const d = await m.dashboard(req);
+        if (d && ((d.tiles || []).length || (d.cards || []).length)) parts.push({ module: m.id, tiles: d.tiles || [], cards: d.cards || [] });
+      } catch (e) { console.error(`[dashboard] ${m.id}: ${e.message}`); }
+    }
+    res.set('Cache-Control', 'no-store').json({ parts });
+  });
   app.use('/admin/api', api);
 
-  const ctx = { app, api, io: null, live, render, themes, modules, allMigrations, db, config, rbac, blocks: require('./core/blocks'), i18n: require('./core/i18n') };
+  const ctx = { app, api, io: null, live, render, themes, modules, allMigrations, db, config, rbac, blocks: require('./core/blocks'), i18n: require('./core/i18n'), events: require('./core/events'), security: require('./core/security') };
   return { app, api, ctx };
 }
 
 async function start({ port = config.PORT, log = console.log } = {}) {
-  await prepare({ log });
+  // the setup wizard is only offered after the modules have started: a module may bring an existing site (its users)
+  await prepare({ log, wizard: false });
   const { app, api, ctx } = createApp();
   const server = http.createServer(app);
   const io = live.attach(server, { allowedOrigins: [config.SITE_URL, (db.getSetting('site', {}) || {}).public_url].filter(Boolean), trust: app.get('trust proxy fn') });
   ctx.io = io;
+  ctx.server = server; // modules with their own websockets (another socket.io path) or upgrade handlers
   modules.setupAll(ctx);
+  modules.list().find(m => m.id === 'setup').begin(log);
   // modules added while the CMS runs (written by the setup tools) are routed here, before the pages
   modules.attachRuntime(app, ctx);
+  const apps = require('./modules/hemweb/apps');
+  apps.attachServer(server);
+  apps.startAll(modules.list().filter((m) => modules.isEnabled(m.id)));
 
   // Site pages (after module routes such as /cart and /product/:slug)
   app.use(render.handler);
@@ -165,19 +243,34 @@ async function start({ port = config.PORT, log = console.log } = {}) {
 
   setInterval(() => { try { security.purgeSessions(); } catch {} }, 3600e3).unref();
 
-  await new Promise((resolve) => server.listen(port, resolve));
+  // after a restart without a service manager, the old copy may still hold the port for a moment
+  await new Promise((resolve, reject) => {
+    const until = Date.now() + 30e3;
+    const tryListen = () => {
+      const onError = (e) => { if (e.code === 'EADDRINUSE' && process.env.HEMWEB_WAIT_FOR_PORT === '1' && Date.now() < until) setTimeout(tryListen, 500); else reject(e); };
+      server.once('error', onError);
+      server.listen(port, process.env.HOST || undefined, () => { server.removeListener('error', onError); resolve(); });
+    };
+    tryListen();
+  });
   require('./core/internal').setPort(server.address().port);
+  // a CMS update that was just installed: this version starts, so the update is done
+  try { const u = require('./core/updater').confirm(); if (u) log(`[update] Hemweb CMS ${u.to} is running (was ${u.from})`); } catch {}
   log(`Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
 
-  const shutdown = async () => {
+  let stopping = false;
+  const shutdown = async (code = 0) => {
+    if (stopping) return; stopping = true;
     log('Saving open documents and shutting down…');
     try { await live.flushAll(); } catch {}
     io.close();
-    server.close(() => { db.close(); process.exit(0); });
-    setTimeout(() => process.exit(0), 3000).unref();
+    server.close(() => { db.close(); process.exit(code); });
+    setTimeout(() => process.exit(code), 3000).unref();
   };
-  process.once('SIGINT', shutdown);
-  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', () => shutdown(0));
+  process.once('SIGTERM', () => shutdown(0));
+  // a restart asked for in the CMS (Security → Maintenance): save, stop, and let the service start the CMS again
+  process.on('hemweb:restart', (code) => shutdown(Number.isInteger(code) ? code : 1));
   return { server, app, io };
 }
 

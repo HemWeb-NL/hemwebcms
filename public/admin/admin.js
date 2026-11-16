@@ -12,6 +12,8 @@
 
   // ---------- icons (stroke, 24px) ----------
   var P = {
+    calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5', euro: 'M18 6a7 7 0 1 0 0 12M4 10h9M4 14h9',
+    briefcase: 'M3 7h18v13H3zM8 7V4h8v3M3 13h18', cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
     chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5',
     file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', menu: 'M4 6h16M4 12h16M4 18h10', pin: 'M12 17v5M9 3h6l-1 6 3 3H7l3-3z', image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
     cart: 'M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2', box: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8', card: 'M3 6h18v12H3zM3 10h18', mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
@@ -24,7 +26,8 @@
     desktop: 'M3 4h18v12H3zM8 20h8M12 16v4', tablet: 'M6 2h12v20H6zM11 18h2', mobile: 'M8 2h8v20H8zM11 18h2', out: 'M9 21H5V3h4M16 17l5-5-5-5M21 12H9', user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
     globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20', refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5', indent: 'M3 8l4 4-4 4M11 6h10M11 12h10M11 18h10', outdent: 'M7 8l-4 4 4 4M11 6h10M11 12h10M11 18h10',
     lock: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', palette: 'M12 22a10 10 0 1 1 10-10c0 2.5-2 3-3.5 3H16a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 22zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01', history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3', link: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1',
-    inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z', map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01'
+    inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
+    external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3', check: 'M20 6L9 17l-5-5', map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01'
   };
   App.icon = function (n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || P.file) + '"/></svg>'; };
 
@@ -184,7 +187,9 @@
     s.on('doc:stored', function (m) { var l = lives[m.doc]; if (l && l.h.stored) l.h.stored(m); });
     s.on('doc:error', function (m) { App.toast(m.error, 'err'); });
     s.on('doc:closed', function (m) { var l = lives[m.doc]; if (!l) return; delete lives[m.doc]; if (l.h.closed) l.h.closed(m.reason); else App.toast(m.reason, 'err'); });
-    ['page:changed', 'fixed:changed', 'nav:changed', 'order:created', 'order:updated', 'roles:changed', 'analytics:live', 'theme:changed'].forEach(function (ev) {
+    s.on('notification', function (m) { App.notif.add(m); });
+    s.on('notification:read', function (m) { App.notif.synced(m); });
+    ['page:changed', 'fixed:changed', 'nav:changed', 'order:created', 'order:updated', 'roles:changed', 'analytics:live', 'theme:changed', 'tests:done', 'update:done'].forEach(function (ev) {
       s.on(ev, function (m) {
         if (ev === 'order:created') App.toast('New order ' + m.number + ' (' + App.money(m.total_cents) + ')', 'info');
         if (ev === 'roles:changed') App.refreshBoot();
@@ -325,15 +330,20 @@
   function route() {
     runLeave();
     var r = parseHash();
-    if (!App.user) return showLogin(r.query.error);
-    if (r.name === 'login') return App.go('#/');
+    if (!App.user) return r.name === 'reset' && r.query.token ? showReset(r.query.token) : showLogin(r.query.error);
+    if (r.name === 'login' || r.name === 'reset') return App.go('#/');
+    // the admin's start (#/): a module's start screen when the site has one (module.adminHome), else the dashboard
+    if (!location.hash.replace(/^#\/?/, '') && App.boot && App.boot.home) { history.replaceState(null, '', App.boot.home); return route(); }
     var view = App.views[r.name];
     if (!view) return App.go('#/');
+    App.route = r;
+    // a view that is already showing this route (a framed screen that navigated itself) stays as it is
+    if (view.keep && $('#content') && view.keep(r)) { shell(r.name + '/' + r.args.join('/')); return; }
     if (view.full) { // full screen views (visual editor)
       $('#app').innerHTML = '';
       return Promise.resolve(view.render.apply(null, [$('#app')].concat(r.args, [r.query]))).catch(showError);
     }
-    shell(r.name);
+    shell(r.name === 's' || r.name === 'f' ? r.name + '/' + r.args.join('/') : r.name);
     var c = $('#content');
     $('#title').textContent = view.title || '';
     $('#top-actions').innerHTML = '';
@@ -348,25 +358,146 @@
   function shell(active) {
     var app = $('#app');
     if (!$('#content', app)) {
-      app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="main"><header class="top"><button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">' + App.icon('menu') + '</button><h1 id="title"></h1><div class="row right" id="top-actions"></div><span class="dot" data-conn title="Live"></span></header><div class="content" id="content"></div></div></div>';
+      app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="main"><header class="top"><button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">' + App.icon('menu') + '</button><h1 id="title"></h1><div class="row right" id="top-actions"></div><div class="top-tools" id="top-tools"></div><span class="dot" data-conn title="Live"></span></header><div class="content" id="content"></div></div></div>';
       $('#menu-btn').addEventListener('click', function () { $('#side').classList.toggle('open'); });
       setConn(App.conn || 'ok');
+      topTools();
     }
-    var groups = { AI: ['assistant'], Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'shop-settings'], Mail: ['mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'settings', 'system'] };
+    var groups = { AI: ['assistant'], Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'shop-settings'], Mail: ['mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'security', 'tests', 'settings', 'system'] };
     var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b translate="no">' + esc(App.boot.site.name || 'Hemweb CMS') + '</b><small>Hemweb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
-    html += '<a class="nav' + (active === 'dashboard' ? ' on' : '') + '" href="#/">' + App.icon('home') + 'Dashboard</a>';
+    html += '<a class="nav' + (active === 'dashboard' ? ' on' : '') + '" href="' + (App.boot.home ? '#/dashboard' : '#/') + '">' + App.icon('home') + (App.boot.home ? 'CMS dashboard' : 'Dashboard') + '</a>';
+    // a module's section: its own view (#/<id>) or one of its server-rendered screens (#/s/<module><screen>)
+    var hrefOf = function (s) { return s.frame ? '#/f' + s.frame : s.screen ? '#/s/' + s.module + s.screen : '#/' + s.id; };
+    var isOn = function (s) {
+      if (s.frame) {
+        var fb = 'f' + s.frame.split('?')[0].replace(/\/$/, '');
+        if (!(active === fb || active.indexOf(fb + '/') === 0)) return false;
+        // two sections on one page (/admin/inhoud and /admin/inhoud?groep=SEO): the one whose query is in the address
+        var q = location.hash.split('?')[1] || '', has = function (x) { var xq = x.frame.split('?')[1]; return !!xq && ('&' + q + '&').indexOf('&' + xq + '&') >= 0; };
+        if (s.frame.indexOf('?') >= 0) return has(s);
+        return !secs.some(function (o) { return o !== s && o.frame && o.frame.split('?')[0] === s.frame.split('?')[0] && has(o); });
+      }
+      if (!s.screen) return active === s.id;
+      var base = 's/' + s.module + s.screen.replace(/\/$/, '');
+      return active === base || active.indexOf(base + '/') === 0 || (s.screen === '/' && active === 's/' + s.module);
+    };
+    var link = function (s) { return '<a class="nav' + (isOn(s) ? ' on' : '') + '" href="' + esc(hrefOf(s)) + '">' + App.icon(s.icon) + esc(s.label) + (s.id === 'orders' && App.toHandle ? '<span class="badge-n">' + App.toHandle + '</span>' : '') + (s.badge ? '<span class="badge-n">' + esc(s.badge) + '</span>' : '') + '</a>'; };
+    // the CMS's groups; a module's section joins one with group: 'Content', 'Insights', 'Mail', … (in order of `order`)
+    var inCore = function (s) { return Object.keys(groups).some(function (g) { return groups[g].indexOf(s.id) >= 0 || s.group === g; }); };
+    var core = '';
     Object.keys(groups).forEach(function (g) {
-      var items = secs.filter(function (s) { return groups[g].indexOf(s.id) >= 0; });
+      var items = secs.filter(function (s) { return groups[g].indexOf(s.id) >= 0 || (s.module && s.group === g); })
+        .sort(function (x, y) { return (x.order || 0) - (y.order || 0); });
       if (!items.length) return;
-      html += '<div class="grp">' + g + '</div>' + items.map(function (s) { return '<a class="nav' + (active === s.id ? ' on' : '') + '" href="#/' + s.id + '">' + App.icon(s.icon) + esc(s.label) + (s.id === 'orders' && App.toHandle ? '<span class="badge-n">' + App.toHandle + '</span>' : '') + '</a>'; }).join('');
+      core += '<div class="grp">' + g + '</div>' + items.map(link).join('');
     });
-    var other = secs.filter(function (s) { return !Object.keys(groups).some(function (g) { return groups[g].indexOf(s.id) >= 0; }); });
-    if (other.length) html += '<div class="grp">Modules</div>' + other.map(function (s) { return '<a class="nav' + (active === s.id ? ' on' : '') + '" href="#/' + s.id + '">' + App.icon(s.icon) + esc(s.label) + '</a>'; }).join('');
-    html += '</nav><div class="side-foot"><a href="#/account" translate="no">' + esc(App.user.name || App.user.email) + '</a> · <span class="muted">' + esc(App.user.role) + '</span>' + App.langSwitch() + '<div class="row" style="margin-top:.5rem"><a href="/" target="_blank" rel="noopener">View site ↗</a><a href="#" id="logout" class="right">Sign out</a></div></div>';
+    var other = secs.filter(function (s) { return !inCore(s); });
+    // sections with a group (module.admin[].group) under that heading, in the order they come; the rest under "Modules"
+    var named = [], byGroup = {};
+    other.forEach(function (s) { var g = s.group || 'Modules'; if (!byGroup[g]) { byGroup[g] = []; named.push(g); } byGroup[g].push(s); });
+    // a module that is what the site is about (module.admin[].pinned) has its groups above the CMS's own
+    var pinned = '', rest = '';
+    named.forEach(function (g) {
+      var part = '<div class="grp">' + esc(g) + '</div>' + byGroup[g].map(link).join('');
+      if (byGroup[g].some(function (s) { return s.pinned; })) pinned += part; else rest += part;
+    });
+    html += pinned + core + rest;
+    html += '</nav>';
     $('#side').innerHTML = html;
     $('#side').classList.remove('open');
-    $('#logout').addEventListener('click', function (e) { e.preventDefault(); App.api('POST', '/auth/logout').finally(function () { App.signedOut(); }); });
+    var who = $('#user-btn .who'); if (who) who.textContent = App.user.name || App.user.email;
   }
+
+  // ---------- top right: notifications, language, the site, the signed-in user ----------
+  function initials(u) { var n = String(u.name || u.email || '?').trim().split(/[\s@.]+/).filter(Boolean); return ((n[0] || '?').charAt(0) + (n.length > 1 ? n[1].charAt(0) : '')).toUpperCase(); }
+  function closePops(except) { $$('.pop').forEach(function (p) { if (p !== except) { p.hidden = true; var b = document.querySelector('[aria-controls="' + p.id + '"]'); if (b) b.setAttribute('aria-expanded', 'false'); } }); }
+  document.addEventListener('click', function (e) { if (!e.target.closest || (!e.target.closest('.pop') && !e.target.closest('[aria-controls]'))) closePops(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePops(); });
+  function toggle(btn, pop) { var open = pop.hidden; closePops(pop); pop.hidden = !open; btn.setAttribute('aria-expanded', String(open)); return open; }
+
+  function topTools() {
+    var u = App.user, box = $('#top-tools');
+    box.innerHTML =
+      '<div class="tool"><button class="icon-btn bell" id="notif-btn" aria-haspopup="true" aria-expanded="false" aria-controls="notif-pop" title="Notifications">' + App.icon('bell') + '<span class="badge" id="notif-count" hidden></span></button>' +
+        '<div class="pop notif" id="notif-pop" hidden></div></div>' +
+      App.langSwitch() +
+      '<a class="icon-btn" href="/" target="_blank" rel="noopener" title="View site">' + App.icon('external') + '</a>' +
+      '<div class="tool"><button class="user-btn" id="user-btn" aria-haspopup="true" aria-expanded="false" aria-controls="user-pop"><span class="avatar" translate="no">' + esc(initials(u)) + '</span><span class="user-txt"><b class="who" translate="no">' + esc(u.name || u.email) + '</b><small>' + esc(u.role || '') + '</small></span></button>' +
+        '<div class="pop user-pop" id="user-pop" hidden><div class="pop-head"><b translate="no">' + esc(u.name || u.email) + '</b><small translate="no">' + esc(u.email) + '</small><small>' + esc(u.role || '') + '</small></div>' +
+        '<div class="pop-lang"><span>Language</span>' + App.langSwitch() + '</div><a href="#/account">' + App.icon('user') + 'My account</a><a href="/" target="_blank" rel="noopener">' + App.icon('external') + 'View site</a><button type="button" id="logout">' + App.icon('out') + 'Sign out</button></div></div>';
+    $('#user-btn').addEventListener('click', function () { toggle(this, $('#user-pop')); });
+    $('#user-pop').addEventListener('click', function (e) { if (e.target.closest('a')) closePops(); });
+    $('#logout').addEventListener('click', function (e) { e.preventDefault(); App.api('POST', '/auth/logout').finally(function () { App.signedOut(); }); });
+    App.notif.init();
+  }
+
+  // notifications of the signed-in user
+  App.notif = (function () {
+    var items = [], unread = 0, types = [], mode = 'list';
+    var ICON = { orders: 'cart', forms: 'inbox', content: 'file', ai: 'chat', users: 'users', security: 'shield', tests: 'check', updates: 'download' };
+    var T = function () { return window.HemwebLang.t.apply(null, arguments); };
+    function ago(ts) {
+      var t = new Date(String(ts).replace(' ', 'T') + (/[zZ+]/.test(ts) ? '' : 'Z')).getTime(), s = Math.max(0, (Date.now() - t) / 1000);
+      if (s < 60) return T('just now');
+      if (s < 3600) return T('{} min ago', Math.floor(s / 60));
+      if (s < 86400) return T('{} h ago', Math.floor(s / 3600));
+      if (s < 172800) return T('yesterday');
+      return new Date(t).toLocaleDateString(window.HemwebLang.get() === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'short' });
+    }
+    function title(n) { return T.apply(null, [n.title].concat((n.args || []).map(function (a) { return '<b>' + esc(a) + '</b>'; }))); }
+    function badge() { var b = $('#notif-count'); if (!b) return; b.hidden = !unread; b.textContent = unread > 99 ? '99+' : String(unread); $('#notif-btn').title = T('Notifications') + (unread ? ' (' + unread + ')' : ''); }
+    function draw() {
+      var pop = $('#notif-pop'); if (!pop) return;
+      var head = '<div class="pop-bar"><b>' + (mode === 'list' ? 'Notifications' : 'Notify me about') + '</b><span class="grow"></span>' +
+        (mode === 'list' ? (unread ? '<button class="btn btn-sm btn-ghost" data-n="all">' + App.icon('check') + 'Mark all as read</button>' : '') + '<button class="icon-btn" data-n="settings" title="Notification settings">' + App.icon('sliders') + '</button>'
+          : '<button class="btn btn-sm btn-ghost" data-n="list">Back</button>') + '</div>';
+      if (mode === 'settings') {
+        pop.innerHTML = head + '<div class="pop-body notif-set">' + (types.length ? types.map(function (t) { return '<label class="check"><input type="checkbox" data-type="' + esc(t.type) + '"' + (t.on ? ' checked' : '') + '><span>' + esc(t.label) + '</span></label>'; }).join('') : '<p class="muted small">There is nothing your role can be notified about.</p>') +
+          '<p class="muted small">Only for you. You never get a notification about something you did yourself.</p></div>';
+        return;
+      }
+      pop.innerHTML = head + '<div class="pop-body">' + (items.length ? items.map(function (n) {
+        return '<a class="notif-item' + (n.read ? '' : ' unread') + '" href="' + (n.link ? esc(n.link) : '#') + '" data-id="' + n.id + '"><span class="ni-icon">' + App.icon(ICON[n.type] || 'bell') + '</span><span class="ni-text"><span class="ni-title" translate="no">' + title(n) + '</span>' +
+          (n.body ? '<span class="ni-body" translate="no">' + esc(n.body) + '</span>' : '') + '<span class="ni-time" translate="no">' + esc(ago(n.created_at)) + '</span></span>' + (n.read ? '' : '<span class="ni-dot" aria-label="Unread"></span>') + '</a>';
+      }).join('') : '<div class="notif-empty">' + App.icon('bell') + '<p>No notifications yet.</p><p class="muted small">New orders, form messages and changes by others show up here.</p></div>') + '</div>' +
+        (items.length ? '<div class="pop-foot"><button class="btn btn-sm btn-ghost" data-n="clear">Clear all</button></div>' : '');
+    }
+    function read(ids, all) { return App.api('POST', '/notifications/read', all ? { all: true } : { ids: ids }, { quiet: true }).then(function (r) { unread = r.unread; badge(); }).catch(function () {}); }
+    function init() {
+      var btn = $('#notif-btn'), pop = $('#notif-pop');
+      btn.addEventListener('click', function () { if (toggle(btn, pop)) { mode = 'list'; draw(); } });
+      pop.addEventListener('click', function (e) {
+        var a = e.target.closest('[data-n]'), it = e.target.closest('.notif-item');
+        if (a) {
+          e.preventDefault(); var n = a.getAttribute('data-n');
+          if (n === 'all') { items.forEach(function (x) { x.read = true; }); read(null, true); draw(); }
+          if (n === 'settings' || n === 'list') { mode = n; draw(); }
+          if (n === 'clear') App.api('DELETE', '/notifications').then(function () { items = []; unread = 0; badge(); draw(); }).catch(App.fail);
+          return;
+        }
+        if (it) {
+          var id = +it.getAttribute('data-id'), x = items.find(function (y) { return y.id === id; });
+          if (x && !x.read) { x.read = true; read([id]); }
+          if (it.getAttribute('href') === '#') e.preventDefault();
+          closePops();
+        }
+      });
+      pop.addEventListener('change', function (e) {
+        var c = e.target.closest('[data-type]'); if (!c) return;
+        var off = $$('[data-type]', pop).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-type'); });
+        App.api('PUT', '/notifications/settings', { off: off }).then(function (r) { types = r.types; App.toast(T('Saved')); }).catch(App.fail);
+      });
+      return App.api('GET', '/notifications', undefined, { quiet: true }).then(function (r) { items = r.items; unread = r.unread; types = r.types; badge(); }).catch(function () {});
+    }
+    // live, from the server (socket room user:<id>)
+    function add(n) {
+      items.unshift(n); items = items.slice(0, 40); unread++; badge();
+      var pop = $('#notif-pop'); if (pop && !pop.hidden && mode === 'list') draw();
+      else App.toast(title(n).replace(/<[^>]+>/g, ''), 'info');
+    }
+    function synced(m) { unread = m.unread; if (m.cleared) items = []; else if (!unread) items.forEach(function (x) { x.read = true; }); badge(); var pop = $('#notif-pop'); if (pop && !pop.hidden) draw(); }
+    return { init: init, add: add, synced: synced };
+  })();
 
   App.refreshBoot = function () {
     return App.api('GET', '/bootstrap').then(function (b) { App.boot = b; App.user = b.user; App.csrf = b.csrf; });
@@ -410,15 +541,18 @@
       '<div id="providers"></div><form class="form" id="login-form" hidden><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="username" required></label>' +
       '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>' +
       '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="login-err"></p><button class="btn btn-red" style="min-height:2.8rem">Sign in</button>' +
-      '</form></div></div>';
+      '<p class="small" style="margin:0"><a href="#" id="forgot">Forgot your password?</a></p></form></div></div>';
     if (location.hash.indexOf('#/login') === 0) history.replaceState(null, '', '#/');
     Promise.all([App.api('GET', '/auth/providers', undefined, { quiet: true }), App.api('GET', '/auth/params', undefined, { quiet: true })]).then(function (r) {
       var prov = r[0], params = r[1], form = $('#login-form');
       if (!form) return; // the screen changed in the meantime
       form.hidden = !prov.password;
-      var box = $('#providers');
-      if (prov.buttons.length) {
-        box.innerHTML = '<div class="providers">' + prov.buttons.map(function (b) {
+      var box = $('#providers'), links = prov.links || [];
+      if (prov.buttons.length || links.length) {
+        // a module's own sign-in page (module.loginLinks) comes first: on such a site that is how most people sign in
+        box.innerHTML = '<div class="providers">' + links.map(function (l) {
+          return '<a class="provider-btn" translate="no" href="' + esc(l.url) + '">' + App.icon('key') + esc(l.label) + '</a>';
+        }).join('') + prov.buttons.map(function (b) {
           return '<button type="button" class="provider-btn" data-p="' + esc(b.id) + '" data-via="' + esc(b.via) + '">' + App.providerIcon(b.id) + 'Continue with ' + esc(b.label) + '</button>';
         }).join('') + '</div>' + (prov.password ? '<div class="or">or with your password</div>' : '');
         box.addEventListener('click', function (e) {
@@ -429,10 +563,38 @@
             .then(start).catch(function (err) { App.toast(err.message, 'err'); }));
         });
       }
+      // forgotten password: a link by e-mail (the same answer whether or not the address has an account)
+      $('#forgot').addEventListener('click', function (e) {
+        e.preventDefault();
+        var email = $('input[name=email]', form);
+        if (!email.value || !email.checkValidity()) { email.focus(); var er = $('#login-err'); er.textContent = 'Enter your email address first, then click "Forgot your password?" again.'; er.hidden = false; return; }
+        App.api('POST', '/auth/forgot', { email: email.value }, { quiet: true }).then(function () {
+          form.innerHTML = '<p>' + esc(App.t('If {} has an account, we sent it an e-mail with a link to choose a new password. The link works for an hour.', email.value)) + '</p><a class="btn" href="#/">Back to sign in</a>';
+          $('a', form).addEventListener('click', function (ev) { ev.preventDefault(); showLogin(); });
+        }).catch(function (x) { var er = $('#login-err'); er.textContent = x.message; er.hidden = false; });
+      });
+      // a site whose modules have accounts of their own (module.accounts): the field takes a user name too
+      if (params.usernames) {
+        var em = $('input[name=email]', form);
+        em.type = 'text'; em.setAttribute('autocapitalize', 'none'); em.setAttribute('spellcheck', 'false');
+        em.previousElementSibling.textContent = 'Email address or username';
+      }
       form.addEventListener('submit', function (e) {
         e.preventDefault();
         var err = $('#login-err'); err.hidden = true;
         var fd = new FormData(form), btn = $('button', form);
+        var who = String(fd.get('email') || '').trim(), pw = fd.get('password');
+        if (params.usernames) {
+          // the CMS's hash (for an e-mail address) and each module's, for this name; the server tries them in turn
+          App.busy(btn, App.api('GET', '/auth/params?login=' + encodeURIComponent(who), undefined, { quiet: true }).then(function (p) {
+            var mine = who.indexOf('@') > 0 ? HemwebHash(pw, params) : Promise.resolve('0'.repeat(64));
+            return Promise.all([mine].concat((p.accounts || []).map(function (a) { return HemwebHash(pw, a).then(function (h) { return [a.via, h]; }); })));
+          }).then(function (r) {
+            var accounts = {}; r.slice(1).forEach(function (x) { accounts[x[0]] = x[1]; });
+            return App.api('POST', '/auth/login', { email: who, hash: r[0], accounts: accounts }, { quiet: true });
+          }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
+          return;
+        }
         App.busy(btn, HemwebHash(fd.get('password'), params).then(function (hash) {
           return App.api('POST', '/auth/login', { email: fd.get('email'), hash: hash }, { quiet: true });
         }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
@@ -440,6 +602,43 @@
     });
   }
 
+  // the link from the "forgotten password" e-mail: choose a new password, then sign in with it
+  function showReset(token) {
+    runLeave();
+    $('#app').innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>Hemweb CMS</strong><span>Choose a new password</span></div></div>' +
+      '<form class="form" id="reset-form"><label class="field"><span>New password</span><input name="password" type="password" autocomplete="new-password" minlength="10" required autofocus></label>' +
+      '<label class="field"><span>Repeat new password</span><input name="again" type="password" autocomplete="new-password" required></label>' +
+      '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="reset-err"></p><button class="btn btn-red" style="min-height:2.8rem">Save password</button>' +
+      '<p class="small muted" style="margin:0">At least 10 characters. You will be signed out on all devices.</p></form></div></div>';
+    var form = $('#reset-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var fd = new FormData(form), err = $('#reset-err'), btn = $('button', form); err.hidden = true;
+      var fail = function (m) { err.textContent = m; err.hidden = false; };
+      if (String(fd.get('password')).length < 10) return fail('Use at least 10 characters for your password');
+      if (fd.get('password') !== fd.get('again')) return fail('The two passwords are not the same');
+      App.busy(btn, App.api('GET', '/auth/params', undefined, { quiet: true }).then(function (params) { return HemwebHash(fd.get('password'), params); })
+        .then(function (hash) { return App.api('POST', '/auth/reset', { token: token, hash: hash }, { quiet: true }); })
+        .then(function (r) {
+          history.replaceState(null, '', '#/');
+          showLogin('Your password was changed. Sign in with your new password.');
+          var em = $('input[name=email]'); if (em && r.email) em.value = r.email;
+        }).catch(function (x) { fail(x.message); }));
+    });
+  }
+
+  var loadedAssets = {};
+  function loadModuleAssets() {
+    var a = (App.boot && App.boot.adminAssets) || { scripts: [], styles: [] };
+    (a.styles || []).forEach(function (href) {
+      if (loadedAssets[href]) return; loadedAssets[href] = 1;
+      var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l);
+    });
+    return Promise.all((a.scripts || []).map(function (src) {
+      if (loadedAssets[src]) return null; loadedAssets[src] = 1;
+      return new Promise(function (res) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = res; document.head.appendChild(s); });
+    }));
+  }
   // ---------- interface language ----------
   App.t = window.HemwebLang.t;
   App.langSwitch = function () {
@@ -455,7 +654,7 @@
   });
 
   function start() {
-    return App.refreshBoot().then(function () {
+    return App.refreshBoot().then(loadModuleAssets).then(function () {
       var before = window.HemwebLang.get();
       window.HemwebLang.pick(App.user, App.boot.site);
       // a language chosen on the sign-in screen becomes this user's choice

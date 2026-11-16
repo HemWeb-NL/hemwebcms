@@ -29,7 +29,7 @@ function mode(req) {
   return 'public';
 }
 
-function context(req, { page = null, title = '', description = '', noindex = false, m = 'public' } = {}) {
+function context(req, { page = null, title = '', description = '', noindex = false, m = 'public', extra = null } = {}) {
   deps();
   const theme = themes.active();
   // the page's language, or the language of the URL (404s, module pages); themes read site.language
@@ -56,6 +56,8 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     req, site, page, theme, edit, draft, version: config.CMS_VERSION, lang, languages, homeHref: i18n.homeHref(lang),
     // the CMS's own texts in the page's language (English or Dutch)
     t: (s, ...a) => ui.t(lang, s, ...a),
+    // anything a module hands its theme for a page it renders (render.build({ extra })): SEO data, body classes, …
+    extra: extra || {},
     path: currentPath,
     // theme preset: the site setting, or a preview chosen in the admin (signed-in users only)
     preset: (req.query && req.query.cms_theme && rbac.can(req.user, 'settings.manage') ? String(req.query.cms_theme) : site.theme_preset) || theme.defaultPreset,
@@ -114,11 +116,22 @@ function page(req, res, p, m) {
   send(res, ctx);
 }
 
-function custom(req, res, { title, description, html, noindex, status = 200 }) {
-  const ctx = context(req, { title, description, noindex, m: 'public' });
-  ctx.template = 'default';
+function custom(req, res, { title, description, html, noindex, status = 200, extra, template }) {
+  const ctx = context(req, { title, description, noindex, m: 'public', extra });
+  ctx.template = template || 'default';
   ctx.content = html;
   send(res, ctx, status);
+}
+
+/**
+ * A module's page in the site's theme, as a string (for modules that cache pages or send them themselves):
+ * build(req, { title, description, html, noindex, extra, template }) → the whole HTML document.
+ */
+function build(req, { title, description, html, noindex, extra, template } = {}) {
+  const ctx = context(req, { title, description, noindex, m: 'public', extra });
+  ctx.template = template || 'default';
+  ctx.content = html;
+  return ctx.theme.layout(ctx);
 }
 
 function notFound(req, res) {
@@ -180,4 +193,4 @@ function liveBlock(owner, state, blockId, user) {
   return b ? blocks.renderBlock(b, ctx, owner) : '';
 }
 
-module.exports = { handler, custom, notFound, context, mode, liveBlock, fixedPreview };
+module.exports = { handler, custom, build, notFound, context, mode, liveBlock, fixedPreview };

@@ -176,7 +176,10 @@ module.exports = {
         firebase = { config: { apiKey, authDomain, projectId, appId, messagingSenderId }, providers: (s.firebase.providers || []).filter(p => FIREBASE_PROVIDERS[p]) };
         for (const p of firebase.providers) if (!buttons.some(b => b.id === p)) buttons.push({ id: p, label: PROVIDERS[p].label, via: 'firebase' });
       }
-      res.json({ password: s.password_login !== false || !buttons.length, buttons, firebase });
+      // modules' own sign-in pages (module.loginLinks: [{ label, url }], an address on this site)
+      const links = require('../../core/modules').list().filter((m) => require('../../core/modules').isEnabled(m.id))
+        .flatMap((m) => (m.loginLinks || []).filter((l) => l && l.label && /^\/(?!\/)/.test(String(l.url || ''))).map((l) => ({ label: String(l.label), url: String(l.url) })));
+      res.json({ password: s.password_login !== false || !(buttons.length || links.length), buttons, links, firebase });
     });
 
     // ----- OIDC: start -----

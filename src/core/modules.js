@@ -8,8 +8,28 @@
  *     permissions: { 'shop.orders': 'Manage orders', ... },
  *     migrations:  [{ id, version, description, up(db) }],
  *     blocks:      { typeName: { label, icon, fields, defaults, render(data, ctx) } },
- *     admin:       [{ id, label, icon, perm, order }],   // sections in /admin
- *     setup(ctx)   // ctx: { api, app, io, events, db, config, rbac, blocks, isEnabled }
+ *     admin:       [{ id, label, icon, perm, order, group?, screen?, frame?, pinned? }],  // sections in /admin; perm: one
+ *                                                      // permission or a list (any of them); screen: a path of the
+ *                                                      // module's server-rendered screens (core/screens.js); frame:
+ *                                                      // a page of the module shown in a frame (#/f/<path>);
+ *                                                      // pinned: its group above the CMS's own groups
+ *     loginLinks:  [{ label, url }],                   // the module's own sign-in pages, shown on the CMS's sign-in screen
+ *     accounts:    { params(login), signIn(login, hash, req) },   // accounts of the module's own: signed in on the
+ *                                                      // CMS's sign-in form (params: { salt, iterations, normalize? } for
+ *                                                      // the browser's PBKDF2-SHA256; signIn: the CMS user id, or null)
+ *     adminHome:   'section-id',                       // the admin opens on this section (#/), the dashboard moves to #/dashboard
+ *     dashboard(req) → { tiles: [{ label, value, sub, href, alert }],          // parts of the admin's dashboard for this user
+ *                        cards: [{ title, link: { label, href }, action: { label, href, icon }, empty,
+ *                                  rows: [{ title, meta, value, href, meter: { value, max } }],
+ *                                  chart: { series: [{ day: 'YYYY-MM-DD', value }], label, money } }] }
+ *     settingsPanels: [{ id, title, description, icon, place: 'settings' | 'integrations', perm,   // settings of the
+ *                        fields: [...] | (req) => [...],     // module as cards on Settings or Integrations (fields as
+ *                        get(req) → values, save(values, req), // in blocks; type 'secret' is never sent back), each a
+ *                        actions: [{ id, label, icon, run(values, req) → { message } }] }],  // shared live form
+ *     adminAssets: { scripts: [], styles: [] },        // files in assetsDir, loaded by the admin app
+ *     assetsDir,                                       // served at /module-assets/<id>/
+ *     crossSiteAllowed: [/^\/webhooks\//],              // paths other sites may post to (webhooks, server APIs)
+ *     setup(ctx)   // ctx: { api, app, io, events, db, config, rbac, blocks, screens, security, isEnabled }
  *   }
  * Built-in modules are listed below; extra modules are picked up from <site>/modules/<name>/index.js.
  */
@@ -24,6 +44,10 @@ const builtIn = [
   require('../modules/settings'),
   require('../modules/setup'),
   require('../modules/users'),
+  require('../modules/notifications'),
+  require('../modules/security'),
+  require('../modules/tests'),
+  require('../modules/updates'),
   require('../modules/auth'),
   require('../modules/pages'),
   require('../modules/blocks'),
@@ -79,7 +103,10 @@ function setupAll(ctx) {
     if (typeof m.setup !== 'function') continue;
     // Routes of disabled modules stay mounted but answer 404, so toggling needs no restart.
     const gate = (req, res, next) => isEnabled(m.id) ? next() : res.status(404).json({ error: `Module ${m.name} is disabled` });
-    m.setup({ ...ctx, gate, module: m, isEnabled: () => isEnabled(m.id) });
+    // server-rendered admin screens at /admin/screen/<id> (core/screens.js)
+    const screens = require('./screens').create(m);
+    if (ctx.app) ctx.app.use(`/admin/screen/${m.id}`, gate, screens.outer);
+    m.setup({ ...ctx, gate, screens: screens.router, module: m, isEnabled: () => isEnabled(m.id) });
   }
 }
 
@@ -120,11 +147,15 @@ function loadRuntime(id) {
   api.use(express.json({ limit: '2mb' }));
   router.use('/admin/api', api);
   const gate = (q, s, n) => (isEnabled(id) ? n() : s.status(404).json({ error: `Module ${mod.name || id} is disabled` }));
-  if (typeof mod.setup === 'function') mod.setup({ ...runtimeCtx, app: router, api, gate, module: mod, isEnabled: () => isEnabled(id) });
+  const screens = require('./screens').create(mod);
+  router.use(`/admin/screen/${id}`, gate, screens.outer);
+  if (typeof mod.setup === 'function') mod.setup({ ...runtimeCtx, app: router, api, gate, screens: screens.router, module: mod, isEnabled: () => isEnabled(id) });
   runtime.set(id, router);
-  return { id, name: mod.name || id, blocks: Object.keys(mod.blocks || {}), permissions: Object.keys(mod.permissions || {}) };
+  // module: the loaded module itself (not enumerable, so it never ends up in a JSON answer)
+  return Object.defineProperty({ id, name: mod.name || id, blocks: Object.keys(mod.blocks || {}), permissions: Object.keys(mod.permissions || {}) }, 'module', { value: mod, enumerable: false, configurable: true });
 }
 function unloadRuntime(id) {
+  try { require('../modules/hemweb/apps').stopApp(id); } catch {}
   runtime.delete(id);
   all = list().filter((m) => m.id !== id || m.core);
 }

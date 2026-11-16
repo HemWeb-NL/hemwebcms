@@ -16,8 +16,10 @@ module.exports = {
   description: 'Site settings, modules, versions, migrations and backups.',
   permissions: { 'settings.manage': 'Change site settings and modules', 'system.update': 'View updates, migrations and backups' },
   admin: [
-    { id: 'themes', label: 'Themes', icon: 'palette', perm: 'settings.manage', order: 25 },
+    { id: 'themes', label: 'Themes', icon: 'palette', perm: 'settings.manage', order: 35 },
     { id: 'settings', label: 'Settings', icon: 'sliders', perm: 'settings.manage', order: 90 },
+    // the connections of modules with other services (module.settingsPanels with place 'integrations'): shown only when there are some
+    { id: 'integrations', label: 'Integrations', icon: 'link', order: 92 },
     { id: 'system', label: 'System', icon: 'server', perm: 'system.update', order: 95 },
   ],
   siteSettings,
@@ -63,6 +65,7 @@ module.exports = {
         for (const f of d.prepare("SELECT key, name, draft, published FROM fixed_blocks WHERE key NOT LIKE '%--%'").all())
           for (const l of next.languages) d.prepare('INSERT OR IGNORE INTO fixed_blocks (key, name, draft, published) VALUES (?,?,?,?)').run(`${f.key}--${l}`, `${f.name} · ${l.toUpperCase()}`, f.draft, f.published);
       }
+      require('../../core/events').changed('settings', 'site', 'saved');
       res.json({ ok: true, site: next });
     });
 
@@ -85,7 +88,8 @@ module.exports = {
         const L = lib(), site = siteSettings();
         const saved = site.theme_custom || { base: site.theme_preset && site.theme_preset !== 'custom' ? site.theme_preset : L.DEFAULT };
         const p = L.custom(saved);
-        res.json({ custom: cleanCustom(L, saved), active: site.theme_preset === 'custom', options: L.OPTIONS, colors: L.COLORS, fonts: L.OPTIONS.fonts,
+        // editor: a theme's own fields for its editor (presetsLib.EDITOR), else the CMS's (for the HemWeb theme)
+        res.json({ custom: cleanCustom(L, saved), active: site.theme_preset === 'custom', options: L.OPTIONS, colors: L.COLORS, fonts: L.OPTIONS.fonts, editor: L.EDITOR || null,
           tokens: p.tokens, extra: p.extra, checks: L.checks(p), presets: L.PRESETS.map(x => ({ id: x.id, name: x.name, spec: x.spec })) });
       } catch (e) { next(e); }
     });
@@ -100,7 +104,7 @@ module.exports = {
         const L = lib(), site = siteSettings();
         const c = cleanCustom(L, req.body.custom);
         db.setSetting('site', { ...site, theme_custom: c, theme_preset: req.body.activate === false ? site.theme_preset : 'custom' });
-        live.io.to('admins').emit('theme:changed', { preset: 'custom', name: 'Custom', by: req.user.name || req.user.email });
+        require('../../core/events').changed('theme', null, 'saved'); live.io.to('admins').emit('theme:changed', { preset: 'custom', name: 'Custom', by: req.user.name || req.user.email });
         res.json({ ok: true, custom: c, checks: L.checks(L.custom(c)) });
       } catch (e) { next(e); }
     });
@@ -110,13 +114,13 @@ module.exports = {
       const t = themes.load(site.theme) || themes.active();
       if (req.body.preset === 'custom' && site.theme_custom) {
         db.setSetting('site', { ...site, theme_preset: 'custom' });
-        live.io.to('admins').emit('theme:changed', { preset: 'custom', name: 'Custom', by: req.user.name || req.user.email });
+        require('../../core/events').changed('theme', null, 'saved'); live.io.to('admins').emit('theme:changed', { preset: 'custom', name: 'Custom', by: req.user.name || req.user.email });
         return res.json({ ok: true, preset: 'custom' });
       }
       const p = (t.presets || []).find(x => x.id === req.body.preset);
       if (!p) return res.status(400).json({ error: 'Unknown theme' });
       db.setSetting('site', { ...site, theme_preset: p.id });
-      live.io.to('admins').emit('theme:changed', { preset: p.id, name: p.name, by: req.user.name || req.user.email });
+      require('../../core/events').changed('theme', null, 'saved'); live.io.to('admins').emit('theme:changed', { preset: p.id, name: p.name, by: req.user.name || req.user.email });
       res.json({ ok: true, preset: p.id });
     });
 

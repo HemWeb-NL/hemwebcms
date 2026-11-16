@@ -96,7 +96,7 @@ function walk(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap
   // ---- package, docs ----
   write('package.json', JSON.stringify({
     name: pkg.name, version: pkg.version, private: true, description: pkg.description, main: 'server.js', engines: pkg.engines,
-    scripts: { start: 'node server.js', migrate: 'node scripts/migrate.js' }, dependencies: pkg.dependencies,
+    scripts: { start: 'node server.js', migrate: 'node scripts/migrate.js' }, dependencies: pkg.dependencies, ...(pkg.overrides ? { overrides: pkg.overrides } : {}),
   }, null, 2) + '\n');
   for (const f of ['.env.example', 'README.md']) if (fs.existsSync(path.join(ROOT, f))) copy(path.join(ROOT, f), f);
   fs.mkdirSync(path.join(DIST, 'modules'), { recursive: true });

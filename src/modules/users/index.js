@@ -18,6 +18,14 @@ module.exports = {
   id: 'users', name: 'Users & roles', core: true,
   description: 'Sign-in, user accounts and role based access control.',
   permissions: { 'users.manage': 'Manage users', 'roles.manage': 'Manage roles and permissions' },
+  migrations: [{
+    id: 'users_002_password_resets', version: '1.6.0', description: 'Forgotten password: one-time reset links',
+    up(d) {
+      d.exec(`CREATE TABLE password_resets (
+        token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        expires_at INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+    },
+  }],
   admin: [
     { id: 'users', label: 'Users', icon: 'users', perm: 'users.manage', order: 80 },
     { id: 'roles', label: 'Roles', icon: 'shield', perm: 'roles.manage', order: 81 },
@@ -42,15 +50,40 @@ module.exports = {
     live.registerForm('account', 'pages.view');
 
     // ---------- auth ----------
-    api.get('/auth/params', (_req, res) => res.json(security.clientParams()));
+    // modules with accounts of their own (module.accounts: { params(login), signIn(login, hash, req) → CMS user id }):
+    // with ?login=…, the browser also gets their hashing for that name, and signs in with either kind of account
+    const accountModules = () => require('../../core/modules').list().filter((m) => m.accounts && require('../../core/modules').isEnabled(m.id));
+    api.get('/auth/params', (req, res) => {
+      const login = String(req.query.login || '').trim().slice(0, 254);
+      const out = { ...security.clientParams() };
+      const mods = accountModules();
+      if (mods.length) out.usernames = true; // the sign-in field takes a user name too
+      if (login) {
+        out.accounts = [];
+        for (const m of mods) { try { const p = m.accounts.params(login); if (p && p.salt && p.iterations) out.accounts.push({ via: m.id, algo: 'PBKDF2-SHA256', iterations: +p.iterations, salt: String(p.salt), normalize: p.normalize || '' }); } catch (e) { console.warn(`[users] ${m.id} accounts:`, e.message); } }
+      }
+      res.json(out);
+    });
 
     api.post('/auth/login', async (req, res, next) => {
       try {
         const email = String(req.body.email || '').trim().toLowerCase();
         const t1 = security.throttle('ip:' + req.ip, 30), t2 = security.throttle('email:' + email, 8);
         if (t1.blocked || t2.blocked) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
-        const user = d().prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(email);
-        const ok = await security.verifyPassword(req.body.hash, user);
+        let user = d().prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(email);
+        let ok = await security.verifyPassword(req.body.hash, user);
+        let method = 'password';
+        // not a CMS password: an account of a module (the hash the browser made with that module's params)
+        if (!ok && req.body.accounts && typeof req.body.accounts === 'object') {
+          for (const m of accountModules()) {
+            const h = req.body.accounts[m.id];
+            if (typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)) continue;
+            let id = null;
+            try { id = await m.accounts.signIn(String(req.body.email || '').trim(), h, req); } catch (e) { console.warn(`[users] ${m.id} sign-in:`, e.message); }
+            const u = id && d().prepare('SELECT * FROM users WHERE id = ? AND active = 1').get(id);
+            if (u) { user = u; ok = true; method = m.id; break; }
+          }
+        }
         if (!ok) {
           t1.hit(); t2.hit();
           security.audit('login_failed', { userId: user?.id, email, ip: req.ip, ua: req.get('user-agent') });
@@ -58,10 +91,52 @@ module.exports = {
         }
         if (auth().settings().password_login === false) return res.status(403).json({ error: 'Password sign-in is switched off on this site. Use one of the sign-in buttons.' });
         t2.reset();
-        const { token, csrf } = security.createSession(user.id, req, 'password');
+        const { token, csrf } = security.createSession(user.id, req, method);
         d().prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(user.id);
         res.setHeader('Set-Cookie', security.cookieHeader(token, security.TTL / 1000));
         res.json({ ok: true, csrf });
+      } catch (e) { next(e); }
+    });
+
+    // ---------- forgotten password: a one-time link by e-mail (valid for an hour) ----------
+    const RESET_TTL = 60 * 60 * 1000;
+    const tokenHash = (t) => require('crypto').createHash('sha256').update(String(t)).digest('hex');
+    api.post('/auth/forgot', async (req, res, next) => {
+      try {
+        const email = String(req.body.email || '').trim().toLowerCase();
+        const t1 = security.throttle('reset-ip:' + req.ip, 10), t2 = security.throttle('reset:' + email, 3);
+        if (t1.blocked || t2.blocked) return res.status(429).json({ error: 'Too many requests. Try again in 15 minutes.' });
+        t1.hit(); t2.hit();
+        // the same answer whether or not the address has an account
+        const done = () => res.json({ ok: true });
+        if (!emailOk(email) || auth().settings().password_login === false) return done();
+        const user = d().prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(email);
+        if (!user) { security.audit('password_reset_unknown', { email, ip: req.ip, ua: req.get('user-agent') }); return done(); }
+        const token = require('crypto').randomBytes(32).toString('base64url');
+        d().prepare('DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?').run(user.id, Date.now());
+        d().prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?,?,?)').run(tokenHash(token), user.id, Date.now() + RESET_TTL);
+        const site = db.getSetting('site', {}) || {};
+        const base = (site.public_url || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+        security.audit('password_reset_requested', { userId: user.id, email, ip: req.ip, ua: req.get('user-agent') });
+        await require('../mail').send('user_password_reset', email, { user: { name: user.name || email, email }, reset_url: `${base}/admin/#/reset?token=${token}` }).catch((e) => console.warn('[users] reset mail:', e.message));
+        done();
+      } catch (e) { next(e); }
+    });
+    api.post('/auth/reset', async (req, res, next) => {
+      try {
+        const t = security.throttle('reset-ip:' + req.ip, 10);
+        if (t.blocked) return res.status(429).json({ error: 'Too many requests. Try again in 15 minutes.' });
+        const row = d().prepare('SELECT * FROM password_resets WHERE token_hash = ?').get(tokenHash(req.body.token || ''));
+        if (!row || row.expires_at < Date.now()) { t.hit(); return res.status(400).json({ error: 'This link has expired or was already used. Ask for a new one.' }); }
+        const h = await security.hashPassword(req.body.hash);
+        d().transaction(() => {
+          d().prepare('UPDATE users SET pass_hash = ?, pass_salt = ? WHERE id = ?').run(h.pass_hash, h.pass_salt, row.user_id);
+          d().prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.user_id);
+          d().prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id); // signed out everywhere
+        })();
+        const u = d().prepare('SELECT email FROM users WHERE id = ?').get(row.user_id);
+        security.audit('password_reset', { userId: row.user_id, email: u?.email, ip: req.ip, ua: req.get('user-agent') });
+        res.json({ ok: true, email: u?.email });
       } catch (e) { next(e); }
     });
 
@@ -151,6 +226,7 @@ module.exports = {
           const base = (site.public_url || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
           mail = await require('../mail').send('user_welcome', email.trim().toLowerCase(), { user: { name: name || email, email, role: role?.name }, login_url: base + '/admin/' });
         }
+        require('../notifications').send({ type: 'users', title: '{} was added as a user', args: [String(name || email).slice(0, 100)], link: '#/users', exclude: req.user.id });
         res.status(201).json({ id: r.lastInsertRowid, mail });
       } catch (e) { next(e); }
     });

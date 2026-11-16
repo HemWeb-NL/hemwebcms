@@ -169,6 +169,7 @@ function attach(server, { allowedOrigins = [], trust = null } = {}) {
 
   io.on('connection', (socket) => {
     socket.join('admins');
+    socket.join('user:' + socket.data.user.id);   // this user's notifications
     socket.emit('hello', { color: socket.data.color, sid: socket.id });
 
     const guard = (fn) => async (payload, ack) => {

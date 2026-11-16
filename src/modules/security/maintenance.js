@@ -1,0 +1,300 @@
+'use strict';
+/*
+ * Maintenance from the CMS (Security → Maintenance, permission system.update). Every task is a job with a live log.
+ *
+ *  fix      Updates packages until npm audit finds no vulnerabilities (at most 4 rounds): npm audit fix, and with
+ *           "major" also npm audit fix --force. For the CMS and for every custom module. Before a change the package
+ *           files are backed up; when the packages no longer load afterwards, the backup is put back. Custom modules
+ *           are built again (npm run build) and reloaded. The CMS itself needs a restart to use the new packages.
+ *  npm      npm install -g npm@latest (the newest npm that supports this Node.js).
+ *  node     Windows: downloads the newest Node.js LTS installer from nodejs.org, checks its SHA-256, and hands over to
+ *           a one-time scheduled task (as SYSTEM) that stops the service, installs Node.js, rebuilds the packages for
+ *           it (npm rebuild) and starts the service again. Elsewhere: shows what to run.
+ *  rebuild  npm rebuild (native packages such as the database driver) and the build step of every custom module.
+ *  restart  Saves open documents and stops; the Windows service (or systemd, pm2, NSSM …) starts the CMS again.
+ *           Without a service manager the CMS starts a new copy of itself first (HEMWEB_SELF_RESTART=1 or when
+ *           not on Windows and not supervised).
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
+const config = require('../../core/config');
+const db = require('../../core/db');
+const { npm } = require('./npm');
+
+const MOD_DIR = () => path.join(config.ROOT, 'modules');
+const BACKUPS = () => path.join(config.DATA_DIR, 'package-backups');
+const WIN = process.platform === 'win32';
+let job = null;
+
+function newJob(kind, by) {
+  if (job && !job.finished) throw Object.assign(new Error('Another maintenance task is running'), { status: 409 });
+  job = { id: crypto.randomBytes(6).toString('hex'), kind, by, state: 'running', step: 'starting', log: '', started: new Date().toISOString(), finished: null, error: null, result: null, restart: false };
+  return job;
+}
+const add = (s) => { if (!job) return; job.log += s; if (job.log.length > 400e3) job.log = job.log.slice(-200e3); };
+const step = (s) => { if (job) { job.step = s; add(`\n▸ ${s}\n`); } };
+function finish(state, result, error) {
+  job.state = state; job.result = result || null; job.error = error || null; job.finished = new Date().toISOString();
+  db.setSetting('maintenance_last', { kind: job.kind, by: job.by, state, step: job.step, error: job.error, result: job.result, started: job.started, finished: job.finished, log: job.log.slice(-30000) });
+}
+const view = () => job && { id: job.id, kind: job.kind, by: job.by, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-20000), restart: job.restart };
+
+// ---------- versions ----------
+let latestCache = null;
+async function versions() {
+  const npmVersion = ((await npm(['-v'], config.ROOT, 20e3)).out || '').trim().split('\n').pop();
+  if (!latestCache || Date.now() - latestCache.at > 6 * 3600e3) {
+    if (process.env.NODE_ENV === 'test') latestCache = { at: Date.now(), node: null, npm: null }; else {
+    const out = { at: Date.now(), node: null, npm: null };
+    try {
+      const list = await (await fetch('https://nodejs.org/dist/index.json', { signal: AbortSignal.timeout(10e3) })).json();
+      const lts = list.find((r) => r.lts);
+      const sameLine = list.find((r) => r.lts && r.version.split('.')[0] === process.version.split('.')[0]);
+      out.node = { version: lts.version, lts: lts.lts, same_line: sameLine ? sameLine.version : null };
+    } catch {}
+    try { out.npm = ((await npm(['view', 'npm', 'version'], config.ROOT, 30e3)).out || '').trim().split('\n').pop() || null; } catch {}
+    latestCache = out;
+    }
+  }
+  const newer = (a, b) => { const x = String(a || '').replace(/^v/, '').split('.').map(Number), y = String(b || '').replace(/^v/, '').split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) > (y[i] || 0)) return true; if ((x[i] || 0) < (y[i] || 0)) return false; } return false; };
+  return {
+    node: { current: process.version, latest: latestCache.node && latestCache.node.version, latest_name: latestCache.node && latestCache.node.lts, update: !!(latestCache.node && newer(latestCache.node.version, process.version)) },
+    npm: { current: npmVersion || null, latest: latestCache.npm, update: !!(latestCache.npm && npmVersion && newer(latestCache.npm, npmVersion)) },
+    platform: process.platform, can_update_node: WIN, service: supervised(),
+    last: db.getSetting('maintenance_last', null), job: view(),
+  };
+}
+function supervised() {
+  if (process.env.HEMWEB_SELF_RESTART === '1') return null;
+  if (WIN) return 'Windows service';
+  if (process.env.INVOCATION_ID) return 'systemd';
+  if (process.env.pm_id !== undefined) return 'pm2';
+  if (process.env.HEMWEB_SUPERVISED === '1') return 'service';
+  return null;
+}
+
+// ---------- packages ----------
+function scopes() {
+  const out = [{ id: 'cms', name: 'Hemweb CMS', dir: config.ROOT }];
+  try { for (const m of fs.readdirSync(MOD_DIR())) if (fs.existsSync(path.join(MOD_DIR(), m, 'package.json'))) out.push({ id: 'module:' + m, module: m, name: m, dir: path.join(MOD_DIR(), m) }); } catch {}
+  return out.filter((s) => fs.existsSync(path.join(s.dir, 'package.json')));
+}
+function backup(s) {
+  const dir = path.join(BACKUPS(), `${s.id.replace(/[^a-z0-9-]/gi, '_')}-${Date.now()}`);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['package.json', 'package-lock.json']) if (fs.existsSync(path.join(s.dir, f))) fs.copyFileSync(path.join(s.dir, f), path.join(dir, f));
+  // keep the last five per part
+  try { const prefix = s.id.replace(/[^a-z0-9-]/gi, '_') + '-'; const old = fs.readdirSync(BACKUPS()).filter((f) => f.startsWith(prefix)).sort().slice(0, -5); for (const f of old) fs.rmSync(path.join(BACKUPS(), f), { recursive: true, force: true }); } catch {}
+  return dir;
+}
+async function restore(s, dir) {
+  add(`Putting the previous package files back for ${s.name}\n`);
+  for (const f of ['package.json', 'package-lock.json']) if (fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(dir, f), path.join(s.dir, f));
+  await npm(s.id === 'cms' ? ['install', '--omit=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], s.dir, 15 * 60e3, add);
+}
+async function auditCount(s) {
+  const r = await npm(['audit', '--omit=dev', '--json'], s.dir, 4 * 60e3);
+  let rep = null; try { rep = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
+  if (!rep || (rep.error && !rep.vulnerabilities)) return { error: (rep && rep.error && (rep.error.summary || rep.error.code)) || 'npm audit did not answer' };
+  const names = Object.keys(rep.vulnerabilities || {});
+  return { total: names.length, names, report: rep };
+}
+// the CMS's packages must still load (and the database driver must work) with this Node.js
+function verifyCms(dir) {
+  const code = `const r=require('module').createRequire(${JSON.stringify(path.join(dir, 'package.json'))});
+const pkg=r('./package.json');for(const n of Object.keys(pkg.dependencies||{})){try{r(n)}catch(e){if(e.code!=='ERR_PACKAGE_PATH_NOT_EXPORTED'&&!/Cannot find module '(@fontsource|@vercel)/.test(e.message)){console.error(n+': '+e.message);process.exit(2)}}}
+try{const D=r('better-sqlite3');const d=new D(':memory:');d.prepare('select 1').get();d.close()}catch(e){if(pkg.dependencies&&pkg.dependencies['better-sqlite3']){console.error('better-sqlite3: '+e.message);process.exit(3)}}`;
+  const r = spawnSync(process.execPath, ['-e', code], { cwd: dir, encoding: 'utf8', timeout: 60e3 });
+  return r.status === 0 ? null : (r.stderr || r.error?.message || 'the packages do not load').trim().split('\n').slice(0, 4).join('\n');
+}
+async function rebuildModule(s) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(s.dir, 'package.json'), 'utf8'));
+  if (pkg.scripts && pkg.scripts.build) {
+    add(`$ npm run build (${s.name})\n`);
+    const b = await npm(['run', 'build'], s.dir, 25 * 60e3, add);
+    if (b.code !== 0) throw new Error(`The build of ${s.name} failed`);
+  }
+  const mods = require('../../core/modules');
+  const loaded = mods.loadRuntime(s.module);
+  const app = loaded.module && loaded.module.app;
+  if (app) { add(`Starting the app of ${s.name} again\n`); await require('../hemweb/apps').startApp(s.module, app, { wait: true, log: add }); }
+}
+
+async function fixPackages({ major = false, restart = false, by } = {}) {
+  newJob('fix', by);
+  (async () => {
+    const summary = [];
+    let cmsChanged = false;
+    for (const s of scopes()) {
+      step(`Checking ${s.name}`);
+      let a = await auditCount(s);
+      if (a.error) { summary.push({ name: s.name, status: 'error', error: a.error }); add(a.error + '\n'); continue; }
+      if (!a.total) { summary.push({ name: s.name, status: 'ok', before: 0, after: 0 }); add('No known vulnerabilities\n'); continue; }
+      const before = a.total, saved = backup(s);
+      let rounds = 0, changed = false;
+      while (a.total && rounds < 4) {
+        rounds++;
+        const force = major && rounds >= 2;   // first the safe updates, then (if allowed) major versions
+        step(`${s.name}: updating packages (round ${rounds}${force ? ', also major versions' : ''})`);
+        const args = ['audit', 'fix', '--omit=dev', '--no-fund', ...(s.id === 'cms' ? [] : ['--ignore-scripts']), ...(force ? ['--force'] : [])];
+        add(`$ npm ${args.join(' ')}\n`);
+        await npm(args, s.dir, 15 * 60e3, add);
+        const next = await auditCount(s);
+        if (next.error) { add(next.error + '\n'); break; }
+        changed = true;
+        const progress = next.total < a.total;
+        a = next;
+        add(`${a.total} vulnerable package(s) left\n`);
+        if (!progress && (!major || force)) break;
+      }
+      // check that it still works; otherwise back to the backup
+      try {
+        if (s.id === 'cms') {
+          step('Checking that the CMS packages still load');
+          const bad = verifyCms(s.dir);
+          if (bad) { add(bad + '\n'); await restore(s, saved); summary.push({ name: s.name, status: 'restored', before, after: before, error: 'The updated packages did not load, so the previous ones are back: ' + bad }); continue; }
+          cmsChanged = cmsChanged || changed;
+        } else if (changed) {
+          step(`${s.name}: building and reloading`);
+          await rebuildModule(s);
+        }
+      } catch (e) {
+        add(e.message + '\n');
+        await restore(s, saved);
+        try { if (s.module) await rebuildModule(s); } catch {}
+        summary.push({ name: s.name, status: 'restored', before, after: before, error: e.message + ' — the previous packages are back' });
+        continue;
+      }
+      const left = a.total ? Object.entries(a.report.vulnerabilities || {}).map(([n, v]) => `${n} (${v.severity}${v.fixAvailable ? (v.fixAvailable.isSemVerMajor ? ', needs a major update' : '') : ', no fix published yet'})`) : [];
+      summary.push({ name: s.name, status: a.total ? 'partly' : 'fixed', before, after: a.total || 0, remaining: left });
+    }
+    // the security report shows the new state
+    try { await require('./index').audit({ by: by || 'maintenance' }); } catch {}
+    const result = { scopes: summary, restart_needed: cmsChanged };
+    const bad = summary.some((x) => x.status === 'partly' || x.status === 'restored' || x.status === 'error');
+    step(bad ? 'Done, but not everything could be fixed' : 'Done');
+    finish(bad ? 'warn' : 'done', result);
+    if (cmsChanged && restart) setTimeout(() => restartServer(by), 1500);
+  })().catch((e) => finish('failed', null, e.message));
+  return view();
+}
+
+async function rebuild({ restart = true, by } = {}) {
+  newJob('rebuild', by);
+  (async () => {
+    const out = [];
+    for (const s of scopes()) {
+      if (s.id === 'cms') {
+        step('Rebuilding the native packages of the CMS (npm rebuild)');
+        const r = await npm(['rebuild'], s.dir, 20 * 60e3, add);
+        if (r.code !== 0) throw new Error('npm rebuild failed');
+        const bad = verifyCms(s.dir);
+        if (bad) throw new Error('The CMS packages do not load after the rebuild: ' + bad);
+        out.push({ name: s.name, status: 'rebuilt' });
+      } else {
+        step(`${s.name}: building and reloading`);
+        try { await rebuildModule(s); out.push({ name: s.name, status: 'rebuilt' }); } catch (e) { add(e.message + '\n'); out.push({ name: s.name, status: 'error', error: e.message }); }
+      }
+    }
+    step('Done');
+    finish(out.some((x) => x.status === 'error') ? 'warn' : 'done', { scopes: out, restart_needed: true });
+    if (restart) setTimeout(() => restartServer(by), 1500);
+  })().catch((e) => finish('failed', null, e.message));
+  return view();
+}
+
+async function updateNpm({ by } = {}) {
+  newJob('npm', by);
+  (async () => {
+    step('Installing the newest npm for this Node.js');
+    const r = await npm(['install', '-g', 'npm@latest', '--no-audit', '--no-fund'], config.ROOT, 10 * 60e3, add);
+    if (r.code !== 0) {
+      const why = /EBADENGINE|engine/i.test(r.out) ? 'The newest npm needs a newer Node.js: update Node.js first.' : /EACCES|EPERM/i.test(r.out) ? 'The service account may not change the global npm (no permission).' : 'npm could not be updated.';
+      return finish('failed', null, why);
+    }
+    latestCache = null;
+    step('Done'); finish('done', { npm: ((await npm(['-v'], config.ROOT, 20e3)).out || '').trim() });
+  })().catch((e) => finish('failed', null, e.message));
+  return view();
+}
+
+// Windows: installer from nodejs.org, checked, installed by a one-time SYSTEM task outside the service
+async function updateNode({ by } = {}) {
+  newJob('node', by);
+  (async () => {
+    if (!WIN) {
+      step('Node.js is updated outside the CMS on this server');
+      return finish('failed', null, 'Automatic Node.js updates are available on Windows servers. Here, update Node.js with the system\'s package manager (for example nvm install --lts, or apt), then use "Rebuild" in the CMS.');
+    }
+    step('Looking up the newest Node.js LTS');
+    const list = await (await fetch('https://nodejs.org/dist/index.json', { signal: AbortSignal.timeout(15e3) })).json();
+    const lts = list.find((r) => r.lts);
+    if (!lts) throw new Error('nodejs.org did not answer');
+    if (lts.version === process.version) { step('Node.js is up to date'); return finish('done', { node: process.version, unchanged: true }); }
+    const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'ia32' ? 'x86' : 'x64';
+    const file = `node-${lts.version}-${arch}.msi`, base = `https://nodejs.org/dist/${lts.version}/`;
+    step(`Downloading ${file}`);
+    const sums = await (await fetch(base + 'SHASUMS256.txt', { signal: AbortSignal.timeout(30e3) })).text();
+    const want = (sums.split('\n').find((l) => l.trim().endsWith(' ' + file)) || '').split(/\s+/)[0];
+    if (!/^[0-9a-f]{64}$/.test(want)) throw new Error('No checksum for ' + file);
+    const buf = Buffer.from(await (await fetch(base + file, { signal: AbortSignal.timeout(10 * 60e3) })).arrayBuffer());
+    const got = crypto.createHash('sha256').update(buf).digest('hex');
+    if (got !== want) throw new Error('The download does not match its SHA-256 checksum; nothing was installed');
+    add(`SHA-256 ok (${got})\n`);
+    const work = path.join(config.DATA_DIR, 'node-update'); fs.mkdirSync(work, { recursive: true });
+    const msi = path.join(work, file); fs.writeFileSync(msi, buf);
+    const npmCmd = path.join(path.dirname(process.execPath), 'npm.cmd');
+    const log = path.join(work, 'update.log');
+    const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+    const ps = `$ErrorActionPreference = 'Continue'
+Start-Transcript -Path ${q(log)} -Force
+$pids = @(${process.pid}, ${process.ppid})
+$svc = $null
+${process.env.HEMWEB_SERVICE_NAME ? `$svc = Get-Service -Name ${q(process.env.HEMWEB_SERVICE_NAME)} -ErrorAction SilentlyContinue` : ''}
+if (-not $svc) { $w = Get-CimInstance Win32_Service | Where-Object { $pids -contains $_.ProcessId } | Select-Object -First 1; if ($w) { $svc = Get-Service -Name $w.Name } }
+if ($svc) { Write-Output "Stopping service $($svc.Name)"; Stop-Service -Name $svc.Name -Force; Start-Sleep -Seconds 3 } else { Write-Output 'No service found: stopping the CMS process'; Stop-Process -Id ${process.pid} -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
+Write-Output 'Installing Node.js ${lts.version}'
+$p = Start-Process msiexec.exe -ArgumentList '/i', ${q(msi)}, '/qn', '/norestart' -Wait -PassThru
+Write-Output "msiexec exit code $($p.ExitCode)"
+Set-Location ${q(config.ROOT)}
+& ${q(npmCmd)} rebuild 2>&1 | Write-Output
+${''}Get-ChildItem -Path ${q(MOD_DIR())} -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'package.json') } | ForEach-Object { Set-Location $_.FullName; & ${q(npmCmd)} rebuild 2>&1 | Write-Output }
+if ($svc) { Write-Output "Starting service $($svc.Name)"; Start-Service -Name $svc.Name }
+schtasks /Delete /TN HemwebNodeUpdate /F | Out-Null
+Stop-Transcript
+`;
+    const script = path.join(work, 'update-node.ps1'); fs.writeFileSync(script, ps);
+    step('Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)');
+    const tr = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}"`;
+    const c = spawnSync('schtasks', ['/Create', '/TN', 'HemwebNodeUpdate', '/TR', tr, '/SC', 'ONCE', '/ST', '23:59', '/RU', 'SYSTEM', '/RL', 'HIGHEST', '/F'], { encoding: 'utf8', windowsHide: true });
+    add((c.stdout || '') + (c.stderr || ''));
+    if (c.status !== 0) throw new Error('Could not create the Windows task (the service needs administrator rights)');
+    finish('done', { node: lts.version, restarting: true, log });
+    job.restart = true;
+    const r = spawnSync('schtasks', ['/Run', '/TN', 'HemwebNodeUpdate'], { encoding: 'utf8', windowsHide: true });
+    if (r.status !== 0) { job.restart = false; finish('failed', null, 'Could not start the Windows task: ' + (r.stderr || r.stdout)); }
+  })().catch((e) => finish('failed', null, e.message));
+  return view();
+}
+
+// ---------- restart ----------
+function restartServer(by) {
+  try { require('../../core/security').audit('server_restart', { detail: `by ${by || 'maintenance'}` }); } catch {}
+  if (job) job.restart = true;
+  if (!supervised()) {
+    // no service manager: start a new copy that waits for the port, then stop
+    const out = fs.openSync(path.join(config.DATA_DIR, 'restart.log'), 'a');
+    const child = spawn(process.execPath, process.argv.slice(1), { cwd: process.cwd(), env: { ...process.env, HEMWEB_WAIT_FOR_PORT: '1' }, detached: true, stdio: ['ignore', out, out], windowsHide: true });
+    child.unref();
+    setTimeout(() => process.emit('hemweb:restart', 0), 300);
+  } else {
+    // the service starts the CMS again: a non-zero exit code also restarts services that only restart after a failure
+    setTimeout(() => process.emit('hemweb:restart', Number(process.env.HEMWEB_RESTART_EXIT_CODE || 1)), 300);
+  }
+  return { restarting: true, by: supervised() || 'a new copy of the CMS' };
+}
+
+module.exports = { versions, fixPackages, rebuild, updateNpm, updateNode, restartServer, view, verifyCms };

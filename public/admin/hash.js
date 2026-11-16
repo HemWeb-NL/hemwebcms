@@ -61,7 +61,7 @@
   var enc = function (s) { return new TextEncoder().encode(s); };
 
   root.HemwebHash = function (password, params) {
-    var pw = enc(String(password)), salt = enc(params.salt), iter = params.iterations;
+    var pw = enc(params.normalize === 'NFC' && String.prototype.normalize ? String(password).normalize('NFC') : String(password)), salt = enc(params.salt), iter = params.iterations;
     if (root.crypto && root.crypto.subtle) {
       return root.crypto.subtle.importKey('raw', pw, 'PBKDF2', false, ['deriveBits'])
         .then(function (k) { return root.crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: salt, iterations: iter }, k, 256); })

@@ -290,6 +290,10 @@ module.exports = {
           io.to('admins').emit('forms:submission', { form: form.id, id, name: form.name });
         }
         sendMails(form, values, { page }).catch(e => console.error('[forms] mail:', e.message));
+        {
+          const who = [values.name, values.email].filter((v) => typeof v === 'string' && v.trim()).join(' · ') || Object.values(values).find((v) => typeof v === 'string' && v.trim()) || '';
+          require('../notifications').send({ type: 'forms', title: 'New message via the form {}', args: [form.name], body: String(who).slice(0, 160), link: id ? '#/forms/' + form.id : '' });
+        }
         if (json) return res.json({ ok: true, message: form.settings.success_message, redirect: form.settings.redirect || undefined });
         return form.settings.redirect ? res.redirect(303, form.settings.redirect) : back(`?form_sent=${form.key}#hwf-${form.key}`);
       } catch (e) {

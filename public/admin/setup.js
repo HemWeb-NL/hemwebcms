@@ -294,6 +294,8 @@
     if (managed()) {
       var h = info.hemweb;
       S.site.language = h.language || S.site.language;
+      // the wizard speaks the language of the site HemWeb installed, unless the user picked one
+      if (window.HemwebLang) window.HemwebLang.pick(null, { language: S.site.language });
       if (h.public_url) S.site.public_url = h.public_url;
       if (h.owner) { S.admin.name = S.admin.name || h.owner.name || ''; S.admin.email = S.admin.email || h.owner.email || ''; S.site.email = S.site.email || h.owner.email || ''; }
     }

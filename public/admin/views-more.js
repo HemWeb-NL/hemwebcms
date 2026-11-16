@@ -128,9 +128,20 @@
         $('#te-page').innerHTML = pages.filter(function (p) { return p.path; }).map(function (p) { return '<option value="' + esc(p.path) + '">' + esc(p.label) + '</option>'; }).join('');
       });
       var opt = function (k) { return r.options[k]; };
-      var colour = function (k, label) { return { name: k, path: k === 'accent' || k === 'accent2' ? ['spec', k] : ['spec', 'colors', k], type: 'color', label: label, clearable: true, placeholder: tokens[TOKEN[k]] || '' }; };
+      var colour = function (k, label) { return { name: k, path: !r.editor && (k === 'accent' || k === 'accent2') ? ['spec', k] : ['spec', 'colors', k], type: 'color', label: label, clearable: true, placeholder: tokens[TOKEN[k] || k] || '' }; };
       var head = function (t, sub) { return { name: '_' + t, type: 'html', html: '<h3 class="te-h">' + esc(t) + '</h3>' + (sub ? '<p class="small muted" style="margin:0 0 .5rem">' + esc(sub) + '</p>' : '') }; };
+      // a theme with its own editor fields (presetsLib.EDITOR): those, after its colours
+      var own = function () {
+        return [
+          { name: 'base', type: 'select', label: 'Start from a theme', options: r.presets.map(function (p) { return [p.id, p.name]; }), hint: 'Choosing another theme replaces the style choices below with that theme’s.' },
+          head('Colours', 'Empty = the colour of the theme you start from.'),
+        ].concat(r.colors.map(function (x) { return colour(x[0], x[1]); })).concat(r.editor.map(function (f) {
+          if (f.heading) return head(f.heading);
+          return { name: f.name, path: ['spec', f.name], type: f.type, label: f.label, options: f.options, hint: f.hint };
+        }));
+      };
       var fields = function () {
+        if (r.editor) return own();
         return [
           { name: 'base', type: 'select', label: 'Start from a theme', options: r.presets.map(function (p) { return [p.id, p.name]; }), hint: 'Choosing another theme replaces the style choices below with that theme’s.' },
           head('Colours', 'Empty = the colour that fits the theme. Text colours are kept readable automatically.'),
@@ -169,7 +180,8 @@
           tokens = x.tokens;
           $$('input[type=text][placeholder]', $('#te-form')).forEach(function (inp) {
             var path = JSON.parse(inp.getAttribute('data-p') || '[]'), k = path[path.length - 1];
-            if (TOKEN[k] !== undefined && tokens[TOKEN[k]]) { inp.placeholder = tokens[TOKEN[k]]; var pk = inp.previousElementSibling; if (pk && pk.type === 'color' && !inp.value) pk.value = tokens[TOKEN[k]]; }
+            var tk = TOKEN[k] !== undefined && tokens[TOKEN[k]] ? TOKEN[k] : r.editor && tokens[k] ? k : null;
+            if (tk) { inp.placeholder = tokens[tk]; var pk = inp.previousElementSibling; if (pk && pk.type === 'color' && !inp.value) pk.value = tokens[tk]; }
           });
           $('#te-checks').innerHTML = '<h3>Readable text</h3><ul class="te-check-list">' + x.checks.map(function (k) {
             return '<li class="' + (k.ok ? 'ok' : 'bad') + '"><span class="sw" style="background:' + esc(k.bg) + ';color:' + esc(k.fg) + '">Aa</span><span class="grow">' + esc(k.label) + '</span><b>' + k.ratio + ':1</b> ' + (k.ok ? chip('OK', 'ok') : chip('Too low', 'red')) + '</li>';

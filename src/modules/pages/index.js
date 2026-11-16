@@ -141,6 +141,7 @@ module.exports = {
     const d = () => db.get();
     const notify = (pageId, user, kind) => {
       io.to('admins').emit('page:changed', { id: pageId, by: user?.name || user?.email, userId: user?.id, kind });
+      require('../../core/events').changed('page', pageId, kind);
       if (['draft', 'restored'].includes(kind)) live.invalidate('page:' + pageId, user?.name || user?.email);
       if (kind === 'deleted') live.drop('page:' + pageId, 'This page was deleted');
     };
@@ -234,6 +235,8 @@ module.exports = {
         d().prepare(`UPDATE pages SET published = draft, status = 'published', published_at = datetime('now') WHERE id = ?`).run(p.id);
         revision('page', p.id, p.draft, req.user.id, String(req.body?.note || 'Published').slice(0, 200));
         notify(p.id, req.user, 'published');
+        if (p.published !== p.draft || p.status !== 'published')
+          require('../notifications').send({ type: 'content', title: '{} published the page {}', args: [req.user.name || req.user.email, p.title], link: '#/edit/page/' + p.id, exclude: req.user.id });
         res.json({ page: load(p.id) });
       } catch (e) { next(e); }
     });

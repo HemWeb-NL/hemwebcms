@@ -37,6 +37,20 @@ function secret(name) {
   return s[name];
 }
 
+// The site's public address. A temporary tunnel address (a quick Cloudflare tunnel, ngrok, localtunnel) changes every
+// time the tunnel starts, so it is never used as the site's address (sign-in redirects, links in e-mails, Mollie).
+const TEMPORARY_HOST = /\.(trycloudflare\.com|ngrok-free\.app|ngrok\.app|ngrok\.io|loca\.lt)$/i;
+function siteUrl() {
+  const v = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+  let host = '';
+  try { host = new URL(v).hostname; } catch { /* not an address */ }
+  if (v && TEMPORARY_HOST.test(host)) {
+    console.warn(`[config] SITE_URL is a temporary tunnel address (${host}) and is not used. Put the site's real address in SITE_URL in .env.`);
+    return '';
+  }
+  return v;
+}
+
 const pkgPath = [path.join(__dirname, '..', '..', 'package.json'), path.join(ROOT, 'package.json')].find(fs.existsSync);
 const pkg = pkgPath ? JSON.parse(fs.readFileSync(pkgPath, 'utf8')) : { version: '0.0.0' };
 
@@ -48,7 +62,7 @@ module.exports = {
   BACKUP_DIR: path.join(DATA_DIR, 'backups'),
   PUBLIC_DIR: path.resolve(ROOT, process.env.PUBLIC_DIR || 'public'),
   PORT: Number(process.env.PORT || 3000),
-  SITE_URL: (process.env.SITE_URL || '').replace(/\/$/, ''),
+  SITE_URL: siteUrl(),
   // HEMWEB_BUILD_VERSION is replaced by the real version when building dist/
   CMS_VERSION: process.env.HEMWEB_VERSION_OVERRIDE || process.env.HEMWEB_BUILD_VERSION || pkg.version,
   PEPPER: secret('PASSWORD_PEPPER'),

@@ -26,6 +26,9 @@ Sites sold through HemWeb (hemweb.nl/cms) are installed by HemWeb's server setup
 - After installing, the owner can set the site up with Claude: the wizard's chat goes to `POST /admin/api/hemweb/chat`, which relays to HemWeb, which has Claude answer on HemWeb's own machine.
 - Claude changes the site only through `GET /api/setup/tools` and `POST /api/setup/actions` (Bearer `SETUP_TOKEN`): site details, theme, pages and blocks, home page, main menu and footer. Pages are published with a revision.
 - "Done" (`POST /admin/api/hemweb/done`) tells HemWeb and locks the tools and the chat for good.
+- The AI can also write site modules (`write_module`), from a small block to a whole web application (`src/modules/hemweb/apps.js`). A module with a `package.json` is a build job: `npm install --ignore-scripts` into `data/module-builds/`, `npm audit --omit=dev` (must be 0 vulnerabilities), `npm run build`, a test load, then it replaces `modules/<id>/` (the previous version is kept in `data/module-backups/` and comes back when the new one fails). The AI follows the job with `build_status`.
+- A module may run an app in its own process: `app: { path: '/trade', start: ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1'] }`. The CMS starts it with its own Node.js on a free local port (`PORT`, `BASE_PATH`, `DATA_DIR`), restarts it after a crash (up to 5 times in 10 minutes), starts it again when the CMS restarts and passes the path, WebSockets included, to it; the CMS sign-in cookie is not passed on and cross-site posts stay blocked. Output: `data/module-logs/<id>.log` and `app_status`. Each app needs its own memory (a Next.js app about 150 MB). Tests: `test/module-apps.test.js`.
+- In the public demo (`HEMWEB_DEMO=1`) no code is installed.
 
 Without these variables nothing changes. Tests: `test/hemweb.test.js`.
 
@@ -93,6 +96,17 @@ Replace the CMS files with a newer `dist/` and restart, keeping `data/`, `.env`,
 3. applies every pending schema **and content** migration in version order (1.0.0 → 1.1.0 → 1.2.0 → 1.3.0), each in a transaction.
 
 `npm run migrate -- --status` shows the state, `--dry-run` lists what would run, `--to 1.2.0` stops at a version, and `--create-admin you@example.com` adds an administrator. The tests build a real 1.0.0 site (old block format, old role names) and verify the upgrade.
+
+### Updating from the CMS (System → CMS updates)
+
+The CMS can update itself to the newest version of its repository (`src/modules/updates`, `src/core/updater.js`):
+
+1. **Check**: the newest commit of the branch (on GitHub also its version and message). Checked daily; a new version becomes a notification. Installing at night (04:00) can be switched on.
+2. **Update now** (a background job with a live log): `git clone --depth 1` (or the GitHub tarball when git is missing), `npm ci --ignore-scripts`, `npm run build`, `npm install --omit=dev --ignore-scripts` in the new `dist/`, a check that the packages load, and a **trial start** of the new version on a copy of the database (migrations run on the copy; the home page and the CMS must open). Older versions are refused.
+3. The new version is staged in `data/cms-update/` and the CMS restarts (the Windows service starts it again). At the very start, before anything is loaded, `server.js` puts the new files in place. The old files go to `data/cms-backups/<version>-<time>/`. Kept: `data/`, `.env`, `modules/` and themes the new version does not bring.
+4. The new version confirms once it listens. If it does not start three times in a row, the previous files are put back automatically. **Restore previous version** does the same by hand.
+
+Settings: repository, branch and an access token for a private repository (stored encrypted), or `CMS_REPO_URL`, `CMS_REPO_BRANCH`, `CMS_REPO_TOKEN` in `.env`; the default is `https://github.com/SourceCodeAndStuff/hemwebcms` (`main`). A site that runs from a git checkout is updated with `git pull --ff-only` and `npm ci`. `HEMWEB_UPDATE_CHECK=off` switches the daily check off. Tests: `test/cms-update.test.js`.
 
 ## Extending
 

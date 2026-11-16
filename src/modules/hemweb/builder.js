@@ -19,7 +19,14 @@ const DEMO = () => process.env.HEMWEB_DEMO === '1';
 const DENY = /^\/(users|roles|auth|auth-settings|sessions|security|setup|system|hemweb)(\/|$)/;
 const MOD_DIR = () => path.join(config.ROOT, 'modules');
 const BACKUPS = () => path.join(config.DATA_DIR, 'module-backups');
-const OK_EXT = /\.(js|cjs|json|css|html|svg|txt|md)$/;
+const OK_EXT = /\.(js|cjs|mjs|ts|tsx|jsx|mts|cts|json|css|scss|html|svg|txt|md|yml|yaml)$/;
+const apps = require('./apps');
+// loads index.js in a separate process: the top level must not crash and must export the id
+function probe(dir, id) {
+  const r = spawnSync(process.execPath, ['-e', `const m = require(${JSON.stringify(path.join(dir, 'index.js'))}); if (!m || m.id !== ${JSON.stringify(id)}) { console.error('index.js must export { id: ' + ${JSON.stringify(JSON.stringify(id))} + ', ... }'); process.exit(3); } process.exit(0);`],
+    { encoding: 'utf8', timeout: 30e3, cwd: dir, env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, NODE_PATH: path.join(config.ROOT, 'node_modules') } });
+  return r.status === 0 ? null : `index.js does not load:\n${(r.stderr || r.error?.message || '').split('\n').slice(0, 8).join('\n')}`;
+}
 
 const GUIDE = `A site module is a folder with index.js (CommonJS) that exports:
 { id, name, version, description,
@@ -32,8 +39,18 @@ setup(ctx): ctx.app = Express router for public routes (forms, JSON, pages), ctx
 ctx.db.get() = better-sqlite3 database (create your tables with CREATE TABLE IF NOT EXISTS <id>_<name> in setup), ctx.db.getSetting/setSetting(key, value) for settings,
 ctx.io = socket.io server (use your own namespace: ctx.io.of('/<id>')), ctx.blocks.helpers.esc for escaping, ctx.render.custom(req, res, { title, html }) renders a full page in the site's theme,
 ctx.gate = middleware that answers 404 while the module is disabled. Serve browser files with ctx.app.use('/m/<id>', require('express').static(__dirname + '/public')).
-Only require Node built-ins and express or socket.io; never require CMS files. Page scripts must be files (no inline <script>: the Content-Security-Policy blocks them); inline styles are fine.
-Payments: use the webshop (shop products + checkout) instead of your own. Validate every input, rate-limit public POST routes, and never trust prices from the browser.`;
+Small modules: require Node built-ins, express or socket.io; never require CMS files. Page scripts must be files (no inline <script>: the Content-Security-Policy blocks them); inline styles are fine.
+
+BIG FEATURES AND WHOLE APPLICATIONS ARE POSSIBLE. Never answer that something is too big for the CMS or needs another kind of project: build it as a module.
+- npm packages: add a package.json with dependencies (registry versions such as "^5.4.0"; no git or file links). They are installed for this module only, without install scripts; the packages it runs with must have 0 known vulnerabilities (npm audit), so pick current versions.
+- A build step: "scripts": { "build": "..." } runs after the install (tsc, esbuild, vite build, next build, tailwindcss …). TypeScript, React, Tailwind and the like all work this way.
+- An app in its own process: export app: { path: '/trade', start: ['node_modules/next/dist/bin/next', 'start'], env: { KEY: 'value' } } from index.js. The CMS starts it with this Node.js (start = the arguments after node), sets PORT (listen on it, host 127.0.0.1), BASE_PATH (= path), DATA_DIR (a private folder for its data/SQLite) and NODE_ENV=production, restarts it when it crashes, and passes /trade and everything under it to it, WebSockets included, on the same domain as the site. The app must serve everything under its path (Next.js: basePath: '/trade' in next.config.js; Express: mount on BASE_PATH). It may use its own Content-Security-Policy; the CMS sign-in cookie is not passed to it, so it has its own accounts (or reads site data through ctx in index.js). Follow the build with build_status and look at app_status for its output when something does not work.
+- Next.js recipe: dependencies next, react, react-dom (+ typescript, @types/react, @types/node as devDependencies), "scripts": { "build": "next build" }, next.config.js with basePath: '/<path>', the App Router in app/, and app: { path: '/<path>', start: ['node_modules/next/dist/bin/next', 'start', '-H', '127.0.0.1'] } (no -p: it reads PORT). Client components ('use client') for charts and live data; Zustand, Tailwind, Radix, TradingView Lightweight Charts and similar packages all work.
+- index.js stays small CommonJS: { id, name, description, app, blocks?, setup?, crossSiteAllowed? }. Posts from other sites (payment or exchange webhooks) are blocked unless their path is listed, e.g. crossSiteAllowed: [/^\/trade\/api\/webhook$/]. A block can link to or embed the app on CMS pages; add the app's path to the menu with cms_api.
+- Plan large apps in parts: write a working first version, check it with view_page and app_status, then extend it with further write_module calls (send all source files each time).
+
+Money and finance: payments for products go through the webshop (shop products + checkout); never take card details yourself. Trading, exchange, wallet, betting or banking features are built with simulated (demo) balances and orders by default and say so on screen; real deposits, withdrawals and real-money trading need a licensed provider the customer connects later (keep that as a clear integration point). Market data: when the customer wants real prices, build it on request with a public market-data feed (e.g. a public exchange WebSocket/REST API, no keys in the browser) and keep a simulated feed as the fallback.
+Validate every input, rate-limit public POST routes, hash passwords (crypto.scrypt), and never trust prices or balances from the browser.`;
 
 function register(tool, getApi) {
   tool('api_reference', 'Lists the admin API of this CMS (method and path) that cms_api can call: pages, navigation, fixed blocks, block types, the webshop (settings, products, orders), forms, mail templates, media, settings and custom modules. Read it before using cms_api.', {}, null, () => {
@@ -115,32 +132,38 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
     modules: mods().info().map((m) => ({ id: m.id, name: m.name, description: m.description, custom: m.external, enabled: m.enabled })),
     can_install_code: !DEMO(),
   }));
-  tool('read_module', 'Returns the files of a custom module you wrote earlier.', { id: { type: 'string' } }, ['id'], (a) => {
+  tool('read_module', 'Returns the source files of a custom module you wrote earlier (not node_modules or build output), and the state of its app if it has one.', { id: { type: 'string' } }, ['id'], (a) => {
     const dir = path.join(MOD_DIR(), String(a.id || ''));
     if (!/^[a-z][a-z0-9-]{2,30}$/.test(a.id) || !fs.existsSync(dir)) throw err(404, 'No custom module with that id');
     const out = {};
-    const walk = (d, rel = '') => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const r = rel + e.name; if (e.isDirectory()) walk(path.join(d, e.name), r + '/'); else if (OK_EXT.test(e.name)) out[r] = fs.readFileSync(path.join(d, e.name), 'utf8'); } };
+    let size = 0;
+    const walk = (d, rel = '') => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const r = rel + e.name;
+        if (e.isDirectory()) { if (!/^(node_modules|\..*|dist|out)$/.test(e.name) && !(rel === '' && e.name === 'build' && fs.existsSync(path.join(d, 'package.json')))) walk(path.join(d, e.name), r + '/'); }
+        else if (OK_EXT.test(e.name) && e.name !== 'package-lock.json' && size < 3e6) { const c = fs.readFileSync(path.join(d, e.name), 'utf8'); size += c.length; out[r] = c; }
+      }
+    };
     walk(dir);
-    return { id: a.id, files: out };
+    return { id: a.id, files: out, app: apps.appInfo(a.id) || null };
   });
-  tool('write_module', `Installs (or replaces) a custom site module: a feature the CMS doesn't have, such as delivery by postal code, time slots, live delivery tracking, bookings or a custom calculator. Give all files of the module; they are checked, test-loaded and switched on without a restart. Then place its blocks on pages with create_page or update_page.\n\n${GUIDE}`, {
-    id: { type: 'string', description: 'lowercase id, e.g. delivery' },
-    files: { type: 'object', description: 'path → file content, e.g. { "index.js": "...", "public/track.js": "..." }', additionalProperties: { type: 'string' } },
+  tool('write_module', `Installs (or replaces) a custom site module: any feature the CMS doesn't have, from a delivery check or booking system to a complete web application (a trading platform, a dashboard, a portal, a game). Give all source files; they are checked, test-loaded and switched on without a restart. Small modules (plain JavaScript, no package.json) are installed at once. Modules with a package.json are installed as a build job: npm install (from the npm registry, without install scripts), npm audit (must be 0 vulnerabilities), npm run build when there is a build script, then switched on. The answer then has a job id: follow it with build_status until the state is done or failed, and fix and write again when it fails. Then place its blocks on pages with create_page or update_page, or link to the app's path.\n\n${GUIDE}`, {
+    id: { type: 'string', description: 'lowercase id, e.g. delivery or trading' },
+    files: { type: 'object', description: 'path → file content, e.g. { "index.js": "...", "package.json": "...", "app/page.tsx": "...", "public/track.js": "..." }. Never node_modules or build output.', additionalProperties: { type: 'string' } },
   }, ['id', 'files'], (a) => {
     if (DEMO()) throw err(403, 'In the demo the CMS can be configured, but no code can be installed. Explain what you would build after the CMS is ordered, and configure what the built-in modules allow.');
     const id = String(a.id || '');
     if (!/^[a-z][a-z0-9-]{2,30}$/.test(id)) throw err(400, 'Use a lowercase id of 3–31 letters, digits and dashes');
     if (mods().list().some((m) => m.id === id && !m.external)) throw err(400, 'That id belongs to a built-in module');
-    const list = Object.entries(a.files || {});
-    if (!list.length || !a.files['index.js']) throw err(400, 'Give at least index.js');
-    if (list.length > 40) throw err(400, 'At most 40 files');
-    let total = 0;
-    for (const [rel, content] of list) {
-      if (typeof content !== 'string') throw err(400, `${rel}: content must be text`);
-      if (!/^[a-zA-Z0-9_\-/.]+$/.test(rel) || rel.includes('..') || rel.startsWith('/') || !OK_EXT.test(rel)) throw err(400, `${rel}: use a relative path ending in .js, .json, .css, .html, .svg, .txt or .md`);
-      total += Buffer.byteLength(content);
+    const { list, pkg } = apps.checkFiles(a.files);
+    // modules with packages or a build step: a background job (it takes minutes)
+    const source = list.some(([r]) => /\.(tsx?|jsx|mts|cts)$/.test(r) && !r.startsWith('public/'));
+    if (source && !apps.needsBuild(pkg)) throw err(400, 'TypeScript or JSX needs a package.json with a build script (e.g. "build": "tsc" or "next build") and the packages it uses');
+    // (a module whose app runs is also replaced as a job: the app is stopped, swapped and started again)
+    if (apps.needsBuild(pkg) || source || apps.apps.has(id)) {
+      const job = apps.startBuild(id, a.files, { probe: (dir) => probe(dir, id), load: (x) => mods().loadRuntime(x), unload: (x) => mods().unloadRuntime(x) });
+      return { ...job, next: 'Call build_status with this job id (it waits up to 50 seconds per call) until state is done or failed.' };
     }
-    if (total > 600e3) throw err(400, 'The module is too big (over 600 KB)');
     // 1. write to a temporary folder and check every script
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-module-'));
     try {
@@ -150,9 +173,8 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
         if (c.status !== 0) throw err(400, `${rel} has a syntax error:\n${(c.stderr || '').split('\n').slice(0, 6).join('\n')}`);
       }
       // 2. load it in a separate process: the top level must not crash and must export the id
-      const probe = spawnSync(process.execPath, ['-e', `const m = require(${JSON.stringify(path.join(tmp, 'index.js'))}); if (!m || m.id !== ${JSON.stringify(id)}) { console.error('index.js must export { id: ' + ${JSON.stringify(JSON.stringify(id))} + ', ... }'); process.exit(3); }`],
-        { encoding: 'utf8', timeout: 15e3, cwd: config.ROOT, env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, NODE_PATH: path.join(config.ROOT, 'node_modules') } });
-      if (probe.status !== 0) throw err(400, `index.js does not load:\n${(probe.stderr || probe.error?.message || '').split('\n').slice(0, 8).join('\n')}`);
+      const bad = probe(tmp, id);
+      if (bad) throw err(400, bad);
       // 3. keep the previous version, put the new one in place and load it
       const dir = path.join(MOD_DIR(), id);
       let backup = null;
@@ -161,7 +183,9 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
       fs.cpSync(tmp, dir, { recursive: true });
       try {
         const loaded = mods().loadRuntime(id);
-        return { ok: true, installed: loaded, files: list.map(([r]) => r), previous_version_kept: Boolean(backup) };
+        const app = loaded.module && loaded.module.app;
+        if (app) apps.startApp(id, app).catch(() => {});
+        return { ok: true, installed: loaded, files: list.map(([r]) => r), previous_version_kept: Boolean(backup), ...(app ? { app: 'starting: check it with app_status' } : {}) };
       } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true });
         if (backup) { fs.renameSync(backup, dir); try { mods().loadRuntime(id); } catch {} } else mods().unloadRuntime(id);
@@ -169,9 +193,24 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
       }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   });
-  tool('remove_module', 'Switches off and removes a custom module (a copy is kept on the server).', { id: { type: 'string' } }, ['id'], (a) => {
+  tool('build_status', 'Follows a build job of write_module: waits up to wait_seconds (max 50) for it to finish, then returns its state (queued, running, done, failed), the current step, the error and the last lines of the log.', {
+    job: { type: 'string' }, wait_seconds: { type: 'number' },
+  }, ['job'], (a) => apps.wait(String(a.job || ''), Math.max(0, Math.min(50, Number(a.wait_seconds ?? 45))) * 1000));
+  tool('app_status', 'Shows the app process of a custom module (module.app): whether it runs, its path, restarts and the last lines of its output (errors). action "restart" starts it again, "stop" stops it until the module is written again or the CMS restarts.', {
+    id: { type: 'string' }, action: { type: 'string', enum: ['status', 'restart', 'stop'] },
+  }, ['id'], async (a) => {
+    const id = String(a.id || '');
+    const m = mods().list().find((x) => x.id === id && x.external);
+    if (!m) throw err(404, 'No custom module with that id');
+    if (!m.app) return { id, app: null, note: 'This module has no app process (module.app)' };
+    if (a.action === 'stop') await apps.stopApp(id);
+    if (a.action === 'restart') { try { await apps.startApp(id, m.app, { wait: true }); } catch (e) { return { id, error: e.message, app: apps.appInfo(id) }; } }
+    return { id, app: apps.appInfo(id) || { running: false } };
+  });
+  tool('remove_module', 'Switches off and removes a custom module (a copy is kept on the server).', { id: { type: 'string' } }, ['id'], async (a) => {
     const id = String(a.id || ''), dir = path.join(MOD_DIR(), id);
     if (!/^[a-z][a-z0-9-]{2,30}$/.test(id) || !fs.existsSync(dir)) throw err(404, 'No custom module with that id');
+    await apps.stopApp(id);
     mods().unloadRuntime(id);
     fs.mkdirSync(BACKUPS(), { recursive: true });
     fs.renameSync(dir, path.join(BACKUPS(), `${id}-removed-${Date.now()}`));
