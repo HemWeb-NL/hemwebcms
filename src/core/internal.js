@@ -40,4 +40,6 @@ async function page(path) {
   return { status: r.status, location: r.headers.get('location'), html: (await r.text()).slice(0, 60000) };
 }
 
-module.exports = { fromRequest, call, page, setPort: (p) => { port = p; }, port: () => port };
+// headers that make a request act as the site's administrator (only from this server: see fromRequest)
+const headers = () => ({ 'X-CMS-Internal': KEY, 'X-CSRF-Token': KEY });
+module.exports = { fromRequest, call, page, headers, setPort: (p) => { port = p; }, port: () => port };

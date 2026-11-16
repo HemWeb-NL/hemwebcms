@@ -178,6 +178,7 @@ function fixedPreview(req, res, key, name) {
   const m = req.query.cms_edit === '1' && rbac.can(req.user, 'blocks.manage') ? 'edit' : 'preview';
   const ctx = context(req, { title: name, noindex: true, m });
   ctx.template = 'default';
+  ctx.fixedKey = key;   // which fixed block is shown: a module's blocks can render for it as where it is used
   ctx.content = `<section class="page-head"><div class="wrap"><p class="eyebrow">Fixed block</p><h1>${esc(name)}</h1><p class="lead">Shown wherever this fixed block is placed.</p></div></section>` + ctx.fixed(key);
   send(res, ctx);
 }
@@ -189,6 +190,7 @@ function liveBlock(owner, state, blockId, user) {
   const page = type === 'page' ? pagesMod.load(+key) : null;
   const req = { path: page?.path || '/', query: { cms_edit: '1' }, user };
   const ctx = context(req, { page, m: 'edit' });
+  if (type === 'fixed') ctx.fixedKey = key;
   const b = (state?.blocks || []).find(x => x.id === blockId);
   return b ? blocks.renderBlock(b, ctx, owner) : '';
 }

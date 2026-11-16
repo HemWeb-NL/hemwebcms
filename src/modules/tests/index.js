@@ -13,8 +13,8 @@ const internal = require('../../core/internal');
 
 const PERM = 'tests.run';
 const SUITES = {
-  unit: { name: 'Unit tests', description: 'The building blocks of the CMS: security, content, blocks, theme, email templates, database and modules.' },
-  functional: { name: 'Functional tests', description: 'The website and the CMS as visitors and browsers use them: pages, headers, sign-in protection, forms, shop, apps, mail server and disk.' },
+  unit: { name: 'Unit tests', description: 'The building blocks of the CMS: security, content and every block, pages and menus, languages, themes, email, forms, shop, database, users and roles, modules and maintenance.' },
+  functional: { name: 'Functional tests', description: 'The site and the CMS used for real: every page, speed, headers, sign-in, sessions and roles, editing and publishing, media, forms, shop, email, statistics, security and the server.' },
   crawler: { name: 'Website crawler', description: 'Opens every page of the site and follows every link: broken links, missing files, errors, slow pages, missing titles and alt texts.' },
 };
 const d = () => db.get();
@@ -41,6 +41,9 @@ function client() {
   const base = `http://127.0.0.1:${internal.port()}`;
   return {
     base,
+    internal: internal.headers(),
+    // the admin API as the site's administrator: { status, json }
+    api: (method, p, body) => internal.call(method, p, body),
     async get(p, { method = 'GET', headers = {}, body } = {}) {
       const t0 = Date.now();
       const r = await fetch(base + p, { method, headers: { 'User-Agent': 'HemwebCMS-Tests/1.0', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(30e3) });

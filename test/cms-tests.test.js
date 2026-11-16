@@ -15,10 +15,18 @@ test('tests in the CMS: unit, functional and the crawler finds a broken link', a
       throw new Error('did not finish');
     };
     const unit = await runIt('unit');
-    assert.equal(unit.status, 'pass', JSON.stringify(unit.results.results.filter((t) => t.status !== 'pass')));
-    assert.ok(unit.summary.total >= 15);
+    assert.notEqual(unit.status, 'fail', JSON.stringify(unit.results.results.filter((t) => t.status === 'fail')));
+    assert.ok(unit.summary.total >= 70, 'a complete unit suite');
+    assert.ok(unit.results.results.every((t) => t.status !== 'fail'));
     const fn = await runIt('functional');
     assert.notEqual(fn.status, 'fail', JSON.stringify(fn.results.results.filter((t) => t.status === 'fail')));
+    assert.ok(fn.summary.total >= 45, 'a complete functional suite');
+    // the functional tests clean up after themselves
+    const pagesAfter = (await admin.get('/admin/api/pages')).json.tree.length;
+    assert.ok(!JSON.stringify((await admin.get('/admin/api/pages')).json).includes('CMS self-test'), 'no test pages left');
+    assert.ok(!JSON.stringify((await admin.get('/admin/api/users')).json).includes('cms-self-test'), 'no test users left');
+    assert.ok(!JSON.stringify((await admin.get('/admin/api/forms')).json).includes('CMS self-test'), 'no test forms left');
+    void pagesAfter;
     assert.ok(fn.results.results.find((t) => t.name.startsWith('Forms') || t.group === 'Forms').status === 'pass');
 
     // a page with a broken link
@@ -35,7 +43,7 @@ test('tests in the CMS: unit, functional and the crawler finds a broken link', a
     assert.ok(!crawl.results.pages.some((x) => x.path.startsWith('/admin')), 'the CMS is not crawled');
 
     const list = (await admin.get('/admin/api/tests')).json;
-    assert.deepEqual(list.suites.map((s) => [s.id, s.last.status]), [['unit', 'pass'], ['functional', fn.status], ['crawler', 'fail']]);
+    assert.deepEqual(list.suites.map((s) => [s.id, s.last.status]), [['unit', unit.status], ['functional', fn.status], ['crawler', 'fail']]);
     const dl = await admin.get(`/admin/api/tests/runs/${crawl.id}/download`);
     assert.match(dl.headers.get('content-disposition'), /attachment; filename="test-crawler-\d+\.json"/);
     assert.equal((await admin.post('/admin/api/tests/run', { suite: 'nope' })).status, 400);

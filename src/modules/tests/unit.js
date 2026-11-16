@@ -1,165 +1,575 @@
 'use strict';
-// Unit tests: the CMS's own building blocks, run inside the running CMS without changing anything.
+// Unit tests: the CMS's own building blocks, run inside the running CMS. They only read; temporary files go to the
+// system's temp folder and are removed.
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const T = [];
 const test = (group, name, fn) => T.push({ group, name, fn });
 const warn = (message) => Object.assign(new Error(message), { warn: true });
+const skip = (message) => Object.assign(new Error(message), { skip: true });
+const db = () => require('../../core/db');
+const fakeReq = (p = '/') => ({ path: p, query: {}, headers: {}, user: null, protocol: 'http', get: () => '' });
+const placeholders = (s) => (String(s).match(/\{\}/g) || []).length;
+const vars = (s) => (String(s).match(/\{\{\s*[\w.]+\s*\}\}/g) || []).map((x) => x.replace(/\s/g, '')).sort().join(',');
 
-// ---------- security ----------
+// ===================== Security =====================
 test('Security', 'HTML is escaped', () => {
   const { esc } = require('../../core/security');
   assert.equal(esc(`<script>"x" & 'y'</script>`), '&lt;script&gt;&quot;x&quot; &amp; &#39;y&#39;&lt;/script&gt;');
+  assert.equal(esc(null), ''); assert.equal(esc(0), '0');
 });
-test('Security', 'Rich text loses scripts, event handlers and javascript: links', () => {
+test('Security', 'Rich text loses scripts, styles, frames and event handlers', () => {
   const { sanitizeHtml } = require('../../core/security');
-  const out = sanitizeHtml('<p onclick="x()">Hi<script>alert(1)</script><a href="javascript:alert(1)">a</a><img src=x onerror=y><a href="https://ok.nl" target="_blank">ok</a></p>');
-  assert.doesNotMatch(out, /script|onclick|onerror|javascript:|<img/i);
-  assert.match(out, /<a href="https:\/\/ok\.nl" target="_blank" rel="noopener">ok<\/a>/);
+  const out = sanitizeHtml('<p onclick="x()" style="color:red">Hi<script>alert(1)</script><style>p{}</style><iframe src="x"></iframe><img src=x onerror=y><object></object></p>');
+  assert.doesNotMatch(out, /script|onclick|onerror|<img|<iframe|<style|<object|style=/i);
+  assert.match(out, /^<p>Hi/);
 });
-test('Security', 'Links can only point to web, mail and phone addresses', () => {
+test('Security', 'Rich text links: only web, mail and phone; new windows get rel="noopener"', () => {
+  const { sanitizeHtml } = require('../../core/security');
+  assert.doesNotMatch(sanitizeHtml('<a href="javascript:alert(1)">a</a><a href="data:text/html,x">b</a><a href=" JaVaScRiPt:x">c</a>'), /href/);
+  assert.match(sanitizeHtml('<a href="https://ok.nl" target="_blank">ok</a>'), /<a href="https:\/\/ok\.nl" target="_blank" rel="noopener">/);
+  assert.match(sanitizeHtml('<a href="mailto:a@b.nl">m</a><a href="tel:+31">t</a><a href="/over">o</a><a href="#top">#</a>'), /mailto:.*tel:.*\/over.*#top/);
+  assert.doesNotMatch(sanitizeHtml('<a href="x" target="_top">x</a>'), /target/);
+});
+test('Security', 'Rich text keeps the allowed formatting', () => {
+  const { sanitizeHtml } = require('../../core/security');
+  const ok = '<h2>T</h2><p><strong>b</strong> <em>i</em> <u>u</u> <s>s</s> <code>c</code></p><ul><li>a</li></ul><ol><li>b</li></ol><blockquote>q</blockquote>';
+  assert.equal(sanitizeHtml(ok), ok);
+  assert.equal(sanitizeHtml('<!-- note --><p>x</p>'), '<p>x</p>');
+});
+test('Security', 'Addresses in links can only be web, mail and phone addresses', () => {
   const { safeUrl } = require('../../core/security');
-  assert.equal(safeUrl('javascript:alert(1)'), '/javascript:alert(1)');
-  assert.equal(safeUrl('data:text/html,x').startsWith('/'), true);
-  assert.equal(safeUrl('https://hemweb.nl'), 'https://hemweb.nl');
-  assert.equal(safeUrl('mailto:a@b.nl'), 'mailto:a@b.nl');
+  assert.ok(safeUrl('javascript:alert(1)').startsWith('/'));
+  assert.ok(safeUrl('data:text/html,x').startsWith('/'));
+  for (const u of ['https://hemweb.nl', 'http://x.nl', '/over', '#top', 'mailto:a@b.nl', 'tel:+31612345678']) assert.equal(safeUrl(u), u);
+  assert.equal(safeUrl(''), '');
 });
-test('Security', 'Uploaded SVG images lose scripts and event handlers', () => {
+test('Security', 'Uploaded SVG images lose scripts, event handlers and outside links', () => {
   const svg = require('../../core/svg');
-  const r = svg.sanitize('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" onload="x()"><script>alert(1)</script><circle r="4"/></svg>');
-  assert.ok(r && r.svg, r && r.error); const out = r.svg;
-  assert.doesNotMatch(out, /script|onload/i); assert.match(out, /circle/);
+  const r = svg.sanitize('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" onload="x()"><script>alert(1)</script><circle r="4" onclick="x()"/><a href="javascript:x"><rect/></a><foreignObject><p>x</p></foreignObject></svg>');
+  assert.ok(r && r.svg, r && r.error);
+  assert.doesNotMatch(r.svg, /script|onload|javascript|foreignObject/i); assert.match(r.svg, /circle/);
+});
+test('Security', 'SVG files with entities or DOCTYPE are refused', () => {
+  const svg = require('../../core/svg');
+  assert.ok(svg.sanitize('<!DOCTYPE svg [<!ENTITY x "y">]><svg viewBox="0 0 1 1">&x;</svg>').error);
+  assert.ok(svg.sanitize('not an svg').error);
 });
 test('Security', 'Passwords are stored with scrypt and a salt, and verified', async () => {
   const s = require('../../core/security');
   const h = s.clientHash('Correct horse battery 9');
-  const stored = await s.hashPassword(h);
-  assert.match(stored.pass_hash, /^scrypt\$/); assert.ok(!stored.pass_hash.includes(h));
-  assert.equal(!!(await s.verifyPassword(h, stored)), true);
-  assert.equal(!!(await s.verifyPassword(s.clientHash('wrong password 1'), stored)), false);
+  const a = await s.hashPassword(h), b = await s.hashPassword(h);
+  assert.match(a.pass_hash, /^scrypt\$/); assert.ok(!a.pass_hash.includes(h));
+  assert.notEqual(a.pass_hash, b.pass_hash, 'every password gets its own salt');
+  assert.equal(!!(await s.verifyPassword(h, a)), true);
+  assert.equal(!!(await s.verifyPassword(s.clientHash('wrong password 1'), a)), false);
 });
-test('Security', 'Secrets are encrypted at rest', () => {
+test('Security', 'Plain passwords are refused by the server (they are hashed in the browser)', async () => {
+  const s = require('../../core/security');
+  await assert.rejects(s.hashPassword('plain password'), /hashed client side/);
+  assert.equal(s.isClientHash('plain'), false); assert.equal(s.isClientHash(s.clientHash('x')), true);
+});
+test('Security', 'Secrets are encrypted at rest (AES-256-GCM) and tampering is detected', () => {
   const s = require('../../core/security');
   const enc = s.encrypt('api-key-123');
   assert.ok(enc && !enc.includes('api-key-123')); assert.equal(s.decrypt(enc), 'api-key-123');
+  assert.notEqual(s.encrypt('api-key-123'), enc, 'a new IV every time');
+  const bad = enc.slice(0, -4) + (enc.slice(-4) === 'AAAA' ? 'BBBB' : 'AAAA');
+  let out; try { out = s.decrypt(bad); } catch { out = null; }
+  assert.notEqual(out, 'api-key-123');
 });
 test('Security', 'Permissions: everything, a whole group, or one permission', () => {
   const { can } = require('../../core/rbac');
   assert.equal(can({ permissions: ['*'] }, 'users.manage'), true);
   assert.equal(can({ permissions: ['pages.*'] }, 'pages.publish'), true);
   assert.equal(can({ permissions: ['pages.edit'] }, 'pages.publish'), false);
+  assert.equal(can({ permissions: [] }, 'pages.edit'), false);
   assert.equal(can(null, 'pages.edit'), false);
 });
 test('Security', 'Requests from other sites are recognised', () => {
   const { sameOrigin } = require('../../core/security');
-  const req = (origin) => ({ headers: { origin, host: 'site.nl' } });
-  assert.equal(sameOrigin(req('https://site.nl')), true);
-  assert.equal(sameOrigin(req('https://evil.example')), false);
-  assert.equal(sameOrigin(req('null')), false);
+  const req = (h) => ({ headers: { host: 'site.nl', ...h } });
+  assert.equal(sameOrigin(req({ origin: 'https://site.nl' })), true);
+  assert.equal(sameOrigin(req({ origin: 'https://evil.example' })), false);
+  assert.equal(sameOrigin(req({ origin: 'null' })), false);
+  assert.equal(sameOrigin(req({ referer: 'https://evil.example/x' })), false);
+  assert.equal(sameOrigin(req({ referer: 'https://site.nl/contact' })), true);
+  assert.equal(sameOrigin(req({ origin: 'https://partner.nl' }), ['https://partner.nl']), true);
+});
+test('Security', 'Too many attempts are throttled', () => {
+  const { throttle } = require('../../core/security');
+  const key = 'unit-test:' + Date.now() + Math.random();
+  let t;
+  for (let i = 0; i < 3; i++) { t = throttle(key, 3); assert.equal(t.blocked, false); t.hit(); }
+  assert.equal(throttle(key, 3).blocked, true);
+});
+test('Security', 'Session cookies are HttpOnly and SameSite=Strict', () => {
+  const s = require('../../core/security');
+  const c = s.cookieHeader('x'.repeat(43), 3600e3);
+  assert.match(c, /HttpOnly/); assert.match(c, /SameSite=Strict/); assert.match(c, /Path=\//);
+  if (s.SECURE) assert.match(c, /^__Host-.*; Secure/);
 });
 
-// ---------- content ----------
+// ===================== Content =====================
 test('Content', 'Page addresses are made from titles', () => {
   const { slugify } = require('../pages');
   assert.equal(slugify('Über Café & Co'), 'uber-cafe-co');
+  assert.equal(slugify('  Hello   World!! '), 'hello-world');
+  assert.equal(slugify('ÀÉÎÕÜ ñ ç'), 'aeiou-n-c');
 });
 test('Content', 'Blocks are checked against their fields', () => {
   const blocks = require('../../core/blocks');
   const [b] = blocks.normalize([{ type: 'richtext', data: { html: '<p>Hi</p><script>x</script>', bogus: 1 } }]);
   assert.ok(b.id); assert.equal(b.data.html, '<p>Hi</p>'); assert.equal(b.data.bogus, undefined);
+  assert.equal(blocks.normalize([{ type: 'no-such-block', data: {} }]).length, 0, 'unknown block types are dropped');
+});
+test('Content', 'Field types are normalised (numbers, checkboxes, links, lists)', () => {
+  const { normData } = require('../../core/blocks');
+  const d = normData([{ name: 'n', type: 'number' }, { name: 'c', type: 'checkbox' }, { name: 'l', type: 'link' }, { name: 'u', type: 'url' }, { name: 'list', type: 'list', fields: [{ name: 't', type: 'text' }] }],
+    { n: 'abc', c: 'yes', l: { label: 'Go', url: 'javascript:x' }, u: 'javascript:alert(1)', list: [{ t: 'a', x: 1 }, null] });
+  assert.equal(d.n, 0); assert.equal(d.c, true); assert.ok(d.l.url.startsWith('/')); assert.ok(d.u.startsWith('/'));
+  assert.deepEqual(d.list, [{ t: 'a' }, { t: '' }]);
 });
 test('Content', 'Every block type renders with its default content', () => {
   const blocks = require('../../core/blocks');
-  const render = require('../../core/render');
-  const req = { path: '/', query: {}, headers: {}, user: null, protocol: 'http', get: () => '' };
-  const ctx = { ...render.context(req, { m: 'public' }), edit: true };
+  const ctx = { ...require('../../core/render').context(fakeReq(), { m: 'public' }), edit: true };
   const broken = [];
   for (const t of blocks.list()) {
     if (t.type === 'fixed') continue;
-    const block = { id: 'unit', type: t.type, data: blocks.normData(t.fields || [], t.defaults || {}) };
-    const html = blocks.renderBlock(block, ctx, 'unit');
+    const html = blocks.renderBlock({ id: 'unit', type: t.type, data: blocks.normData(t.fields || [], t.defaults || {}) }, ctx, 'unit');
     const m = /class="cms-error">([^<]*)/.exec(html);
     if (m) broken.push(`${t.type}: ${m[1]}`);
   }
   assert.deepEqual(broken, [], broken.join('; '));
   return `${blocks.list().length} block types`;
 });
+test('Content', 'Every block type renders when it is empty', () => {
+  const blocks = require('../../core/blocks');
+  const ctx = { ...require('../../core/render').context(fakeReq(), { m: 'public' }), edit: true };
+  const broken = [];
+  for (const t of blocks.list()) {
+    if (t.type === 'fixed') continue;
+    const html = blocks.renderBlock({ id: 'unit', type: t.type, data: blocks.normData(t.fields || [], {}) }, ctx, 'unit');
+    const m = /class="cms-error">([^<]*)/.exec(html);
+    if (m) broken.push(`${t.type}: ${m[1]}`);
+  }
+  assert.deepEqual(broken, [], broken.join('; '));
+});
+test('Content', 'Every block type has a label and valid fields', () => {
+  const blocks = require('../../core/blocks');
+  const TYPES = ['text', 'textarea', 'richtext', 'image', 'number', 'checkbox', 'checks', 'select', 'link', 'page', 'list', 'url', 'fixed', 'form', 'color', 'date', 'email', 'tel', 'products', 'category', 'media', 'html'];
+  const bad = [];
+  for (const t of blocks.list()) {
+    if (!t.label) bad.push(`${t.type}: no label`);
+    const walk = (fields, where) => (fields || []).forEach((f) => {
+      if (!f.name) bad.push(`${where}: a field without a name`);
+      if (f.type === 'select' && !(Array.isArray(f.options) && f.options.length)) bad.push(`${where}.${f.name}: a choice without options`);
+      if (f.type === 'list') walk(f.fields, `${where}.${f.name}`);
+      if (f.type && !TYPES.includes(f.type)) bad.push(`${where}.${f.name}: unknown field type ${f.type}`);
+    });
+    walk(t.fields, t.type);
+  }
+  if (bad.some((b) => /unknown field type/.test(b)) && !bad.some((b) => !/unknown field type/.test(b))) throw warn(bad.join('; '));
+  assert.deepEqual(bad, [], bad.join('; '));
+});
 test('Content', 'Every published page renders', () => {
-  const db = require('../../core/db');
   const pages = require('../pages');
   const render = require('../../core/render');
-  const rows = db.get().prepare("SELECT id FROM pages WHERE status = 'published'").all();
+  const blocks = require('../../core/blocks');
+  const rows = db().get().prepare("SELECT id FROM pages WHERE status = 'published'").all();
   const broken = [];
   for (const r of rows) {
     const p = pages.load(r.id);
     try {
-      const req = { path: p.path, query: {}, headers: {}, user: null, protocol: 'http', get: () => '' };
-      const ctx = { ...render.context(req, { page: p, m: 'public' }), edit: true };
-      const html = require('../../core/blocks').renderList(p.published || [], ctx, 'page:' + p.id);
-      const m = /class="cms-error">([^<]*)/.exec(html);
+      const ctx = { ...render.context(fakeReq(p.path), { page: p, m: 'public' }), edit: true };
+      const m = /class="cms-error">([^<]*)/.exec(blocks.renderList(p.published || [], ctx, 'page:' + p.id));
       if (m) broken.push(`${p.path}: ${m[1]}`);
     } catch (e) { broken.push(`${p.path}: ${e.message}`); }
   }
   assert.deepEqual(broken, [], broken.join('; '));
   return `${rows.length} pages`;
 });
-test('Content', 'Interface texts are translated (English → Dutch)', () => {
+test('Content', 'Every page draft renders', () => {
+  const pages = require('../pages');
+  const render = require('../../core/render');
+  const blocks = require('../../core/blocks');
+  const rows = db().get().prepare('SELECT id FROM pages').all();
+  const broken = [];
+  for (const r of rows) {
+    const p = pages.load(r.id);
+    try {
+      const ctx = { ...render.context(fakeReq(p.path), { page: p, m: 'public' }), edit: true };
+      const m = /class="cms-error">([^<]*)/.exec(blocks.renderList(p.draft || [], ctx, 'page:' + p.id));
+      if (m) broken.push(`${p.path}: ${m[1]}`);
+    } catch (e) { broken.push(`${p.path}: ${e.message}`); }
+  }
+  assert.deepEqual(broken, [], broken.join('; '));
+  return `${rows.length} pages`;
+});
+test('Content', 'Every fixed block renders', () => {
+  const render = require('../../core/render');
+  const blocks = require('../../core/blocks');
+  const rows = db().get().prepare('SELECT key, draft, published FROM fixed_blocks').all();
+  const broken = [];
+  const ctx = { ...render.context(fakeReq(), { m: 'public' }), edit: true };
+  for (const r of rows) for (const v of ['draft', 'published']) {
+    let list; try { list = JSON.parse(r[v] || '[]') || []; } catch { broken.push(`${r.key}: unreadable ${v}`); continue; }
+    const m = /class="cms-error">([^<]*)/.exec(blocks.renderList(list, ctx, 'fixed:' + r.key));
+    if (m) broken.push(`${r.key} (${v}): ${m[1]}`);
+  }
+  assert.deepEqual(broken, [], broken.join('; '));
+  return `${rows.length} fixed blocks`;
+});
+test('Content', 'Page addresses are unique per language and every parent exists', () => {
+  const pages = require('../pages');
+  const rows = db().get().prepare('SELECT id, parent_id, lang FROM pages').all();
+  const ids = new Set(rows.map((r) => r.id)), seen = new Map(), bad = [];
+  for (const r of rows) {
+    if (r.parent_id && !ids.has(r.parent_id)) bad.push(`page ${r.id}: parent ${r.parent_id} is gone`);
+    const key = (r.lang || '') + ' ' + pages.pathOf(r.id);
+    if (seen.has(key)) bad.push(`${key} is used by pages ${seen.get(key)} and ${r.id}`); else seen.set(key, r.id);
+  }
+  assert.deepEqual(bad, [], bad.join('; '));
+});
+test('Content', 'No page is its own (grand)parent', () => {
+  const rows = db().get().prepare('SELECT id, parent_id FROM pages').all();
+  const parent = new Map(rows.map((r) => [r.id, r.parent_id]));
+  const loops = [];
+  for (const r of rows) { const seen = new Set([r.id]); let p = parent.get(r.id); while (p) { if (seen.has(p)) { loops.push(r.id); break; } seen.add(p); p = parent.get(p); } }
+  assert.deepEqual(loops, [], 'pages in a loop: ' + loops.join(', '));
+});
+test('Content', 'The home page exists and is published', () => {
+  const site = db().getSetting('site', {}) || {};
+  const i18n = require('../../core/i18n');
+  const ids = [...i18n.homeIds()];
+  assert.ok(ids.length || site.home_page_id, 'no home page chosen');
+  const bad = ids.filter((id) => { const p = db().get().prepare('SELECT status FROM pages WHERE id = ?').get(id); return !p || p.status !== 'published'; });
+  assert.deepEqual(bad, [], 'home page not published: ' + bad.join(', '));
+});
+test('Content', 'Translations point to pages in another language', () => {
+  const rows = db().get().prepare('SELECT id, lang, translation_of FROM pages WHERE translation_of IS NOT NULL').all();
+  const bad = rows.filter((r) => { const o = db().get().prepare('SELECT lang FROM pages WHERE id = ?').get(r.translation_of); return !o || o.lang === r.lang; }).map((r) => r.id);
+  assert.deepEqual(bad, [], 'pages with a broken translation link: ' + bad.join(', '));
+  return `${rows.length} translations`;
+});
+test('Content', 'Menus link to existing pages or valid addresses', () => {
+  const { safeUrl } = require('../../core/security');
+  const rows = db().get().prepare('SELECT n.menu, n.label, n.page_id, n.url, p.status FROM nav_items n LEFT JOIN pages p ON p.id = n.page_id').all();
+  if (!rows.length) throw skip('The menus are empty');
+  const bad = rows.filter((r) => (!r.page_id && (!r.url || safeUrl(r.url) !== r.url))).map((r) => `${r.menu}: "${r.label}" has no valid address`);
+  const hidden = rows.filter((r) => r.page_id && r.status !== 'published').map((r) => `${r.menu}: "${r.label}"`);
+  assert.deepEqual(bad, [], bad.join('; '));
+  if (hidden.length) throw warn('menu items to pages that are not published: ' + hidden.join(', '));
+  return `${rows.length} menu items`;
+});
+test('Content', 'Revisions belong to existing pages and blocks', () => {
+  const n = db().get().prepare("SELECT COUNT(*) n FROM revisions r WHERE r.entity = 'page' AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.id = r.entity_id)").get().n;
+  if (n) throw warn(`${n} revision(s) of deleted pages`);
+  return `${db().get().prepare('SELECT COUNT(*) n FROM revisions').get().n} revisions`;
+});
+test('Content', 'Uploaded files in the media library exist on disk', () => {
+  const config = require('../../core/config');
+  const rows = db().get().prepare('SELECT filename, original FROM media').all();
+  const missing = rows.filter((m) => !fs.existsSync(path.join(config.UPLOAD_DIR, m.filename))).map((m) => m.original || m.filename);
+  if (missing.length) throw warn(`${missing.length} file(s) missing: ${missing.slice(0, 5).join(', ')}`);
+  return `${rows.length} files`;
+});
+
+// ===================== Languages =====================
+test('Languages', 'Interface texts are translated (English → Dutch)', () => {
   const ui = require('../../core/ui-i18n');
   assert.equal(ui.t('nl', 'Pages'), 'Pagina’s');
   assert.equal(ui.tr('nl', '3 failed sign-in(s) in the last 24 hours'), '3 mislukte inlogpoging(en) in de afgelopen 24 uur');
+  assert.equal(ui.t('en', 'Pages'), 'Pages');
+});
+test('Languages', 'Dutch texts keep every {} and {{variable}}', () => {
+  const nl = require('../../core/ui-i18n').ui();
+  const bad = Object.entries(nl).filter(([en, t]) => placeholders(en) !== placeholders(t) || vars(en) !== vars(t)).map(([en]) => en);
+  assert.deepEqual(bad.slice(0, 10), [], `${bad.length} translation(s) lose a placeholder: ${bad.slice(0, 5).join(' | ')}`);
+  return `${Object.keys(nl).length} texts`;
+});
+test('Languages', 'No Dutch text is empty', () => {
+  const nl = require('../../core/ui-i18n').ui();
+  const empty = Object.entries(nl).filter(([en, t]) => en.trim() && !String(t).trim()).map(([en]) => en);
+  assert.deepEqual(empty, [], empty.slice(0, 5).join(' | '));
+});
+test('Languages', 'Site languages and home pages are consistent', () => {
+  const i18n = require('../../core/i18n');
+  const langs = i18n.languages();
+  assert.ok(langs.length >= 1); assert.ok(langs.includes(i18n.defaultLang()));
+  if (i18n.multi()) for (const l of langs) assert.ok(i18n.homeId(l), `no home page for ${l}`);
+  return langs.join(', ');
+});
+test('Languages', 'Pages have a language the site uses', () => {
+  const i18n = require('../../core/i18n');
+  const langs = new Set(i18n.languages());
+  const bad = db().get().prepare('SELECT id, lang FROM pages').all().filter((r) => r.lang && !langs.has(r.lang));
+  if (bad.length) throw warn(`${bad.length} page(s) in a language that is switched off: ${[...new Set(bad.map((b) => b.lang))].join(', ')}`);
 });
 
-// ---------- theme, mail ----------
+// ===================== Theme =====================
 test('Theme', 'The active theme loads with its templates', () => {
   const t = require('../../core/themes').active();
   assert.ok(t && typeof t.layout === 'function'); assert.ok(t.templates && Object.keys(t.templates).length);
   return t.name || t.id;
 });
+test('Theme', 'Every installed theme loads', () => {
+  const themes = require('../../core/themes');
+  const list = themes.list();
+  const bad = list.filter((x) => { const t = themes.load(x.id); return !t || typeof t.layout !== 'function'; }).map((x) => x.id);
+  assert.deepEqual(bad, [], bad.join(', '));
+  return list.map((x) => x.id).join(', ');
+});
+test('Theme', 'The theme renders a full page', () => {
+  const render = require('../../core/render');
+  const html = render.build(fakeReq('/unit-test'), { title: 'Unit test', html: '<p>unit</p>' });
+  assert.match(html, /<!doctype html>/i); assert.match(html, /<title>[^<]*Unit test/); assert.match(html, /<p>unit<\/p>/);
+  assert.match(html, /<html[^>]+lang=/); assert.match(html, /name="viewport"/);
+});
 test('Theme', 'Text is readable on the chosen colours (contrast 4.5:1)', () => {
-  const db = require('../../core/db');
   const presets = require('../../core/themes').active().presetsLib;
-  if (!presets) return 'not a preset theme';
-  const site = db.getSetting('site', {}) || {};
+  if (!presets) throw skip('The theme has no colour presets');
+  const site = db().getSetting('site', {}) || {};
   const p = presets.resolve(site.theme_preset || presets.DEFAULT, site.theme_custom);
   const bad = presets.checks(p).filter((c) => !c.ok);
   if (bad.length) throw warn(bad.map((c) => `${c.label} ${c.ratio}:1`).join(', '));
   return p.name || p.id;
 });
+test('Theme', 'Every colour preset of the theme is readable', () => {
+  const t = require('../../core/themes').active();
+  if (!t.presetsLib) throw skip('The theme has no colour presets');
+  const bad = [];
+  for (const p of t.presetsLib.PRESETS) { const fails = t.presetsLib.checks(p).filter((c) => !c.ok); if (fails.length) bad.push(`${p.id}: ${fails.map((c) => c.label).join(', ')}`); }
+  if (bad.length) throw warn(bad.slice(0, 5).join('; '));
+  return `${t.presetsLib.PRESETS.length} presets`;
+});
+test('Theme', 'The theme files exist', () => {
+  const t = require('../../core/themes').active();
+  if (!t.assetDir || !fs.existsSync(t.assetDir)) throw skip('The theme has no files');
+  const files = fs.readdirSync(t.assetDir);
+  assert.ok(files.some((f) => f.endsWith('.css')), 'no stylesheet');
+  return `${files.length} files`;
+});
+
+// ===================== Mail =====================
 test('Mail', 'Every email template renders', () => {
-  const db = require('../../core/db');
   const mail = require('../mail');
-  const rows = db.get().prepare('SELECT key FROM mail_templates').all();
+  const rows = db().get().prepare('SELECT key FROM mail_templates').all();
   const broken = [];
   for (const r of rows) {
     const t = mail.loadTemplate('key', r.key);
-    try { const html = mail.render(t.design, { site: { name: 'Test' }, ...t.sample }, { subject: t.subject }); assert.match(html, /<html/i); }
-    catch (e) { broken.push(`${r.key}: ${e.message}`); }
+    try { const html = mail.render(t.design, { site: { name: 'Test' }, ...t.sample }, { subject: t.subject }); assert.match(html, /<html/i); } catch (e) { broken.push(`${r.key}: ${e.message}`); }
   }
   assert.deepEqual(broken, [], broken.join('; '));
   return `${rows.length} templates`;
 });
+test('Mail', 'Template variables are escaped', () => {
+  const mail = require('../mail');
+  const out = mail.fill('Hello {{user.name}}', { user: { name: '<b>x</b>' } }, { html: true });
+  assert.doesNotMatch(out, /<b>/);
+});
+test('Mail', 'Emails get a plain-text version', () => {
+  const mail = require('../mail');
+  const txt = mail.toText('<h1>Title</h1><p>Hello <a href="https://x.nl">link</a></p>');
+  assert.match(txt, /Title/); assert.match(txt, /Hello/); assert.doesNotMatch(txt, /<p>/);
+});
+test('Mail', 'The system emails exist and are switched on', () => {
+  const need = ['order_paid', 'order_admin', 'user_welcome', 'user_password_reset'];
+  const rows = db().get().prepare('SELECT key, enabled FROM mail_templates').all();
+  const missing = need.filter((k) => !rows.some((r) => r.key === k));
+  assert.deepEqual(missing, [], 'missing: ' + missing.join(', '));
+  const off = rows.filter((r) => need.includes(r.key) && !r.enabled).map((r) => r.key);
+  if (off.length) throw warn('switched off: ' + off.join(', '));
+});
+test('Mail', 'A sender address is set', () => {
+  const s = require('../mail').settings();
+  if (s.transport !== 'smtp') throw warn('No mail server: emails are only kept in the mail log');
+  assert.ok(s.from_email || s.user, 'no sender address');
+  return s.from_email || s.user;
+});
 
-// ---------- database, modules ----------
+// ===================== Forms =====================
+test('Forms', 'Every form has valid, unique fields', () => {
+  const forms = require('../forms');
+  const bad = [];
+  for (const f of db().get().prepare('SELECT id FROM forms').all().map((r) => forms.load('id', r.id))) {
+    if (!f.fields.length) bad.push(`${f.key}: no fields`);
+    const names = f.fields.map((x) => x.name).filter(Boolean);
+    if (new Set(names).size !== names.length) bad.push(`${f.key}: two fields with the same name`);
+    const types = (forms.TYPES || []).map((t) => (Array.isArray(t) ? t[0] : t.type || t));
+    for (const x of f.fields) if (!types.includes(x.type)) bad.push(`${f.key}.${x.name}: unknown type ${x.type}`);
+    for (const x of f.fields) if (['select', 'radio', 'checkboxes'].includes(x.type) && !String(x.options || '').trim()) bad.push(`${f.key}.${x.name}: a choice without options`);
+  }
+  assert.deepEqual(bad, [], bad.join('; '));
+});
+test('Forms', 'Every form renders with spam protection', () => {
+  const forms = require('../forms');
+  const list = db().get().prepare('SELECT id FROM forms').all();
+  if (!list.length) throw skip('No forms');
+  for (const r of list) {
+    const f = forms.load('id', r.id);
+    const html = forms.renderForm(f, { lang: 'en', t: (x) => x, h: require('../../core/blocks').helpers });
+    assert.match(html, new RegExp(`action="/forms/${f.key}"`)); assert.match(html, /name="_t"/); assert.match(html, /name="website_url"/);
+  }
+  return `${list.length} form(s)`;
+});
+test('Forms', 'The spam time stamp is signed and cannot be forged', () => {
+  const forms = require('../forms');
+  const t = forms.token();
+  const age = forms.tokenAge(t);
+  assert.ok(age >= 0 && age < 5000);
+  assert.equal(forms.tokenAge(t.split('.')[0] + '.forged'), null);
+  assert.equal(forms.tokenAge('1700000000000.x'), null);
+  assert.equal(forms.tokenAge(''), null);
+});
+test('Forms', 'Required fields, e-mail addresses and choices are validated', () => {
+  const forms = require('../forms');
+  const form = { fields: forms.normFields([{ label: 'Name', type: 'text', required: true }, { label: 'Email', type: 'email', required: true }, { label: 'Kind', type: 'select', options: 'A\nB' }]) };
+  const [n, e, k] = form.fields.map((f) => f.name);
+  const bad = forms.validate(form, { [n]: '', [e]: 'nope', [k]: 'C' });
+  const errors = bad.errors || bad[1] || bad;
+  assert.ok(errors[n] && errors[e] && errors[k], JSON.stringify(bad));
+  const good = forms.validate(form, { [n]: 'Sanne', [e]: 'sanne@example.org', [k]: 'A' });
+  const gErrors = good.errors || good[1] || {};
+  assert.deepEqual(Object.keys(gErrors), []);
+});
+
+// ===================== Shop =====================
+test('Shop', 'Products have valid prices, VAT and stock', () => {
+  if (!require('../../core/modules').isEnabled('shop')) throw skip('The shop module is off');
+  const rows = db().get().prepare('SELECT id, name, slug, price_cents, vat_rate, stock FROM products').all();
+  const bad = rows.filter((p) => p.price_cents < 0 || p.vat_rate < 0 || p.vat_rate > 30 || (p.stock !== null && p.stock < 0) || !p.slug).map((p) => p.name);
+  assert.deepEqual(bad, [], bad.join(', '));
+  return `${rows.length} products`;
+});
+test('Shop', 'Cart totals: prices, VAT and shipping are calculated on the server', () => {
+  if (!require('../../core/modules').isEnabled('shop')) throw skip('The shop module is off');
+  const shop = require('../shop');
+  const p = db().get().prepare('SELECT * FROM products WHERE active = 1 AND (stock IS NULL OR stock >= 2) ORDER BY id LIMIT 1').get();
+  if (!p) throw skip('No product in stock');
+  const s = { ...shop.settings(), shipping_cents: 495, free_shipping_from_cents: 0, currency: 'EUR' };
+  const c = shop.priceCart([{ id: p.id, qty: 2, price_cents: 1 }, { id: 999999999, qty: 1 }], s);
+  assert.equal(c.lines.length, 1, 'unknown products are ignored');
+  assert.equal(c.subtotal_cents, p.price_cents * 2, 'the price comes from the database, not the browser');
+  assert.equal(c.total_cents, c.subtotal_cents + 495);
+  assert.ok(c.vat_cents >= 0 && c.vat_cents < c.total_cents);
+  const free = shop.priceCart([{ id: p.id, qty: 2 }], { ...s, free_shipping_from_cents: 1 });
+  assert.equal(free.shipping_cents, 0);
+});
+test('Shop', 'Quantities are limited', () => {
+  if (!require('../../core/modules').isEnabled('shop')) throw skip('The shop module is off');
+  const shop = require('../shop');
+  const p = db().get().prepare('SELECT * FROM products WHERE active = 1 AND stock IS NULL ORDER BY id LIMIT 1').get();
+  if (!p) throw skip('No product without a stock limit');
+  const c = shop.priceCart([{ id: p.id, qty: 5000 }, { id: p.id, qty: -3 }]);
+  assert.equal(c.lines[0].qty, 99); assert.equal(c.lines[1].qty, 1);
+});
+test('Shop', 'Amounts are shown as money', () => {
+  const { money } = require('../../core/blocks').helpers;
+  assert.match(money(12345), /123,45/); assert.match(money(0), /0,00/);
+});
+test('Shop', 'Payment settings are complete when the shop takes payments', () => {
+  if (!require('../../core/modules').isEnabled('shop')) throw skip('The shop module is off');
+  const s = require('../shop').settings(), dec = require('../../core/security').decrypt;
+  if (!dec(s.live_key) && !dec(s.test_key)) throw warn('No Mollie API key: customers cannot pay yet');
+  if (s.mode !== 'live') throw warn('Mollie is in test mode: payments are not real');
+  return 'live'
+});
+
+// ===================== Database =====================
 test('Database', 'The database file is intact', () => {
-  const db = require('../../core/db');
-  const r = db.get().prepare('PRAGMA quick_check').all();
+  const r = db().get().prepare('PRAGMA quick_check').all();
   assert.equal(r[0] && Object.values(r[0])[0], 'ok');
 });
 test('Database', 'No broken references between records', () => {
-  const db = require('../../core/db');
-  const r = db.get().prepare('PRAGMA foreign_key_check').all();
+  const r = db().get().prepare('PRAGMA foreign_key_check').all();
   assert.equal(r.length, 0, r.slice(0, 5).map((x) => `${x.table} row ${x.rowid}`).join(', '));
 });
+test('Database', 'Foreign keys are enforced', () => {
+  assert.equal(db().get().pragma('foreign_keys', { simple: true }), 1);
+});
 test('Database', 'All updates (migrations) are applied', () => {
-  const db = require('../../core/db');
   const migrator = require('../../core/migrator');
-  const modules = require('../../core/modules');
-  const all = [...require('../../migrations'), ...modules.migrations()];
-  const st = migrator.status(db.get(), all);
+  const all = [...require('../../migrations'), ...require('../../core/modules').migrations()];
+  const st = migrator.status(db().get(), all);
   assert.equal(st.pending.length, 0, st.pending.map((p) => p.id).join(', '));
   return st.siteVersion;
+});
+test('Database', 'Migration ids are unique', () => {
+  const all = [...require('../../migrations'), ...require('../../core/modules').migrations()];
+  const ids = all.map((m) => m.id);
+  const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+  assert.deepEqual(dup, []);
+  return `${ids.length} migrations`;
+});
+test('Database', 'Settings can be read', () => {
+  const bad = [];
+  for (const r of db().get().prepare('SELECT key, value FROM settings').all()) { try { JSON.parse(r.value); } catch { bad.push(r.key); } }
+  assert.deepEqual(bad, [], 'unreadable: ' + bad.join(', '));
+});
+test('Database', 'A backup can be written', () => {
+  const dest = path.join(os.tmpdir(), `hw-unit-${process.pid}-${Date.now()}.sqlite`);
+  return db().get().backup(dest).then(() => { assert.ok(fs.statSync(dest).size > 0); fs.rmSync(dest, { force: true }); });
+});
+test('Database', 'The database is not too large', () => {
+  const config = require('../../core/config');
+  const mb = Math.round(fs.statSync(config.DB_FILE).size / 1048576);
+  if (mb > 2000) throw warn(`${mb} MB`);
+  return `${mb} MB`;
+});
+
+// ===================== Users and roles =====================
+test('Users', 'At least one active administrator', () => {
+  const n = db().get().prepare("SELECT COUNT(*) n FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active = 1 AND r.permissions LIKE '%\"*\"%'").get().n;
+  assert.ok(n >= 1);
+  return `${n} administrator(s)`;
+});
+test('Users', 'Every user has an existing role', () => {
+  const n = db().get().prepare('SELECT COUNT(*) n FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE r.id IS NULL').get().n;
+  assert.equal(n, 0);
+});
+test('Users', 'Roles only use permissions that exist', () => {
+  const known = new Set(require('../../core/rbac').list().map((p) => p.key));
+  const bad = [];
+  for (const r of db().get().prepare('SELECT name, permissions FROM roles').all()) {
+    let perms = []; try { perms = JSON.parse(r.permissions); } catch { bad.push(`${r.name}: unreadable`); }
+    for (const p of perms) if (p !== '*' && !p.endsWith('.*') && !known.has(p)) bad.push(`${r.name}: ${p}`);
+  }
+  if (bad.length) throw warn('unknown permissions (from a module that is gone?): ' + bad.slice(0, 6).join(', '));
+});
+test('Users', 'Passwords are stored as scrypt hashes', () => {
+  const bad = db().get().prepare('SELECT email, pass_hash FROM users').all().filter((u) => !/^scrypt\$/.test(u.pass_hash) && u.pass_hash !== 'sso-only').map((u) => u.email);
+  assert.deepEqual(bad, [], bad.join(', '));
+});
+test('Users', 'Expired sessions are cleaned up', () => {
+  const n = db().get().prepare('SELECT COUNT(*) n FROM sessions WHERE expires_at < ?').get(Date.now() - 24 * 3600e3).n;
+  if (n > 100) throw warn(`${n} expired sessions`);
+});
+
+// ===================== Modules =====================
+test('Modules', 'Every module has a valid description', () => {
+  const bad = [];
+  for (const m of require('../../core/modules').list()) {
+    if (!m.id || !/^[a-z][a-z0-9-]*$/.test(m.id)) bad.push(`${m.id}: invalid id`);
+    if (m.permissions && typeof m.permissions !== 'object') bad.push(`${m.id}: permissions`);
+    for (const a of m.admin || []) if (!a.id || !a.label) bad.push(`${m.id}: an admin section without id or label`);
+  }
+  assert.deepEqual(bad, [], bad.join('; '));
+  return `${require('../../core/modules').list().length} modules`;
+});
+test('Modules', 'Admin sections ask for permissions that exist', () => {
+  const known = new Set(require('../../core/rbac').list().map((p) => p.key));
+  const bad = [];
+  for (const m of require('../../core/modules').list()) for (const a of m.admin || []) for (const p of [].concat(a.perm || [])) if (!known.has(p)) bad.push(`${m.id}/${a.id}: ${p}`);
+  assert.deepEqual(bad, [], bad.join('; '));
+});
+test('Modules', 'Every kind of notification has a permission that exists', () => {
+  const known = new Set(require('../../core/rbac').list().map((p) => p.key));
+  const bad = Object.entries(require('../notifications').TYPES).filter(([, t]) => !known.has(t.perm)).map(([k, t]) => `${k}: ${t.perm}`);
+  assert.deepEqual(bad, [], bad.join('; '));
 });
 test('Modules', 'Custom modules load and their apps run', () => {
   const modules = require('../../core/modules');
@@ -171,6 +581,45 @@ test('Modules', 'Custom modules load and their apps run', () => {
   try { for (const d of fs.readdirSync(dir)) if (fs.existsSync(path.join(dir, d, 'index.js')) && !custom.some((m) => m.id === d)) problems.push(`${d}: does not load`); } catch {}
   assert.deepEqual(problems, [], problems.join('; '));
   return `${custom.length} custom module(s)`;
+});
+
+// ===================== Security report, updates =====================
+test('Maintenance', 'npm audit reports are read correctly', () => {
+  const sec = require('../security');
+  const r = sec.parse({ vulnerabilities: { a: { severity: 'high', isDirect: true, fixAvailable: { name: 'a', version: '2.0.0', isSemVerMajor: true }, via: [{ title: 'Bad', url: 'https://github.com/advisories/x', severity: 'high', range: '<2' }] }, b: { severity: 'low', via: ['a'], fixAvailable: true } } });
+  assert.equal(r.total, 2); assert.equal(r.counts.high, 1); assert.equal(r.counts.low, 1);
+  assert.equal(r.items[0].fix, 'Update a to 2.0.0 (major version)'); assert.equal(r.items[0].url, 'https://github.com/advisories/x');
+});
+test('Maintenance', 'An update can be put in place and taken back (in a temporary folder)', () => {
+  const u = require('../../core/updater');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-unit-upd-'));
+  try {
+    const root = path.join(tmp, 'site'), staged = path.join(tmp, 'new'), backup = path.join(tmp, 'backup');
+    fs.mkdirSync(path.join(root, 'data'), { recursive: true }); fs.mkdirSync(path.join(root, 'themes', 'own'), { recursive: true }); fs.mkdirSync(path.join(root, 'themes', 'hemweb'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'server.js'), 'old'); fs.writeFileSync(path.join(root, 'data', 'db'), 'data'); fs.writeFileSync(path.join(root, 'themes', 'hemweb', 'theme.js'), 'old theme'); fs.writeFileSync(path.join(root, '.env'), 'X=1');
+    fs.mkdirSync(path.join(staged, 'themes', 'hemweb'), { recursive: true }); fs.mkdirSync(path.join(staged, 'modules'), { recursive: true });
+    fs.writeFileSync(path.join(staged, 'server.js'), 'new'); fs.writeFileSync(path.join(staged, 'themes', 'hemweb', 'theme.js'), 'new theme'); fs.writeFileSync(path.join(staged, 'modules', 'README.txt'), 'r'); fs.writeFileSync(path.join(staged, '.env'), 'X=2');
+    const moved = u.swap(root, staged, backup);
+    assert.equal(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), 'new');
+    assert.equal(fs.readFileSync(path.join(root, 'data', 'db'), 'utf8'), 'data', 'data is kept');
+    assert.equal(fs.readFileSync(path.join(root, '.env'), 'utf8'), 'X=1', '.env is kept');
+    assert.ok(fs.existsSync(path.join(root, 'themes', 'own')), 'own themes are kept');
+    u.unswap(root, backup, moved);
+    assert.equal(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), 'old');
+    assert.equal(fs.readFileSync(path.join(root, 'themes', 'hemweb', 'theme.js'), 'utf8'), 'old theme');
+    assert.equal(fs.existsSync(path.join(root, 'modules', 'README.txt')), false);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+test('Maintenance', 'The CMS packages load', () => {
+  const bad = require('../security/maintenance').verifyCms(require('../../core/config').ROOT);
+  assert.equal(bad, null, bad);
+});
+test('Maintenance', 'The Node.js version still gets security updates', () => {
+  const major = +process.versions.node.split('.')[0];
+  const eol = { 18: '2025-04-30', 20: '2026-04-30', 22: '2027-04-30', 24: '2028-04-30', 26: '2029-04-30' }[major];
+  if (major % 2) throw warn(`Node.js ${process.version} is a short-lived version`);
+  if (eol && new Date(eol) < new Date()) throw new Error(`Node.js ${process.version} has no security updates since ${eol}`);
+  return process.version + (eol ? ` (until ${eol})` : '');
 });
 
 module.exports = T;

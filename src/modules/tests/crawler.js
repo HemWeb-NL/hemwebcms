@@ -46,11 +46,17 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   add('/');
   try { for (const r of db.get().prepare("SELECT id FROM pages WHERE status = 'published'").all()) add(require('../pages').pathOf(r.id)); } catch {}
 
+  // cookies, as a visitor's browser keeps them (a page that starts a session and then redirects is no loop)
+  const jar = new Map();
+  const keep = (r) => { for (const c of (r.headers.getSetCookie ? r.headers.getSetCookie() : [])) { const [kv] = c.split(';'); const i = kv.indexOf('='); if (i > 0) { const k = kv.slice(0, i).trim(), v = kv.slice(i + 1).trim(); if (v === '' || /max-age=0/i.test(c)) jar.delete(k); else jar.set(k, v); } } };
+  const cookie = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+
   async function get(p, method = 'GET') {
     const t0 = Date.now();
     let url = base + p, hops = 0, r;
     for (;;) {
-      r = await fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*' }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
+      r = await fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*', ...(jar.size ? { Cookie: cookie() } : {}) }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
+      keep(r);
       if (r.status >= 300 && r.status < 400 && r.headers.get('location') && hops < 5) {
         const next = new URL(r.headers.get('location'), url);
         if (!own.has(next.origin)) break;
@@ -60,6 +66,17 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     }
     return { r, ms: Date.now() - t0, hops, finalPath: url.slice(base.length) };
   }
+
+  // a tag's attributes, quoted or not and in any order (minified HTML too): <meta content=x name=viewport>
+  const attrs = (tag) => {
+    const out = {};
+    for (const m of tag.matchAll(/([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+      const k = m[1].toLowerCase();
+      if (!(k in out)) out[k] = decode(m[2] ?? m[3] ?? m[4] ?? '');
+    }
+    return out;
+  };
+  const tags = (html, name) => [...html.matchAll(new RegExp(`<${name}\\b([^>]*)>`, 'gi'))].map((m) => attrs(m[1]));
 
   async function page(p) {
     const res = { path: p, status: 0, ms: 0, title: '', issues: [] };
@@ -79,23 +96,29 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     const title = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
     res.title = title ? decode(title[1].trim()).slice(0, 200) : '';
     if (!res.title) issue('warn', 'No title');
-    if (!/<meta[^>]+name=["']description["'][^>]+content=["'][^"']+/i.test(html)) issue('info', 'No meta description');
-    if (!/<meta[^>]+name=["']viewport["']/i.test(html)) issue('warn', 'No viewport meta tag (not mobile-friendly)');
-    if (!/<html[^>]+lang=/i.test(html)) issue('info', 'No language on <html>');
+    const metas = tags(html, 'meta'), meta = (n) => metas.find((a) => (a.name || '').toLowerCase() === n);
+    if (!(meta('description') && (meta('description').content || '').trim())) issue('info', 'No meta description');
+    if (!meta('viewport')) issue('warn', 'No viewport meta tag (not mobile-friendly)');
+    if (!(tags(html, 'html')[0] || {}).lang) issue('info', 'No language on <html>');
+    // not for search engines, or another address of the same page: no duplicate-title warning
+    res.noindex = /noindex/i.test((meta('robots') || {}).content || '');
+    const canon = tags(html, 'link').find((a) => /(^|\s)canonical(\s|$)/i.test(a.rel || '') && a.href);
+    if (canon) { const l = internal(canon.href, base + p); if (l && l.path !== undefined) res.canonical = l.path.replace(/\/$/, '') || '/'; }
     const h1 = (html.match(/<h1[\s>]/gi) || []).length;
     if (!h1) issue('warn', 'No main heading (<h1>)'); else if (h1 > 1) issue('info', `${h1} main headings (<h1>)`);
-    const noAlt = [...html.matchAll(/<img\b[^>]*>/gi)].filter((m) => !/\balt=/i.test(m[0])).length;
+    const noAlt = tags(html, 'img').filter((a) => !('alt' in a)).length;
     if (noAlt) issue('warn', `${noAlt} image(s) without alt text`);
     // links and files
     const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (m) => m.replace(/>[\s\S]*<\/script>/i, '></script>'));
-    for (const m of body.matchAll(/<a\b[^>]*\bhref=["']([^"'#][^"']*)["']/gi)) {
-      const l = internal(m[1], base + p); if (!l) continue;
+    for (const a of tags(body, 'a')) {
+      if (!a.href || a.href.startsWith('#')) continue;
+      const l = internal(a.href, base + p); if (!l) continue;
       if (l.path !== undefined) add(l.path.replace(/\/$/, '') || '/', p);
       else if (l.external && external) { if (!externals.has(l.external)) externals.set(l.external, { status: null, from: new Set() }); externals.get(l.external).from.add(p); }
     }
-    for (const m of body.matchAll(/<(?:img|script|source|iframe|video|audio)\b[^>]*\bsrc=["']([^"']+)["']|<link\b[^>]*\bhref=["']([^"']+)["'][^>]*>/gi)) {
-      const src = m[1] || m[2];
-      if (m[0].startsWith('<link') && !/rel=["'](stylesheet|icon|preload|manifest|apple-touch-icon)/i.test(m[0])) continue;
+    const files = ['img', 'script', 'source', 'iframe', 'video', 'audio'].flatMap((t) => tags(body, t).map((a) => a.src)).filter(Boolean)
+      .concat(tags(body, 'link').filter((a) => a.href && /(^|\s)(stylesheet|icon|preload|manifest|apple-touch-icon)(\s|$)/i.test(a.rel || '')).map((a) => a.href));
+    for (const src of files) {
       if (https && /^http:\/\//i.test(src)) issue('warn', `Insecure file on an https page: ${src.slice(0, 120)}`);
       const l = internal(src, base + p); if (!l || l.path === undefined) continue;
       if (!assets.has(l.path)) assets.set(l.path, { status: null, from: new Set() });
@@ -147,8 +170,8 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   for (const [u, v] of externals) if (v.status !== null && (v.status >= 400 || v.status === 0)) for (const from of v.from) { const src = byPath.get(from); if (src) src.issues.push({ level: 'warn', text: `Link to another site does not work: ${u.slice(0, 150)} (${v.status || 'no answer'})` }); }
   // duplicate titles
   const titles = new Map();
-  for (const r of list) if (r.title && !r.file && r.status < 300) { if (!titles.has(r.title)) titles.set(r.title, []); titles.get(r.title).push(r); }
-  for (const [t, rs] of titles) if (rs.length > 1) for (const r of rs) r.issues.push({ level: 'warn', text: `Same title as ${rs.filter((x) => x !== r).map((x) => x.path).slice(0, 3).join(', ')}` });
+  for (const r of list) if (r.title && !r.file && r.status < 300 && !r.noindex) { if (!titles.has(r.title)) titles.set(r.title, []); titles.get(r.title).push(r); }
+  for (const [, rs] of titles) if (new Set(rs.map((r) => r.canonical || r.path)).size > 1) for (const r of rs) r.issues.push({ level: 'warn', text: `Same title as ${rs.filter((x) => x !== r).map((x) => x.path).slice(0, 3).join(', ')}` });
   // published pages no link points to
   for (const r of list) if (r.path !== '/' && !(linkedFrom.get(r.path) || new Set()).size && !r.file) r.issues.push({ level: 'info', text: 'No link on the site points to this page' });
 

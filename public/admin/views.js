@@ -1112,7 +1112,7 @@
     function list() {
       return App.api('GET', '/tests').then(function (r) {
         App.setTitle('Tests', '<button class="btn btn-red" id="t-all"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run all tests</button>');
-        c.innerHTML = '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site as visitors use it, and every page and link of the website. Running the tests changes nothing on the site.</p>' +
+        c.innerHTML = '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
           '<div class="grid tests-grid">' + r.suites.map(function (s) {
             var run = r.running && r.running.suite === s.id;
             return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(s.name) + '</h2>' + (run ? stChip('running') : s.last ? stChip(s.last.status) : chip('Not run yet')) + '</div>' +
@@ -1149,15 +1149,21 @@
         var again = $('#t-again'); if (again) again.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/tests/run', { suite: run.suite }).then(function (x) { App.go('#/tests/' + x.id); }).catch(App.fail)); });
       });
     }
-    function tests(head, out) {
-      var groups = []; (out.results || []).forEach(function (t) { if (groups.indexOf(t.group) < 0) groups.push(t.group); });
-      var s = out.summary || {};
+    function tests(head, out, only) {
+      var all = out.results || [], s = out.summary || {};
+      if (only === undefined) only = all.some(function (t) { return t.status === 'fail' || t.status === 'warn'; });
+      var shown = all.filter(function (t) { return !only || t.status === 'fail' || t.status === 'warn'; });
+      var groups = []; shown.forEach(function (t) { if (groups.indexOf(t.group) < 0) groups.push(t.group); });
+      var counts = {}; all.forEach(function (t) { counts[t.group] = counts[t.group] || { n: 0, bad: 0 }; counts[t.group].n++; if (t.status === 'fail') counts[t.group].bad++; });
       c.innerHTML = head + '<div class="grid"><div class="card wedge stat"><b>' + (s.passed || 0) + '</b><span>passed</span></div><div class="card wedge stat"><b>' + (s.failed || 0) + '</b><span>failed</span></div><div class="card wedge stat"><b>' + (s.warnings || 0) + '</b><span>warnings</span></div><div class="card wedge stat"><b>' + (s.skipped || 0) + '</b><span>skipped</span></div></div>' +
+        '<div class="row" style="margin-top:1rem"><span class="muted small">' + all.length + ' tests in ' + Object.keys(counts).length + ' groups</span><div class="seg light right" id="t-filter"><button class="' + (only ? 'on' : '') + '" data-f="1">Problems</button><button class="' + (only ? '' : 'on') + '" data-f="0">All tests</button></div></div>' +
+        (!shown.length ? '<div class="card" style="margin-top:1rem"><p class="muted">No problems found.</p></div>' : '') +
         groups.map(function (g) {
-          return '<div class="card" style="margin-top:1rem"><h2>' + esc(g) + '</h2><div class="test-list">' + out.results.filter(function (t) { return t.group === g; }).map(function (t) {
+          return '<div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0">' + esc(g) + '</h2><span class="muted small">' + counts[g].n + ' tests</span></div><div class="test-list" style="margin-top:.6rem">' + shown.filter(function (t) { return t.group === g; }).map(function (t) {
             return '<div class="test-row ' + t.status + '"><span class="sec-icon">' + (t.status === 'pass' ? I('check') : t.status === 'skip' ? '–' : '!') + '</span><div class="grow"><b>' + esc(t.name) + '</b>' + (t.message ? '<div class="small ' + (t.status === 'fail' ? 'test-err' : 'muted') + '" translate="no">' + esc(t.message) + '</div>' : '') + '</div><span class="small muted">' + esc(dur(t.ms)) + '</span></div>';
           }).join('') + '</div></div>';
         }).join('');
+      $('#t-filter', c).addEventListener('click', function (e) { var b = e.target.closest('[data-f]'); if (b) tests(head, out, b.getAttribute('data-f') === '1'); });
     }
     function crawler(head, out) {
       var s = out.summary || {}, only = true;
