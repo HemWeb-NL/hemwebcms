@@ -1,0 +1,142 @@
+'use strict';
+/*
+ * First-run setup wizard (API). Active only while the site has no users.
+ * Because a fresh server may be reachable by anyone, the wizard needs a one-time setup code
+ * that is printed in the server log and written to data/setup-code.txt (readable only by the owner).
+ * Installs that set ADMIN_EMAIL / ADMIN_PASSWORD in .env skip the wizard.
+ */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const db = require('../../core/db');
+const config = require('../../core/config');
+const security = require('../../core/security');
+const themes = require('../../core/themes');
+
+const err = (status, message) => Object.assign(new Error(message), { status });
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ''));
+let code = null;
+const codeFile = () => path.join(config.DATA_DIR, 'setup-code.txt');
+
+function needed() {
+  return db.get().prepare('SELECT COUNT(*) c FROM users').get().c === 0 && !db.getSetting('setup_complete', false);
+}
+function begin(log = console.log) {
+  if (!needed()) return;
+  const raw = crypto.randomBytes(5).toString('hex').toUpperCase(); // 10 hex chars
+  code = raw.slice(0, 5) + '-' + raw.slice(5);
+  try { fs.writeFileSync(codeFile(), code + '\n', { mode: 0o600 }); } catch {}
+  const W = 58, line = (t) => '  │  ' + t.padEnd(W - 4) + '  │';
+  log('\n  ┌' + '─'.repeat(W) + '┐');
+  log(line('Hemweb CMS is not set up yet.'));
+  log(line('Open /admin and enter this setup code: ' + code));
+  log(line('(also saved in data/setup-code.txt)'));
+  log('  └' + '─'.repeat(W) + '┘\n');
+}
+function checkCode(given) {
+  if (!code || typeof given !== 'string') return false;
+  const a = Buffer.from(given.trim().toUpperCase()), b = Buffer.from(code);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+module.exports = {
+  id: 'setup', name: 'Setup wizard', core: true,
+  description: 'Guides the first administrator through the installation.',
+  permissions: {},
+  needed, begin,
+
+  setup({ api, modules }) {
+    const guard = (req, res, next) => needed() ? next() : res.status(410).json({ error: 'This site has already been set up' });
+
+    api.get('/setup/status', (_req, res) => {
+      if (!needed()) return res.json({ needed: false });
+      const t = themes.load('hemweb') || themes.active();
+      res.json({
+        needed: true, version: config.CMS_VERSION,
+        presets: (t.presets || []).map(p => ({ id: p.id, name: p.name, style: p.style, traits: p.traits, dark: p.dark, fonts: p.fonts, shape: p.shape, tokens: p.tokens })),
+        default_preset: t.defaultPreset,
+        modules: modules.info().filter(m => !m.core).map(m => ({ id: m.id, name: m.name, description: m.description })),
+      });
+    });
+
+    api.post('/setup/verify', guard, (req, res) => {
+      const t = security.throttle('setup:' + req.ip, 10);
+      if (t.blocked) return res.status(429).json({ error: 'Too many attempts. Wait 15 minutes and try again.' });
+      if (!checkCode(req.body.code)) { t.hit(); security.audit('setup_code_rejected', { ip: req.ip, ua: req.get('user-agent') }); return res.status(403).json({ error: 'That setup code is not correct. Look for it in the server log or data/setup-code.txt.' }); }
+      res.json({ ok: true });
+    });
+
+    api.post('/setup/finish', guard, async (req, res, next) => {
+      try {
+        const t = security.throttle('setup:' + req.ip, 10);
+        if (t.blocked) throw err(429, 'Too many attempts. Wait 15 minutes and try again.');
+        if (!checkCode(req.body.code)) { t.hit(); throw err(403, 'The setup code is not correct'); }
+        const b = req.body || {};
+        const a = b.admin || {};
+        const email = String(a.email || '').trim().toLowerCase();
+        if (!emailOk(email)) throw err(400, 'Enter a valid email address for your account');
+        if (!security.isClientHash(a.hash)) throw err(400, 'Choose a password');
+        const s = b.site || {};
+        const name = String(s.name || '').trim().slice(0, 120);
+        if (!name) throw err(400, 'Give your website a name');
+        const publicUrl = String(s.public_url || '').trim().replace(/\/$/, '');
+        if (publicUrl && !/^https?:\/\/[^\s/]+$/.test(publicUrl)) throw err(400, 'The website address must look like https://www.example.com');
+        const t2 = themes.load('hemweb');
+        const preset = (t2?.presets || []).some(p => p.id === b.theme_preset) ? b.theme_preset : t2?.defaultPreset;
+        const h = await security.hashPassword(a.hash);
+
+        const d = db.get();
+        d.transaction(() => {
+          const role = d.prepare(`SELECT id FROM roles WHERE permissions LIKE '%"*"%' ORDER BY system DESC, id LIMIT 1`).get();
+          d.prepare('INSERT INTO users (email, name, role_id, pass_hash, pass_salt) VALUES (?,?,?,?,?)').run(email, String(a.name || '').slice(0, 100), role.id, h.pass_hash, h.pass_salt);
+          if (b.content === 'example' && d.prepare('SELECT COUNT(*) c FROM pages').get().c === 0) require('../../seed').run(() => {});
+          let homeId = (db.getSetting('site', {}) || {}).home_page_id;
+          if (!d.prepare('SELECT COUNT(*) c FROM pages').get().c) {
+            const blocks = require('../../core/blocks');
+            const content = JSON.stringify(blocks.normalize([{ type: 'hero', data: { title: name, lead: String(s.tagline || ''), style: 'dark' } }, { type: 'richtext', data: { html: '<p>Welcome! Sign in at /admin and click this text to start editing.</p>' } }]));
+            homeId = d.prepare("INSERT INTO pages (slug, title, status, draft, published, published_at) VALUES ('home','Home','published',?,?,datetime('now'))").run(content, content).lastInsertRowid;
+            d.prepare("INSERT INTO nav_items (menu, label, page_id, sort) VALUES ('main','Home',?,0)").run(homeId);
+            const empty = JSON.stringify(blocks.normalize([{ type: 'richtext', data: { html: `<p>${security.esc(name)}</p>`, width: 'wide' } }]));
+            for (const [key, label] of [['announcement', 'Announcement bar'], ['footer', 'Footer']])
+              d.prepare('INSERT OR IGNORE INTO fixed_blocks (key, name, draft, published) VALUES (?,?,?,?)').run(key, label, key === 'footer' ? empty : '[]', key === 'footer' ? empty : '[]');
+          }
+          db.setSetting('site', { name, tagline: String(s.tagline || '').slice(0, 300), email: String(s.email || '').slice(0, 200), phone: String(s.phone || '').slice(0, 60),
+            address: String(s.address || '').slice(0, 300), language: ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en', public_url: publicUrl,
+            theme: 'hemweb', theme_preset: preset, home_page_id: homeId });
+          // modules
+          const off = [];
+          for (const m of modules.info().filter(x => !x.core)) if (b.modules && b.modules[m.id] === false) off.push(m.id);
+          db.setSetting('modules_disabled', off);
+          // mail
+          const m = b.mail || {};
+          if (m.transport === 'smtp' && m.host) {
+            db.setSetting('mail', { transport: 'smtp', host: String(m.host).slice(0, 200), port: parseInt(m.port, 10) || 587, security: ['tls', 'starttls', 'none'].includes(m.security) ? m.security : 'starttls',
+              user: String(m.user || '').slice(0, 200), pass: m.pass ? security.encrypt(String(m.pass)) : '', from_name: String(m.from_name || name).slice(0, 200),
+              from_email: emailOk(m.from_email) ? m.from_email : '', reply_to: '', admin_email: emailOk(m.admin_email) ? m.admin_email : email });
+          } else db.setSetting('mail', { transport: 'log', admin_email: email, from_name: name });
+          // payments
+          const p = b.shop || {};
+          if (p.test_key || p.live_key) {
+            const shop = db.getSetting('shop', {}) || {};
+            if (/^test_\w+/.test(p.test_key || '')) shop.test_key = security.encrypt(p.test_key.trim());
+            if (/^live_\w+/.test(p.live_key || '')) shop.live_key = security.encrypt(p.live_key.trim());
+            shop.mode = shop.live_key && p.mode === 'live' ? 'live' : 'test';
+            db.setSetting('shop', shop);
+          }
+          // analytics
+          const an = b.analytics || {};
+          const gaId = String(an.ga_id || '').trim().toUpperCase();
+          db.setSetting('analytics', { ...(db.getSetting('analytics', {}) || {}), builtin: an.builtin !== false, ga_enabled: /^G-[A-Z0-9]{4,15}$/.test(gaId), ga_id: gaId, ga_require_consent: true });
+          db.setSetting('setup_complete', { at: new Date().toISOString(), version: config.CMS_VERSION });
+        })();
+        code = null;
+        try { fs.unlinkSync(codeFile()); } catch {}
+        const user = d.prepare('SELECT id FROM users WHERE email = ?').get(email);
+        security.audit('setup_completed', { userId: user.id, email, ip: req.ip, ua: req.get('user-agent') });
+        const { token, csrf } = security.createSession(user.id, req, 'password');
+        res.setHeader('Set-Cookie', security.cookieHeader(token, security.TTL / 1000));
+        res.json({ ok: true, csrf });
+      } catch (e) { next(e); }
+    });
+  },
+};

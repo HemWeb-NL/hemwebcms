@@ -1,0 +1,51 @@
+/* Edit-mode overlay inside the page (HemWeb red for own selection, peer colours for others). */
+.cms-frame [data-cms-block] { position: relative; }
+.cms-frame [data-cms-field] { cursor: text; border-radius: 4px; transition: box-shadow .15s, background-color .3s; min-width: 1ch; }
+.cms-frame [data-cms-field][data-cms-kind="image"], .cms-frame [data-cms-field][data-cms-kind="link"] { cursor: pointer; }
+.cms-frame [data-cms-field]:hover { box-shadow: 0 0 0 2px rgba(225,6,0,.45); }
+.cms-frame [data-cms-field]:empty::before { content: 'Click to add text'; opacity: .45; font-style: italic; }
+.cms-frame .cms-hover { outline: 1px dashed rgba(225,6,0,.55); outline-offset: -1px; }
+.cms-frame .cms-selected { outline: 2px solid #E10600 !important; outline-offset: -2px; }
+.cms-frame .cms-active { box-shadow: 0 0 0 2px #E10600, 0 0 0 6px rgba(225,6,0,.15) !important; outline: none; background: rgba(255,255,255,.04); }
+.cms-frame .cms-hidden { opacity: .35; filter: grayscale(1); }
+.cms-frame .cms-hidden::after { content: 'Hidden'; position: absolute; top: 8px; right: 8px; background: #22262D; color: #fff; font: 600 12px/1 system-ui; padding: 4px 8px; border-radius: 4px; }
+.cms-frame .cms-locked { cursor: not-allowed; }
+.cms-frame .cms-locked [data-cms-field] { cursor: not-allowed; }
+.cms-frame .cms-locked [data-cms-field]:hover { box-shadow: none; }
+.cms-frame .cms-ph { display: grid; place-items: center; min-height: 6rem; padding: 1rem; border: 2px dashed rgba(93,99,108,.35); border-radius: 10px; color: #5D636C; font: 600 14px system-ui; }
+.cms-frame .cms-empty { opacity: .55; border-style: dashed !important; }
+.cms-frame .cms-error { padding: 1rem; background: #fff1f0; color: #C21D14; font: 14px system-ui; }
+.cms-frame .cms-flash { animation: cmsFlash 1s ease-out; }
+@keyframes cmsFlash { from { background-color: rgba(255,214,0,.35); } to { background-color: transparent; } }
+
+/* insert points between blocks */
+.cms-frame .cms-insert { position: relative; height: 0; z-index: 30; }
+.cms-frame .cms-insert button { position: absolute; left: 50%; top: 0; translate: -50% -50%; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; background: #E10600; color: #fff;
+  font: 700 18px/1 system-ui; cursor: pointer; opacity: 0; transition: opacity .15s, transform .15s; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+.cms-frame .cms-insert::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: #E10600; opacity: 0; transition: opacity .15s; }
+.cms-frame .cms-insert:hover button, .cms-frame .cms-insert:hover::before, .cms-frame .cms-selected + .cms-insert button, .cms-frame .cms-insert:has(+ .cms-selected) button { opacity: 1; }
+.cms-frame .cms-insert button:hover { transform: scale(1.12); }
+.cms-frame tr[data-cms-unit] td { padding: 0 !important; height: 0; line-height: 0; }
+
+/* block toolbar */
+.cms-toolbar { position: absolute; z-index: 2147483000; display: flex; align-items: center; gap: 2px; padding: 3px; translate: 0 -100%; background: #17191E; border-radius: 8px 8px 0 0; box-shadow: 0 4px 14px rgba(0,0,0,.25); font: 600 12px/1 'Figtree', system-ui, sans-serif; }
+.cms-toolbar .cms-tb-label { color: #fff; padding: 0 8px; white-space: nowrap; }
+.cms-toolbar button { width: 26px; height: 26px; border: 0; border-radius: 5px; background: transparent; color: #cfd3da; cursor: pointer; font-size: 14px; }
+.cms-toolbar button:hover { background: #E10600; color: #fff; }
+
+/* rich text toolbar */
+.cms-rt { position: absolute; z-index: 2147483001; display: flex; gap: 2px; padding: 4px; background: #17191E; border-radius: 8px; box-shadow: 0 6px 18px rgba(0,0,0,.3); font: 600 13px/1 system-ui; }
+.cms-rt button { min-width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; color: #fff; cursor: pointer; }
+.cms-rt button:hover { background: #E10600; }
+
+/* fixed blocks */
+.cms-frame [data-cms-fixed] { position: relative; box-shadow: inset 0 0 0 1px rgba(37,99,235,.0); }
+.cms-frame [data-cms-fixed]:hover { box-shadow: inset 0 0 0 2px rgba(37,99,235,.5); }
+.cms-fixed-tag { position: absolute; z-index: 20; right: 8px; top: 8px; padding: 4px 8px; border-radius: 6px; background: #2563EB; color: #fff; font: 600 11px/1.2 system-ui; opacity: 0; transition: opacity .15s; pointer-events: none; }
+[data-cms-fixed]:hover > .cms-fixed-tag { opacity: 1; }
+
+/* other editors (live presence) */
+.cms-frame .cms-peer { outline: 2px solid var(--peer) !important; outline-offset: 2px; }
+.cms-frame .cms-peer-lock { position: relative; cursor: not-allowed; }
+.cms-frame .cms-peer::after { content: attr(data-cms-peer); position: absolute; z-index: 40; left: -2px; top: -2px; translate: 0 -100%; padding: 2px 6px; border-radius: 4px 4px 4px 0;
+  background: var(--peer); color: #fff; font: 600 11px/1.3 'Figtree', system-ui, sans-serif; white-space: nowrap; pointer-events: none; }

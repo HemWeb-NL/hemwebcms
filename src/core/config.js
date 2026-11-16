@@ -1,0 +1,60 @@
+'use strict';
+// Loads .env (no dependency) and exposes config. Site data lives in DATA_DIR,
+// which is kept between CMS updates; the CMS code itself is replaceable.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const ROOT = process.env.HEMWEB_ROOT || process.cwd();
+
+function loadEnv(file) {
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/i);
+    if (!m || line.trim().startsWith('#')) continue;
+    let v = m[2];
+    if (/^".*"$|^'.*'$/.test(v)) v = v.slice(1, -1);
+    if (process.env[m[1]] === undefined) process.env[m[1]] = v;
+  }
+}
+loadEnv(path.join(ROOT, '.env'));
+
+const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data');
+fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
+
+// Secrets: if not provided we generate them once and store them in data/secrets.json
+// so they survive restarts. In production set them in .env.
+function secret(name) {
+  if (process.env[name]) return process.env[name];
+  const f = path.join(DATA_DIR, 'secrets.json');
+  let s = {};
+  try { s = JSON.parse(fs.readFileSync(f, 'utf8')); } catch {}
+  if (!s[name]) {
+    s[name] = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(f, JSON.stringify(s, null, 2), { mode: 0o600 });
+  }
+  return s[name];
+}
+
+const pkgPath = [path.join(__dirname, '..', '..', 'package.json'), path.join(ROOT, 'package.json')].find(fs.existsSync);
+const pkg = pkgPath ? JSON.parse(fs.readFileSync(pkgPath, 'utf8')) : { version: '0.0.0' };
+
+module.exports = {
+  ROOT,
+  DATA_DIR,
+  DB_FILE: path.join(DATA_DIR, 'cms.sqlite'),
+  UPLOAD_DIR: path.join(DATA_DIR, 'uploads'),
+  BACKUP_DIR: path.join(DATA_DIR, 'backups'),
+  PUBLIC_DIR: path.resolve(ROOT, process.env.PUBLIC_DIR || 'public'),
+  PORT: Number(process.env.PORT || 3000),
+  SITE_URL: (process.env.SITE_URL || '').replace(/\/$/, ''),
+  // HEMWEB_BUILD_VERSION is replaced by the real version when building dist/
+  CMS_VERSION: process.env.HEMWEB_VERSION_OVERRIDE || process.env.HEMWEB_BUILD_VERSION || pkg.version,
+  PEPPER: secret('PASSWORD_PEPPER'),
+  APP_SECRET: secret('APP_SECRET'),
+  ADMIN_EMAIL: process.env.ADMIN_EMAIL || '',
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
+  PRODUCTION: process.env.NODE_ENV === 'production',
+  MOLLIE_API_BASE: process.env.MOLLIE_API_BASE || 'https://api.mollie.com/v2',
+};

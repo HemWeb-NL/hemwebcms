@@ -1,0 +1,303 @@
+'use strict';
+// Mail: SMTP settings, visually designed HTML templates, sending and a mail log.
+const nodemailer = require('nodemailer');
+const db = require('../../core/db');
+const config = require('../../core/config');
+const rbac = require('../../core/rbac');
+const security = require('../../core/security');
+const T = require('./templates');
+
+const err = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
+const emailOk = (e) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(String(e || ''));
+
+const DEFAULTS = { transport: 'log', host: '', port: 587, security: 'starttls', user: '', pass: '', from_name: '', from_email: '', reply_to: '', admin_email: '' };
+function settings() { return { ...DEFAULTS, ...(db.getSetting('mail', {}) || {}) }; }
+
+function transporter(s = settings()) {
+  if (s.transport !== 'smtp') return null;
+  if (!s.host) throw err(400, 'Enter the SMTP server first');
+  return nodemailer.createTransport({
+    host: s.host, port: +s.port || 587,
+    secure: s.security === 'tls',              // implicit TLS (usually port 465)
+    requireTLS: s.security === 'starttls',     // upgrade with STARTTLS (usually 587)
+    ignoreTLS: s.security === 'none',
+    auth: s.user ? { user: s.user, pass: security.decrypt(s.pass) } : undefined,
+    connectionTimeout: 15000, greetingTimeout: 10000, socketTimeout: 20000,
+    tls: { minVersion: 'TLSv1.2', rejectUnauthorized: !process.env.HEMWEB_SMTP_ALLOW_SELF_SIGNED },
+  });
+}
+
+function siteVars() {
+  const site = db.getSetting('site', {}) || {};
+  return { name: site.name || 'Hemweb CMS', email: site.email || '', phone: site.phone || '', address: site.address || '', url: (site.public_url || config.SITE_URL || `http://localhost:${config.PORT}`).replace(/\/$/, '') };
+}
+
+function loadTemplate(where, v) {
+  const t = db.get().prepare(`SELECT * FROM mail_templates WHERE ${where} = ?`).get(v);
+  return t && { ...t, system: !!t.system, design: T.normalizeDesign(db.json.parse(t.design, {})), sample: db.json.parse(t.sample, {}), variables: db.json.parse(t.variables, []) };
+}
+
+function log(entry) {
+  const d = db.get();
+  d.prepare('INSERT INTO mail_log (template_key, to_email, subject, status, error, message_id, html) VALUES (?,?,?,?,?,?,?)')
+    .run(entry.template || '', entry.to, String(entry.subject || '').slice(0, 300), entry.status, String(entry.error || '').slice(0, 1000), entry.messageId || '', String(entry.html || '').slice(0, 300000));
+  d.prepare('DELETE FROM mail_log WHERE id NOT IN (SELECT id FROM mail_log ORDER BY id DESC LIMIT 1000)').run();
+}
+
+/**
+ * Renders and sends a template. Never throws for delivery problems: they are logged.
+ * @returns {Promise<{status:'sent'|'logged'|'failed'|'skipped', error?}>}
+ */
+async function send(key, to, vars = {}, opts = {}) {
+  const t = opts.template || loadTemplate('key', key);
+  if (!t) return { status: 'skipped', error: `No mail template "${key}"` };
+  if (!t.enabled && !opts.force) return { status: 'skipped', error: 'Template is switched off' };
+  if (!emailOk(to)) return { status: 'skipped', error: 'Invalid recipient' };
+  const s = settings();
+  const all = { site: siteVars(), ...vars };
+  const subject = T.fill(t.subject, all, { raw: true });
+  const html = T.render(t.design, all, { subject: t.subject, preheader: t.preheader });
+  const entry = { template: t.key, to, subject, html };
+  try {
+    const tr = transporter(s);
+    if (!tr) { log({ ...entry, status: 'logged', error: 'SMTP not configured: mail stored in the log only' }); return { status: 'logged' }; }
+    const fromEmail = s.from_email || s.user;
+    if (!emailOk(fromEmail)) throw new Error('Set a valid sender address under Mail → SMTP settings');
+    const info = await tr.sendMail({
+      from: { name: s.from_name || all.site.name, address: fromEmail }, to, subject, html, text: T.toText(html),
+      replyTo: s.reply_to || undefined, headers: { 'X-Mailer': `Hemweb CMS ${config.CMS_VERSION}` },
+    });
+    log({ ...entry, status: 'sent', messageId: info.messageId });
+    return { status: 'sent', messageId: info.messageId };
+  } catch (e) {
+    log({ ...entry, status: 'failed', error: e.message });
+    return { status: 'failed', error: e.message };
+  }
+}
+
+// ---- seeded system templates (installed by the migration) ----
+const header = { type: 'header', data: { title: '{{site.name}}', bg: '#17191E' } };
+const footer = { type: 'footer', data: { text: '{{site.name}} · {{site.address}}\n{{site.email}}' } };
+const SAMPLE_ORDER = {
+  customer: { name: 'Sanne de Vries', email: 'sanne@example.com' },
+  order: { number: 'HW-2026-0042', url: 'https://example.com/order/abc', total: '€ 64,90', shipping: '€ 4,95', vat: '€ 11,26', status: 'paid',
+    items: [{ qty: 2, name: 'Network H mug', total: '€ 29,90' }, { qty: 1, name: 'HemWeb hoodie', total: '€ 30,05' }] },
+};
+const SEED = [
+  { key: 'order_paid', name: 'Order paid (customer)', description: 'Sent to the customer when the Mollie payment succeeds.',
+    subject: 'Thank you for your order {{order.number}}', preheader: 'We have received your payment.',
+    variables: ['customer.name', 'customer.email', 'order.number', 'order.url', 'order.total', 'order.shipping', 'order.vat', 'order.items'],
+    sample: SAMPLE_ORDER,
+    blocks: [header, { type: 'heading', data: { text: 'Thank you, {{customer.name}}!' } },
+      { type: 'text', data: { html: '<p>We have received your payment for order <strong>{{order.number}}</strong> and will start on it right away.</p>' } },
+      { type: 'order', data: { title: 'Order {{order.number}}' } },
+      { type: 'button', data: { button: { label: 'View your order', url: '{{order.url}}' } } }, footer] },
+  { key: 'order_admin', name: 'New order (shop owner)', description: 'Sent to the notification address when an order is paid.',
+    subject: 'New paid order {{order.number}} – {{order.total}}', preheader: '{{customer.name}} placed an order.',
+    variables: ['customer.name', 'customer.email', 'order.number', 'order.total', 'order.items', 'admin_url'],
+    sample: { ...SAMPLE_ORDER, admin_url: 'https://example.com/admin/#/orders' },
+    blocks: [header, { type: 'heading', data: { text: 'New order {{order.number}}' } },
+      { type: 'text', data: { html: '<p>{{customer.name}} ({{customer.email}}) paid {{order.total}}.</p>' } },
+      { type: 'order', data: { title: 'Order lines' } },
+      { type: 'button', data: { button: { label: 'Open in the CMS', url: '{{admin_url}}' } } }] },
+  { key: 'user_welcome', name: 'Welcome new CMS user', description: 'Sent when an administrator creates a user and ticks "send welcome email".',
+    subject: 'Your account for {{site.name}}', preheader: 'You can now sign in to the CMS.',
+    variables: ['user.name', 'user.email', 'user.role', 'login_url'],
+    sample: { user: { name: 'Mark', email: 'mark@example.com', role: 'Editor' }, login_url: 'https://example.com/admin/' },
+    blocks: [header, { type: 'heading', data: { text: 'Welcome, {{user.name}}' } },
+      { type: 'text', data: { html: '<p>An account was created for you on <strong>{{site.name}}</strong> with the role {{user.role}}. Your administrator will give you your password, or you can sign in with a linked Google, Microsoft or Apple account.</p>' } },
+      { type: 'button', data: { button: { label: 'Sign in', url: '{{login_url}}' } } }, footer] },
+  { key: 'test', name: 'Test message', description: 'Used by "Send test mail" in the SMTP settings.',
+    subject: 'Test mail from {{site.name}}', preheader: 'Your mail settings work.', variables: [], sample: {},
+    blocks: [header, { type: 'heading', data: { text: 'It works!' } },
+      { type: 'text', data: { html: '<p>This test message was sent by Hemweb CMS. Your SMTP settings are correct.</p>' } }, footer] },
+];
+
+module.exports = {
+  id: 'mail', name: 'Mail', version: '1.3.0',
+  description: 'SMTP settings, visually designed HTML email templates and a mail log.',
+  permissions: { 'mail.settings': 'Change SMTP settings', 'mail.templates': 'Design email templates', 'mail.log': 'View the mail log' },
+  admin: [
+    { id: 'mail-templates', label: 'Email templates', icon: 'mail', perm: 'mail.templates', order: 60 },
+    { id: 'mail-log', label: 'Mail log', icon: 'list', perm: 'mail.log', order: 61 },
+    { id: 'mail-settings', label: 'SMTP settings', icon: 'send', perm: 'mail.settings', order: 62 },
+  ],
+  migrations: [{
+    id: 'mail_001_initial', version: '1.3.0', order: 10, description: 'Mail: templates and log',
+    up(d) {
+      d.exec(`
+        CREATE TABLE mail_templates (
+          id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT DEFAULT '',
+          subject TEXT NOT NULL DEFAULT '', preheader TEXT DEFAULT '', design TEXT NOT NULL DEFAULT '{}',
+          variables TEXT NOT NULL DEFAULT '[]', sample TEXT NOT NULL DEFAULT '{}',
+          system INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, rev INTEGER NOT NULL DEFAULT 0,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+        CREATE TABLE mail_log (
+          id INTEGER PRIMARY KEY, template_key TEXT, to_email TEXT NOT NULL, subject TEXT, status TEXT NOT NULL,
+          error TEXT DEFAULT '', message_id TEXT DEFAULT '', html TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+      `);
+      const ins = d.prepare('INSERT INTO mail_templates (key, name, description, subject, preheader, design, variables, sample, system) VALUES (?,?,?,?,?,?,?,?,1)');
+      for (const t of SEED) ins.run(t.key, t.name, t.description, t.subject, t.preheader,
+        JSON.stringify(T.normalizeDesign({ settings: {}, blocks: t.blocks })), JSON.stringify(t.variables), JSON.stringify(t.sample));
+      // Existing Administrator / Shop manager roles get access to the new screens
+      for (const r of d.prepare('SELECT id, permissions FROM roles').all()) {
+        const p = JSON.parse(r.permissions || '[]');
+        if (p.includes('shop.orders') && !p.includes('mail.log')) { p.push('mail.log'); d.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(JSON.stringify(p), r.id); }
+      }
+    },
+  }],
+  send, settings, loadTemplate, render: T.render,
+
+  setup({ app, api, gate, live }) {
+    const d = () => db.get();
+    const tplView = (t) => ({ ...t, design: t.design });
+
+    // Live document per template: everything editable in the designer, autosaved.
+    const liveState = (t) => ({ name: t.name, subject: t.subject, preheader: t.preheader || '', enabled: !!t.enabled, design: t.design, sample_text: JSON.stringify(t.sample, null, 2) });
+    live.register('mail', {
+      perm: 'mail.templates',
+      load: (key) => { const t = loadTemplate('id', +key); return t ? liveState(t) : null; },
+      normalize: (st) => ({
+        name: String(st.name || '').slice(0, 100), subject: String(st.subject || '').slice(0, 250), preheader: String(st.preheader || '').slice(0, 250),
+        enabled: !!st.enabled, design: T.normalizeDesign(st.design), sample_text: String(st.sample_text || '{}').slice(0, 50000),
+      }),
+      save: (key, st) => {
+        const t = loadTemplate('id', +key);
+        if (!t) throw new Error('template no longer exists');
+        let sample = t.sample; try { sample = JSON.parse(st.sample_text || '{}'); } catch {}
+        d().prepare(`UPDATE mail_templates SET name = ?, subject = ?, preheader = ?, design = ?, sample = ?, enabled = ?, rev = rev + 1, updated_at = datetime('now') WHERE id = ?`)
+          .run(st.name || t.name, st.subject, st.preheader, JSON.stringify(st.design), JSON.stringify(sample), st.enabled ? 1 : 0, t.id);
+      },
+      renderBlock: (key, st, blockId) => {
+        const t = loadTemplate('id', +key);
+        let sample = {}; try { sample = JSON.parse(st.sample_text || '{}'); } catch {}
+        return T.renderRow(st.design, blockId, { site: siteVars(), ...sample }, 'mail:' + key);
+      },
+    });
+    live.registerForm('mail-settings', 'mail.settings');
+
+    // ---------- SMTP settings ----------
+    const view = () => { const s = settings(); const p = security.decrypt(s.pass); return { ...s, pass: '', pass_set: !!p }; };
+    api.get('/mail/settings', gate, rbac.requirePerm('mail.settings'), (_req, res) => res.json({ settings: view() }));
+    api.put('/mail/settings', gate, rbac.requirePerm('mail.settings'), (req, res, next) => {
+      try {
+        const b = req.body || {}, s = settings();
+        if (b.transport !== undefined) s.transport = b.transport === 'smtp' ? 'smtp' : 'log';
+        for (const k of ['host', 'user', 'from_name', 'from_email', 'reply_to', 'admin_email']) if (b[k] !== undefined) s[k] = String(b[k]).trim().slice(0, 200);
+        if (b.port !== undefined) s.port = Math.max(1, Math.min(65535, parseInt(b.port, 10) || 587));
+        if (b.security !== undefined) s.security = ['tls', 'starttls', 'none'].includes(b.security) ? b.security : 'starttls';
+        if (typeof b.pass === 'string' && b.pass) s.pass = b.pass === '-' ? '' : security.encrypt(b.pass);
+        for (const k of ['from_email', 'reply_to', 'admin_email']) if (s[k] && !emailOk(s[k])) throw err(400, `"${s[k]}" is not a valid email address`);
+        if (s.host && !/^[a-z0-9.-]+$/i.test(s.host)) throw err(400, 'Enter the SMTP host name only, e.g. smtp.example.com');
+        if (s.transport === 'smtp' && !s.host) throw err(400, 'Enter the SMTP server');
+        db.setSetting('mail', s);
+        res.json({ settings: view() });
+      } catch (e) { next(e); }
+    });
+    api.post('/mail/settings/verify', gate, rbac.requirePerm('mail.settings'), async (_req, res, next) => {
+      try {
+        const tr = transporter();
+        if (!tr) throw err(400, 'Mail is set to "log only". Choose SMTP and save first.');
+        await tr.verify();
+        res.json({ ok: true, message: 'Connected and signed in to the SMTP server.' });
+      } catch (e) { next(e.status ? e : err(400, 'SMTP: ' + e.message)); }
+    });
+    api.post('/mail/settings/test', gate, rbac.requirePerm('mail.settings'), async (req, res, next) => {
+      try {
+        const to = String(req.body.to || req.user.email);
+        if (!emailOk(to)) throw err(400, 'Enter a valid address');
+        const r = await send('test', to, {}, { force: true });
+        if (r.status === 'failed') throw err(400, 'Sending failed: ' + r.error);
+        res.json({ ok: true, ...r, message: r.status === 'sent' ? `Test mail sent to ${to}` : 'SMTP is not configured: the test mail was stored in the mail log.' });
+      } catch (e) { next(e); }
+    });
+
+    // ---------- templates ----------
+    api.get('/mail/block-types', gate, rbac.requirePerm('mail.templates'), (_req, res) => res.json({ types: T.list(), settings_fields: T.SETTINGS_FIELDS }));
+
+    api.get('/mail/templates', gate, rbac.requirePerm('mail.templates'), (_req, res) => {
+      res.json({ templates: d().prepare('SELECT id, key, name, description, subject, system, enabled, updated_at FROM mail_templates ORDER BY system DESC, name').all().map(t => ({ ...t, system: !!t.system, enabled: !!t.enabled })) });
+    });
+    api.get('/mail/templates/:id', gate, rbac.requirePerm('mail.templates'), (req, res) => {
+      const t = loadTemplate('id', +req.params.id);
+      if (!t) return res.status(404).json({ error: 'Template not found' });
+      res.json({ template: tplView(t) });
+    });
+    api.post('/mail/templates', gate, rbac.requirePerm('mail.templates'), (req, res, next) => {
+      try {
+        const name = String(req.body.name || '').trim().slice(0, 100);
+        if (!name) throw err(400, 'Give the template a name');
+        const key = String(req.body.key || name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 50) || 'template';
+        if (d().prepare('SELECT 1 FROM mail_templates WHERE key = ?').get(key)) throw err(409, 'A template with this key already exists');
+        let design = { settings: {}, blocks: [{ type: 'header', data: { title: '{{site.name}}' } }, { type: 'heading', data: { text: name } }, { type: 'text', data: { html: '<p>Your message.</p>' } }, { type: 'footer', data: {} }] };
+        if (req.body.copy_from) { const src = loadTemplate('id', +req.body.copy_from); if (src) design = { settings: src.design.settings, blocks: src.design.blocks.map(b => ({ ...b, id: null })) }; }
+        const r = d().prepare('INSERT INTO mail_templates (key, name, subject, design) VALUES (?,?,?,?)').run(key, name, req.body.subject || name, JSON.stringify(T.normalizeDesign(design)));
+        res.status(201).json({ template: tplView(loadTemplate('id', r.lastInsertRowid)) });
+      } catch (e) { next(e); }
+    });
+    api.put('/mail/templates/:id', gate, rbac.requirePerm('mail.templates'), (req, res, next) => {
+      try {
+        const t = loadTemplate('id', +req.params.id);
+        if (!t) throw err(404, 'Template not found');
+        const b = req.body || {};
+        if (b.rev !== undefined && +b.rev !== t.rev && !b.force) throw err(409, 'This template was changed by someone else in the meantime', { current: tplView(t) });
+        let sample = t.sample;
+        if (b.sample !== undefined) { try { sample = typeof b.sample === 'string' ? JSON.parse(b.sample || '{}') : b.sample; } catch { throw err(400, 'Sample data must be valid JSON'); } }
+        const design = b.design ? T.normalizeDesign(b.design) : t.design;
+        d().prepare(`UPDATE mail_templates SET name = ?, subject = ?, preheader = ?, design = ?, sample = ?, enabled = ?, rev = rev + 1, updated_at = datetime('now') WHERE id = ?`)
+          .run(String(b.name ?? t.name).slice(0, 100), String(b.subject ?? t.subject).slice(0, 250), String(b.preheader ?? t.preheader ?? '').slice(0, 250),
+            JSON.stringify(design), JSON.stringify(sample), (b.enabled ?? t.enabled) ? 1 : 0, t.id);
+        live.invalidate('mail:' + t.id, req.user.name || req.user.email);
+        res.json({ template: tplView(loadTemplate('id', t.id)) });
+      } catch (e) { next(e); }
+    });
+    api.post('/mail/templates/:id/blocks', gate, rbac.requirePerm('mail.templates'), (req, res, next) => {
+      try { res.json({ block: T.createBlock(req.body.type) }); } catch (e) { next(e); }
+    });
+    api.delete('/mail/templates/:id', gate, rbac.requirePerm('mail.templates'), (req, res, next) => {
+      try {
+        const t = loadTemplate('id', +req.params.id);
+        if (!t) throw err(404, 'Template not found');
+        if (t.system) throw err(400, 'System templates are used by the CMS and cannot be deleted. You can switch them off.');
+        d().prepare('DELETE FROM mail_templates WHERE id = ?').run(t.id);
+        live.drop('mail:' + t.id, 'This template was deleted');
+        res.json({ ok: true });
+      } catch (e) { next(e); }
+    });
+
+    // Preview document. ?edit=1 shows editor markers and raw {{variables}}; otherwise the sample data is filled in.
+    // A posted design (unsaved changes) can be previewed with POST.
+    const preview = (req, res) => {
+      const t = loadTemplate('id', +req.params.id);
+      if (!t) return res.status(404).end();
+      const edit = req.query.edit === '1';
+      const st = live.state('mail:' + t.id); // includes edits not yet autosaved
+      let sample = t.sample; if (st) { try { sample = JSON.parse(st.sample_text || '{}'); } catch {} }
+      res.set('Cache-Control', 'no-store');
+      res.type('html').send(T.render(st ? st.design : t.design, { site: siteVars(), ...sample }, { edit, subject: st ? st.subject : t.subject, preheader: st ? st.preheader : t.preheader, owner: 'mail:' + t.id }));
+    };
+    app.get('/admin/mail-preview/:id', gate, rbac.requirePerm('mail.templates'), preview);
+
+    api.post('/mail/templates/:id/send-test', gate, rbac.requirePerm('mail.templates'), async (req, res, next) => {
+      try {
+        await live.flush('mail:' + req.params.id);
+        const t = loadTemplate('id', +req.params.id);
+        if (!t) throw err(404, 'Template not found');
+        const to = String(req.body.to || req.user.email);
+        const r = await send(t.key, to, t.sample, { force: true, template: t });
+        if (r.status === 'failed') throw err(400, 'Sending failed: ' + r.error);
+        res.json({ ok: true, ...r, message: r.status === 'sent' ? `Sent to ${to} with the sample data` : 'SMTP is not configured: stored in the mail log.' });
+      } catch (e) { next(e); }
+    });
+
+    // ---------- log ----------
+    api.get('/mail/log', gate, rbac.requirePerm('mail.log'), (_req, res) => {
+      res.json({ log: d().prepare('SELECT id, template_key, to_email, subject, status, error, created_at FROM mail_log ORDER BY id DESC LIMIT 300').all() });
+    });
+    app.get('/admin/mail-log/:id', gate, rbac.requirePerm('mail.log'), (req, res) => {
+      const m = d().prepare('SELECT html FROM mail_log WHERE id = ?').get(+req.params.id);
+      if (!m) return res.status(404).end();
+      res.set('Content-Security-Policy', "default-src 'none'; img-src * data:; style-src 'unsafe-inline'").type('html').send(m.html || '');
+    });
+  },
+};

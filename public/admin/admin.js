@@ -1,0 +1,492 @@
+// Hemweb CMS admin core: API, live collaboration client, forms, router, shell, sign-in.
+(function () {
+  'use strict';
+  var App = window.App = { views: {}, csrf: null, user: null, boot: null, socket: null };
+  var $ = App.$ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = App.$$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  var esc = App.esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  App.money = function (c, cur) { return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: cur || 'EUR' }).format((c || 0) / 100); };
+  App.date = function (s) { if (!s) return '–'; var d = typeof s === 'number' ? new Date(s) : new Date(String(s).replace(' ', 'T') + (String(s).length === 19 ? 'Z' : '')); return isNaN(d) ? s : d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }); };
+  App.debounce = function (fn, ms) { var t; return function () { var a = arguments, s = this; clearTimeout(t); t = setTimeout(function () { fn.apply(s, a); }, ms); }; };
+  App.initials = function (n) { return String(n || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(function (x) { return x[0].toUpperCase(); }).join(''); };
+
+  // ---------- icons (stroke, 24px) ----------
+  var P = {
+    file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', menu: 'M4 6h16M4 12h16M4 18h10', pin: 'M12 17v5M9 3h6l-1 6 3 3H7l3-3z', image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
+    cart: 'M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2', box: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8', card: 'M3 6h18v12H3zM3 10h18', mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+    list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z', users: 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8',
+    shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', key: 'M15 7a4 4 0 1 1-3.9 5H7v3H4v-3H2v-3h9.1A4 4 0 0 1 15 7z', sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+    server: 'M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01', star: 'M12 2l3 7 7 .6-5.3 4.7L18.3 22 12 18l-6.3 4 1.6-7.7L2 9.6 9 9z', text: 'M4 7V4h16v3M9 20h6M12 4v16', grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    megaphone: 'M3 11v3l13 5V6L3 11zM16 9a3 3 0 0 1 0 6', help: 'M9 9a3 3 0 1 1 4 2.8c-.6.3-1 .9-1 1.6V14M12 18h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', home: 'M3 11l9-8 9 8v10H3zM9 21v-6h6v6',
+    plus: 'M12 5v14M5 12h14', trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14', edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    back: 'M15 18l-6-6 6-6', x: 'M18 6L6 18M6 6l12 12', drag: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01', up: 'M18 15l-6-6-6 6', down: 'M6 9l6 6 6-6', copy: 'M8 8h12v12H8zM4 16V4h12',
+    desktop: 'M3 4h18v12H3zM8 20h8M12 16v4', tablet: 'M6 2h12v20H6zM11 18h2', mobile: 'M8 2h8v20H8zM11 18h2', out: 'M9 21H5V3h4M16 17l5-5-5-5M21 12H9', user: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    globe: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20', refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5', indent: 'M3 8l4 4-4 4M11 6h10M11 12h10M11 18h10', outdent: 'M7 8l-4 4 4 4M11 6h10M11 12h10M11 18h10',
+    lock: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', palette: 'M12 22a10 10 0 1 1 10-10c0 2.5-2 3-3.5 3H16a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 22zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01', history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3', link: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1',
+  };
+  App.icon = function (n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || P.file) + '"/></svg>'; };
+
+  // ---------- toasts, modals ----------
+  App.toast = function (msg, kind) {
+    var t = document.createElement('div');
+    t.className = 'toast' + (kind ? ' ' + kind : '');
+    t.textContent = msg;
+    $('#toasts').appendChild(t);
+    setTimeout(function () { t.remove(); }, kind === 'err' ? 6000 : 3500);
+  };
+  App.modal = function (title, body, opts) {
+    opts = opts || {};
+    var o = document.createElement('div');
+    o.className = 'overlay';
+    o.innerHTML = '<div class="modal' + (opts.wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="modal-head"><h2>' + esc(title) + '</h2><button class="icon-btn right" data-close aria-label="Close">' + App.icon('x') + '</button></div><div class="modal-body"></div>' + (opts.foot ? '<div class="modal-foot">' + opts.foot + '</div>' : '') + '</div>';
+    var b = $('.modal-body', o);
+    if (typeof body === 'string') b.innerHTML = body; else if (body) b.appendChild(body);
+    var close = function () { o.remove(); document.removeEventListener('keydown', onKey); if (opts.onClose) opts.onClose(); };
+    var onKey = function (e) { if (e.key === 'Escape') close(); };
+    o.addEventListener('mousedown', function (e) { if (e.target === o || e.target.closest('[data-close]')) close(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(o);
+    var f = $('input, select, textarea, button:not([data-close])', b); if (f) setTimeout(function () { f.focus(); }, 30);
+    return { el: o, body: b, close: close };
+  };
+  App.confirm = function (text, okLabel, danger) {
+    return new Promise(function (resolve) {
+      var m = App.modal('Please confirm', '<p>' + esc(text) + '</p>', { foot: '<button class="btn" data-close>Cancel</button><button class="btn ' + (danger ? 'btn-red' : 'btn-dark') + '" data-ok>' + esc(okLabel || 'OK') + '</button>', onClose: function () { resolve(false); } });
+      $('[data-ok]', m.el).addEventListener('click', function () { resolve(true); m.el.remove(); });
+    });
+  };
+  App.prompt = function (title, fields, okLabel) {
+    return new Promise(function (resolve) {
+      var html = '<form class="form">' + fields.map(function (f) {
+        return '<label class="field"><span>' + esc(f.label) + '</span>' + (f.options ? '<select name="' + f.name + '">' + f.options.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(f.value) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>'
+          : '<input name="' + f.name + '" type="' + (f.type || 'text') + '" value="' + esc(f.value || '') + '"' + (f.required ? ' required' : '') + ' placeholder="' + esc(f.placeholder || '') + '">') + (f.hint ? '<small>' + esc(f.hint) + '</small>' : '') + '</label>';
+      }).join('') + '<button hidden></button></form>';
+      var m = App.modal(title, html, { foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-red" data-ok>' + esc(okLabel || 'Save') + '</button>', onClose: function () { resolve(null); } });
+      var form = $('form', m.el);
+      var done = function (e) { if (e) e.preventDefault(); if (!form.reportValidity()) return; var out = {}; new FormData(form).forEach(function (v, k) { out[k] = v; }); m.el.remove(); resolve(out); };
+      form.addEventListener('submit', done); $('[data-ok]', m.el).addEventListener('click', done);
+    });
+  };
+
+  // ---------- API ----------
+  App.api = function (method, path, body, opts) {
+    var headers = { Accept: 'application/json' };
+    if (App.csrf) headers['X-CSRF-Token'] = App.csrf;
+    var init = { method: method, headers: headers, credentials: 'same-origin' };
+    if (body instanceof FormData) init.body = body;
+    else if (body !== undefined) { headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
+    return fetch('/admin/api' + path, init).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401 && !(opts && opts.quiet)) { App.signedOut(); }
+        if (!r.ok) { var e = new Error(j.error || r.statusText); e.status = r.status; e.data = j; throw e; }
+        return j;
+      });
+    });
+  };
+  App.busy = function (btn, p) { if (btn) btn.classList.add('busy'); return Promise.resolve(p).finally(function () { if (btn) btn.classList.remove('busy'); }); };
+  App.fail = function (e) { App.toast(e.message || String(e), 'err'); throw e; };
+  App.can = function (perm) { var p = (App.user && App.user.permissions) || []; return p.indexOf('*') >= 0 || p.indexOf(perm) >= 0; };
+
+  // ---------- live collaboration ----------
+  var lives = {};
+  function ack(ev, data) {
+    return new Promise(function (resolve, reject) {
+      if (!App.socket || !App.socket.connected) return reject(new Error('Not connected – changes will be sent once the connection is back'));
+      App.socket.timeout(10000).emit(ev, data, function (err, r) {
+        if (err) return reject(new Error('The server did not answer in time'));
+        if (r && r.error) { var e = new Error(r.error); e.status = r.status; return reject(e); }
+        resolve(r);
+      });
+    });
+  }
+  /**
+   * A live document. Handlers: op(op, info), reset(state, info), presence(peers), stored(), error(e), closed(reason)
+   * The DOM is the optimistic layer; `state` always follows the server order.
+   */
+  function Live(docId, handlers) { this.doc = docId; this.h = handlers || {}; this.state = null; this.version = 0; this.peers = []; this.focusPath = null; lives[docId] = this; }
+  Live.prototype.join = function (seed) {
+    var self = this;
+    return ack('doc:join', { doc: this.doc, seed: seed }).then(function (r) {
+      self.state = r.state; self.version = r.version; self.peers = r.peers || []; self.me = r.you; self.color = r.color;
+      self.joined = true;
+      if (self.h.presence) self.h.presence(self.peers);
+      return self;
+    });
+  };
+  Live.prototype.op = function (op) {
+    var self = this;
+    self.pending = (self.pending || 0) + 1;
+    if (self.h.saving) self.h.saving(true);
+    return ack('doc:op', { doc: this.doc, op: op }).then(function (r) {
+      self.state = HemwebOps.apply(self.state, r.op);
+      self.version = r.version;
+      if (self.h.op) self.h.op(r.op, { self: true });
+      return r;
+    }).catch(function (e) {
+      if (self.h.error) self.h.error(e); else App.toast(e.message, 'err');
+      if (e.status !== 423 && e.status !== 429) self.resync();
+      throw e;
+    }).finally(function () { self.pending--; if (self.h.saving) self.h.saving(self.pending > 0); });
+  };
+  Live.prototype.set = function (path, v) { return this.op({ t: 'set', path: path, v: v }); };
+  Live.prototype.focus = function (path) {
+    var self = this;
+    self.focusPath = path;
+    clearInterval(self.keep);
+    if (App.socket) App.socket.emit('doc:focus', { doc: this.doc, path: path });
+    if (path) self.keep = setInterval(function () { if (App.socket) App.socket.emit('doc:focus', { doc: self.doc, path: self.focusPath }); }, 15000);
+  };
+  Live.prototype.remote = function (m) {
+    if (m.version <= this.version) return;
+    try { this.state = HemwebOps.apply(this.state, m.op); } catch (e) { return this.resync(); }
+    this.version = m.version;
+    if (this.h.op) this.h.op(m.op, { by: m.by });
+  };
+  Live.prototype.resync = function () {
+    var self = this;
+    return ack('doc:join', { doc: this.doc }).then(function (r) {
+      self.state = r.state; self.version = r.version; self.peers = r.peers || [];
+      if (self.h.reset) self.h.reset(self.state, { resync: true });
+      if (self.h.presence) self.h.presence(self.peers);
+    }).catch(function () {});
+  };
+  Live.prototype.leave = function () {
+    clearInterval(this.keep);
+    delete lives[this.doc];
+    if (App.socket && App.socket.connected) App.socket.emit('doc:leave', { doc: this.doc });
+  };
+  Live.prototype.others = function () { var me = this.me; return this.peers.filter(function (p) { return p.sid !== me; }); };
+  Live.prototype.render = function (block) { return ack('doc:render', { doc: this.doc, block: block }); };
+  App.Live = Live;
+  App.liveDocs = lives;
+
+  function connectSocket() {
+    if (App.socket) return;
+    var s = App.socket = io({ transports: ['websocket', 'polling'] });
+    s.on('connect', function () {
+      setConn('ok');
+      Object.keys(lives).forEach(function (k) { if (lives[k].joined) lives[k].resync(); });
+    });
+    s.on('disconnect', function () { setConn('off'); });
+    s.on('connect_error', function (e) { setConn('off'); if (/unauthorized/.test(e.message)) App.signedOut(); });
+    s.on('session:ended', function () { App.signedOut('Your session ended. Please sign in again.'); });
+    s.on('doc:op', function (m) { var l = lives[m.doc]; if (l) l.remote(m); });
+    s.on('doc:reset', function (m) {
+      var l = lives[m.doc]; if (!l) return;
+      l.state = m.state; l.version = m.version;
+      if (l.h.reset) l.h.reset(m.state, m);
+      if (m.saved && m.by) App.toast('Saved by ' + m.by, 'info');
+      else if (m.by) App.toast(m.by + ' changed this outside the editor; you now see the latest version', 'info');
+    });
+    s.on('doc:presence', function (m) { var l = lives[m.doc]; if (!l) return; l.peers = m.peers; if (l.h.presence) l.h.presence(m.peers); });
+    s.on('doc:stored', function (m) { var l = lives[m.doc]; if (l && l.h.stored) l.h.stored(m); });
+    s.on('doc:error', function (m) { App.toast(m.error, 'err'); });
+    s.on('doc:closed', function (m) { var l = lives[m.doc]; if (!l) return; delete lives[m.doc]; if (l.h.closed) l.h.closed(m.reason); else App.toast(m.reason, 'err'); });
+    ['page:changed', 'fixed:changed', 'nav:changed', 'order:created', 'order:updated', 'roles:changed', 'analytics:live', 'theme:changed'].forEach(function (ev) {
+      s.on(ev, function (m) {
+        if (ev === 'order:created') App.toast('New order ' + m.number + ' (' + App.money(m.total_cents) + ')', 'info');
+        if (ev === 'roles:changed') App.refreshBoot();
+        if (ev === 'theme:changed') App.toast(m.by + ' switched the site to the ' + m.name + ' theme', 'info');
+        if (App.onEvent) App.onEvent(ev, m);
+      });
+    });
+  }
+  function setConn(state) {
+    App.conn = state;
+    $$('[data-conn]').forEach(function (d) { d.className = 'dot' + (state === 'off' ? ' off' : ''); d.title = state === 'off' ? 'Offline – reconnecting' : 'Live'; });
+  }
+
+  /** Avatars of the other people in a document */
+  App.avatars = function (peers, meSid) {
+    var seen = {};
+    return (peers || []).filter(function (p) { if (p.sid === meSid || seen[p.userId + p.sid]) return false; seen[p.userId + p.sid] = 1; return true; })
+      .map(function (p) { return '<span class="avatar" style="--c:' + esc(p.color) + '" title="' + esc(p.name) + ' is here">' + esc(App.initials(p.name)) + '</span>'; }).join('');
+  };
+
+  /**
+   * Binds inputs with data-bind="path.to.value" to a live document.
+   * Typing is shared live with everyone in the document; a field someone is typing in is locked for others.
+   * Inputs with data-secret are never shared.
+   */
+  App.bindForm = function (root, live, opts) {
+    opts = opts || {};
+    var pathOf = function (el) { return el.getAttribute('data-bind').split('.').map(function (s) { return /^\d+$/.test(s) ? +s : s; }); };
+    var read = function (el) {
+      if (el.type === 'checkbox' && el.hasAttribute('data-bind-array')) {
+        return $$('[data-bind="' + el.getAttribute('data-bind') + '"]', root).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+      }
+      if (el.type === 'checkbox') return el.checked;
+      if (el.type === 'number') return el.value === '' ? null : +el.value;
+      if (el.hasAttribute('data-int')) return el.value === '' ? null : +el.value;
+      return el.value;
+    };
+    var write = function (el, v) {
+      if (el.type === 'checkbox' && el.hasAttribute('data-bind-array')) el.checked = Array.isArray(v) && v.indexOf(el.value) >= 0;
+      else if (el.type === 'checkbox') el.checked = !!v;
+      else el.value = v == null ? '' : v;
+    };
+    var fill = function (only) {
+      $$('[data-bind]', root).forEach(function (el) {
+        if (el.hasAttribute('data-secret')) return;
+        if (only && !HemwebOps.overlaps(pathOf(el), only)) return;
+        if (document.activeElement === el && !only) return;
+        var v = HemwebOps.get(live.state, pathOf(el));
+        if (document.activeElement === el) return;
+        var before = el.type === 'checkbox' ? el.checked : el.value;
+        write(el, v);
+        var after = el.type === 'checkbox' ? el.checked : el.value;
+        if (only && before !== after) { var f = el.closest('.field') || el; f.classList.remove('flash'); void f.offsetWidth; f.classList.add('flash'); }
+      });
+      if (opts.change) opts.change(live.state);
+    };
+    var timers = new WeakMap();
+    var send = function (el) {
+      var path = pathOf(el);
+      live.set(path, read(el)).catch(function () {});
+    };
+    root.addEventListener('input', function (e) {
+      var el = e.target.closest('[data-bind]'); if (!el || el.hasAttribute('data-secret')) return;
+      clearTimeout(timers.get(el));
+      timers.set(el, setTimeout(function () { send(el); }, el.type === 'checkbox' || el.tagName === 'SELECT' ? 0 : 160));
+      if (opts.dirty) opts.dirty();
+    });
+    root.addEventListener('change', function (e) {
+      var el = e.target.closest('[data-bind]'); if (!el || el.hasAttribute('data-secret')) return;
+      clearTimeout(timers.get(el)); send(el);
+    });
+    root.addEventListener('focusin', function (e) { var el = e.target.closest('[data-bind]'); if (el && !el.hasAttribute('data-secret')) live.focus(pathOf(el)); });
+    root.addEventListener('focusout', function (e) { var el = e.target.closest('[data-bind]'); if (el) { clearTimeout(timers.get(el)); if (!el.hasAttribute('data-secret') && el.type !== 'checkbox') send(el); live.focus(null); } });
+    var presence = function (peers) {
+      $$('.field.peer', root).forEach(function (f) { f.classList.remove('peer'); f.style.removeProperty('--peer'); var t = $('.peer-tag', f); if (t) t.remove(); });
+      $$('[data-bind][data-locked]', root).forEach(function (el) { el.removeAttribute('data-locked'); el.readOnly = false; el.disabled = !!el._disabled; });
+      (peers || []).forEach(function (p) {
+        if (p.sid === live.me || !p.focus) return;
+        $$('[data-bind]', root).forEach(function (el) {
+          if (el.getAttribute('data-bind') !== p.focus.join('.')) return;
+          var f = el.closest('.field') || el.parentNode;
+          f.classList.add('peer'); f.style.setProperty('--peer', p.color);
+          if (!$('.peer-tag', f)) { var t = document.createElement('span'); t.className = 'peer-tag'; t.textContent = p.name; f.appendChild(t); }
+          el.setAttribute('data-locked', '1');
+          if (el.type === 'checkbox' || el.tagName === 'SELECT') { el._disabled = el.disabled; el.disabled = true; } else el.readOnly = true;
+        });
+      });
+      if (opts.presence) opts.presence(peers);
+    };
+    fill();
+    return { fill: fill, presence: presence, op: function (op) { fill(op.t === 'set' ? op.path : null); } };
+  };
+
+  /**
+   * Opens a shared form document (form:<name>:<key>) seeded with `values`.
+   * Returns { live, binder } after joining. Others' unsaved edits come back in live.state.
+   */
+  App.liveForm = function (docId, root, values, opts) {
+    opts = opts || {};
+    var binder;
+    var live = new Live(docId, {
+      op: function (op, info) { if (binder) binder.op(op); if (opts.op) opts.op(op, info); },
+      reset: function (st, m) { if (binder) binder.fill(); if (opts.reset) opts.reset(st, m); },
+      presence: function (p) { if (binder) binder.presence(p); var a = opts.avatars && $(opts.avatars); if (a) a.innerHTML = App.avatars(p, live.me); },
+      closed: function (r) { App.toast(r, 'err'); },
+    });
+    App.onLeave(function () { live.leave(); });
+    return live.join(values).then(function () {
+      binder = App.bindForm(root, live, opts);
+      binder.presence(live.peers);
+      var a = opts.avatars && $(opts.avatars); if (a) a.innerHTML = App.avatars(live.peers, live.me);
+      if (JSON.stringify(live.state) !== JSON.stringify(values) && live.others().length) {
+        var note = document.createElement('p'); note.className = 'unsaved-note';
+        note.textContent = 'Someone else is editing this form: you see their changes that are not saved yet.';
+        root.insertBefore(note, root.firstChild);
+      }
+      return { live: live, binder: binder, saved: function (state) { if (App.socket) App.socket.emit('form:saved', { doc: docId, state: state }); } };
+    }).catch(function (e) {
+      App.toast('Live editing unavailable: ' + e.message, 'err');
+      // degrade: plain form without live sync
+      live.state = values; binder = App.bindForm(root, { state: values, set: function (p, v) { HemwebOps.apply(values, { t: 'set', path: p, v: v }); return Promise.resolve(); }, focus: function () {} }, opts);
+      return { live: live, binder: binder, saved: function () {} };
+    });
+  };
+
+  // ---------- router ----------
+  var leaveFns = [];
+  App.onLeave = function (fn) { leaveFns.push(fn); };
+  function runLeave() { var l = leaveFns; leaveFns = []; l.forEach(function (f) { try { f(); } catch (e) {} }); }
+  App.go = function (hash) { if (location.hash === hash) route(); else location.hash = hash; };
+  function parseHash() {
+    var h = location.hash.replace(/^#\/?/, '');
+    var q = {}, i = h.indexOf('?');
+    if (i >= 0) { new URLSearchParams(h.slice(i + 1)).forEach(function (v, k) { q[k] = v; }); h = h.slice(0, i); }
+    var parts = h.split('/').filter(Boolean).map(decodeURIComponent);
+    return { name: parts[0] || 'dashboard', args: parts.slice(1), query: q };
+  }
+  function route() {
+    runLeave();
+    var r = parseHash();
+    if (!App.user) return showLogin(r.query.error);
+    if (r.name === 'login') return App.go('#/');
+    var view = App.views[r.name];
+    if (!view) return App.go('#/');
+    if (view.full) { // full screen views (visual editor)
+      $('#app').innerHTML = '';
+      return Promise.resolve(view.render.apply(null, [$('#app')].concat(r.args, [r.query]))).catch(showError);
+    }
+    shell(r.name);
+    var c = $('#content');
+    $('#title').textContent = view.title || '';
+    $('#top-actions').innerHTML = '';
+    c.innerHTML = '<p class="muted">Loading…</p>';
+    Promise.resolve(view.render.apply(null, [c].concat(r.args, [r.query]))).catch(showError);
+  }
+  function showError(e) { var c = $('#content') || $('#app'); if (e && e.status === 401) return; c.innerHTML = '<div class="card"><h2>Could not load this page</h2><p class="muted">' + esc(e && e.message) + '</p></div>'; }
+  App.setTitle = function (t, actions) { var h = $('#title'); if (h) h.textContent = t; if (actions !== undefined) $('#top-actions').innerHTML = actions; };
+  window.addEventListener('hashchange', route);
+
+  // ---------- shell ----------
+  function shell(active) {
+    var app = $('#app');
+    if (!$('#content', app)) {
+      app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="main"><header class="top"><button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">' + App.icon('menu') + '</button><h1 id="title"></h1><div class="row right" id="top-actions"></div><span class="dot" data-conn title="Live"></span></header><div class="content" id="content"></div></div></div>';
+      $('#menu-btn').addEventListener('click', function () { $('#side').classList.toggle('open'); });
+      setConn(App.conn || 'ok');
+    }
+    var groups = { Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'shop-settings'], Mail: ['mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'settings', 'system'] };
+    var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b>' + esc(App.boot.site.name || 'Hemweb CMS') + '</b><small>Hemweb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
+    html += '<a class="nav' + (active === 'dashboard' ? ' on' : '') + '" href="#/">' + App.icon('home') + 'Dashboard</a>';
+    Object.keys(groups).forEach(function (g) {
+      var items = secs.filter(function (s) { return groups[g].indexOf(s.id) >= 0; });
+      if (!items.length) return;
+      html += '<div class="grp">' + g + '</div>' + items.map(function (s) { return '<a class="nav' + (active === s.id ? ' on' : '') + '" href="#/' + s.id + '">' + App.icon(s.icon) + esc(s.label) + (s.id === 'orders' && App.toHandle ? '<span class="badge-n">' + App.toHandle + '</span>' : '') + '</a>'; }).join('');
+    });
+    var other = secs.filter(function (s) { return !Object.keys(groups).some(function (g) { return groups[g].indexOf(s.id) >= 0; }); });
+    if (other.length) html += '<div class="grp">Modules</div>' + other.map(function (s) { return '<a class="nav' + (active === s.id ? ' on' : '') + '" href="#/' + s.id + '">' + App.icon(s.icon) + esc(s.label) + '</a>'; }).join('');
+    html += '</nav><div class="side-foot"><a href="#/account">' + esc(App.user.name || App.user.email) + '</a> · <span class="muted">' + esc(App.user.role) + '</span><div class="row" style="margin-top:.5rem"><a href="/" target="_blank" rel="noopener">View site ↗</a><a href="#" id="logout" class="right">Sign out</a></div></div>';
+    $('#side').innerHTML = html;
+    $('#side').classList.remove('open');
+    $('#logout').addEventListener('click', function (e) { e.preventDefault(); App.api('POST', '/auth/logout').finally(function () { App.signedOut(); }); });
+  }
+
+  App.refreshBoot = function () {
+    return App.api('GET', '/bootstrap').then(function (b) { App.boot = b; App.user = b.user; App.csrf = b.csrf; });
+  };
+  App.signedOut = function (msg) {
+    if (!App.user && !msg) return;
+    App.user = null; App.csrf = null;
+    if (App.socket) { App.socket.disconnect(); App.socket = null; }
+    Object.keys(lives).forEach(function (k) { delete lives[k]; });
+    runLeave();
+    showLogin(msg);
+  };
+
+  // ---------- sign in ----------
+  var PROVIDER_ICONS = {
+    google: '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.6 12.2c0-.8-.1-1.5-.2-2.2H12v4.3h6a5 5 0 0 1-2.2 3.3v2.7h3.5c2.1-1.9 3.3-4.7 3.3-8.1z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.5-2.7c-1 .7-2.3 1.1-3.8 1.1a6.6 6.6 0 0 1-6.2-4.6H2.2v2.8A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.1a6.6 6.6 0 0 1 0-4.2V7.1H2.2a11 11 0 0 0 0 9.8z"/><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.3 1.7l3.1-3.1A11 11 0 0 0 2.2 7.1l3.6 2.8C6.6 7.3 9 5.4 12 5.4z"/></svg>',
+    microsoft: '<svg viewBox="0 0 24 24"><path fill="#F25022" d="M2 2h9.5v9.5H2z"/><path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/><path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/></svg>',
+    apple: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9a4.8 4.8 0 0 0-3.8-2c-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9a5 5 0 0 0-4.2 2.6c-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.6 1.2-.1 1.7-.8 3.2-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.3 3-2.5.9-1.4 1.3-2.8 1.3-2.8s-2.9-1.1-2.9-4.2zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>',
+  };
+  App.providerIcon = function (id) { return PROVIDER_ICONS[id] || ''; };
+  var fb = null;
+  App.firebaseSignIn = function (cfg, provider) {
+    var load = window.HemwebFirebase ? Promise.resolve() : new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = '/admin/assets/vendor/firebase-auth.js'; s.onload = res; s.onerror = function () { rej(new Error('Could not load Firebase')); }; document.head.appendChild(s);
+    });
+    return load.then(function () {
+      var F = window.HemwebFirebase;
+      if (!fb) fb = F.getAuth(F.initializeApp(cfg.config));
+      var p = provider === 'google' ? new F.GoogleAuthProvider() : new F.OAuthProvider(provider === 'microsoft' ? 'microsoft.com' : 'apple.com');
+      if (provider === 'apple') { p.addScope('email'); p.addScope('name'); }
+      if (provider !== 'google') p.addScope('email');
+      return F.signInWithPopup(fb, p);
+    }).then(function (res) { return res.user.getIdToken(true).then(function (t) { window.HemwebFirebase.signOut(fb); return t; }); });
+  };
+
+  function showLogin(message) {
+    runLeave();
+    var app = $('#app');
+    app.innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>Hemweb CMS</strong><span>Sign in to manage your website</span></div></div>' +
+      (message ? '<p class="unsaved-note" style="margin-bottom:1rem">' + esc(message) + '</p>' : '') +
+      '<div id="providers"></div><form class="form" id="login-form" hidden><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="username" required></label>' +
+      '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>' +
+      '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="login-err"></p><button class="btn btn-red" style="min-height:2.8rem">Sign in</button>' +
+      '<p class="small muted" style="margin:0">Your password is hashed in this browser before it is sent.</p></form></div></div>';
+    if (location.hash.indexOf('#/login') === 0) history.replaceState(null, '', '#/');
+    Promise.all([App.api('GET', '/auth/providers', undefined, { quiet: true }), App.api('GET', '/auth/params', undefined, { quiet: true })]).then(function (r) {
+      var prov = r[0], params = r[1], form = $('#login-form');
+      if (!form) return; // the screen changed in the meantime
+      form.hidden = !prov.password;
+      var box = $('#providers');
+      if (prov.buttons.length) {
+        box.innerHTML = '<div class="providers">' + prov.buttons.map(function (b) {
+          return '<button type="button" class="provider-btn" data-p="' + esc(b.id) + '" data-via="' + esc(b.via) + '">' + App.providerIcon(b.id) + 'Continue with ' + esc(b.label) + '</button>';
+        }).join('') + '</div>' + (prov.password ? '<div class="or">or with your password</div>' : '');
+        box.addEventListener('click', function (e) {
+          var b = e.target.closest('[data-p]'); if (!b) return;
+          var id = b.getAttribute('data-p');
+          if (b.getAttribute('data-via') === 'oidc') { location.href = '/admin/auth/start/' + encodeURIComponent(id); return; }
+          App.busy(b, App.firebaseSignIn(prov.firebase, id).then(function (token) { return App.api('POST', '/auth/firebase', { idToken: token }, { quiet: true }); })
+            .then(start).catch(function (err) { App.toast(err.message, 'err'); }));
+        });
+      }
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var err = $('#login-err'); err.hidden = true;
+        var fd = new FormData(form), btn = $('button', form);
+        App.busy(btn, HemwebHash(fd.get('password'), params).then(function (hash) {
+          return App.api('POST', '/auth/login', { email: fd.get('email'), hash: hash }, { quiet: true });
+        }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
+      });
+    });
+  }
+
+  function start() {
+    return App.refreshBoot().then(function () {
+      connectSocket();
+      route();
+    });
+  }
+  App.start = start;
+
+  // ---------- media picker (used by the editor and forms) ----------
+  App.pickMedia = function () {
+    return new Promise(function (resolve) {
+      var m = App.modal('Choose an image', '<div class="drop" id="pick-drop">Drop images here or <label class="btn btn-sm">upload<input type="file" accept="image/*" multiple hidden></label></div><div class="media-grid" id="pick-grid" style="margin-top:1rem"></div>',
+        { wide: true, foot: '<button class="btn" data-close>Cancel</button>', onClose: function () { resolve(null); } });
+      var grid = $('#pick-grid', m.el);
+      var load = function () {
+        App.api('GET', '/media').then(function (r) {
+          grid.innerHTML = r.media.map(function (x) { return '<button class="media-tile" data-url="' + esc(x.url) + '"><img src="' + esc(x.url) + '" alt="' + esc(x.alt) + '" loading="lazy"><div class="meta">' + esc(x.original || x.filename) + '</div></button>'; }).join('') || '<p class="muted">No images yet.</p>';
+        });
+      };
+      grid.addEventListener('click', function (e) { var t = e.target.closest('[data-url]'); if (t) { m.el.remove(); resolve(t.getAttribute('data-url')); } });
+      App.uploader($('#pick-drop', m.el), function (saved) { if (saved.length === 1) { m.el.remove(); resolve(saved[0].url); } else load(); });
+      load();
+    });
+  };
+  App.uploader = function (drop, done) {
+    var send = function (files) {
+      if (!files.length) return;
+      var fd = new FormData(); Array.prototype.forEach.call(files, function (f) { fd.append('files', f); });
+      drop.classList.add('over');
+      App.api('POST', '/media', fd).then(function (r) {
+        r.rejected.forEach(function (x) { App.toast(x.name + ': ' + x.reason, 'err'); });
+        if (r.saved.length) App.toast(r.saved.length + ' image(s) uploaded');
+        done(r.saved);
+      }).catch(function (e) { App.toast(e.message, 'err'); }).finally(function () { drop.classList.remove('over'); });
+    };
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+    drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('over'); send(e.dataTransfer.files); });
+    var input = $('input[type=file]', drop); if (input) input.addEventListener('change', function () { send(input.files); input.value = ''; });
+  };
+
+  // ---------- boot ----------
+  document.addEventListener('DOMContentLoaded', function () {
+    App.api('GET', '/auth/me', undefined, { quiet: true }).then(function (r) { App.csrf = r.csrf; return start(); }).catch(function () {
+      var q = parseHash().query;
+      // a brand-new installation shows the setup wizard instead of the sign-in form
+      App.api('GET', '/setup/status', undefined, { quiet: true }).then(function (st) {
+        if (st.needed && App.showSetup) App.showSetup(st); else showLogin(q.error);
+      }).catch(function () { showLogin(q.error); });
+    });
+  });
+})();
