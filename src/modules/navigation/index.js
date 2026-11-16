@@ -4,6 +4,7 @@ const db = require('../../core/db');
 const rbac = require('../../core/rbac');
 const { safeUrl } = require('../../core/security');
 const pages = require('../pages');
+const i18n = require('../../core/i18n');
 
 const MAX_DEPTH = 3;
 
@@ -16,17 +17,26 @@ function rawTree(menu) {
 }
 
 // Tree for rendering: hrefs resolved, unpublished pages hidden (shown dimmed in edit mode)
-function resolved(menu, { currentPath = '/', edit = false } = {}) {
+// With `lang`, page links go to that language's translation (left out when there is none).
+function resolved(menu, { currentPath = '/', edit = false, lang = null } = {}) {
   const list = pages.all();
   const map = pages.paths(list);
   const status = new Map(list.map(p => [p.id, p.status]));
+  const target = (id) => {
+    if (!lang) return id;
+    const t = pages.translations(id).find(x => x.lang === lang);
+    return t ? t.id : null;
+  };
   const walk = (items) => items.map(it => {
-    const href = it.type === 'page' ? map.get(it.page_id) : it.url;
+    const pid = it.type === 'page' ? target(it.page_id) : null;
+    const href = it.type === 'page' ? (pid && map.get(pid)) : it.url;
     if (!href) return null;
-    const hidden = it.type === 'page' && status.get(it.page_id) !== 'published';
+    const hidden = it.type === 'page' && status.get(pid) !== 'published';
     if (hidden && !edit) return null;
     const children = walk(it.children);
-    const active = href === currentPath || (href !== '/' && currentPath.startsWith(href + '/'));
+    // home links ("/", "/en") are only active on the home page itself
+    const home = href === '/' || (/^\/[a-z]{2}$/.test(href) && i18n.languages().includes(href.slice(1)));
+    const active = href === currentPath || (!home && currentPath.startsWith(href + '/'));
     return { label: it.label, href, new_tab: it.new_tab, active, hidden, children, open: active || children.some(c => c.active || c.open) };
   }).filter(Boolean);
   return walk(rawTree(menu));
@@ -38,6 +48,7 @@ module.exports = {
   permissions: { 'nav.manage': 'Manage navigation menus' },
   admin: [{ id: 'navigation', label: 'Navigation', icon: 'menu', perm: 'nav.manage', order: 15 }],
   resolved, rawTree,
+  isEmpty: (menu) => !db.get().prepare('SELECT 1 FROM nav_items WHERE menu = ? LIMIT 1').get(menu),
 
   setup({ api, io, themes, live }) {
     live.registerForm('nav', 'nav.manage');
@@ -45,6 +56,8 @@ module.exports = {
       const fromTheme = themes.active().menus || { main: 'Main menu', footer: 'Footer menu' };
       const inDb = db.get().prepare('SELECT DISTINCT menu FROM nav_items').all().map(r => r.menu);
       const out = { ...fromTheme };
+      // several languages: every menu once per extra language ("main--en")
+      for (const lang of i18n.languages().slice(1)) for (const [key, label] of Object.entries(fromTheme)) out[i18n.keyFor(key, lang)] = `${label} · ${lang.toUpperCase()}`;
       for (const m of inDb) out[m] ||= m;
       return out;
     };

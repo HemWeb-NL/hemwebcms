@@ -8,6 +8,31 @@ const pages = require('../pages');
 const err = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
 const link = (l, cls, f, path) => l && l.url ? `<a class="${cls}" href="${blocks.helpers.esc(l.url)}"${f ? f(path, 'link') : ''}>${blocks.helpers.esc(l.label || 'Read more')}</a>` : (f && f('x') ? `<a class="${cls} cms-empty" href="#"${f(path, 'link')}>+ Button</a>` : '');
 
+// The site's contact details (Settings → Contact details), shared by the contact, map and form blocks
+const ICON = {
+  email: '<path d="M4 6h16v12H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 7l8 6 8-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  phone: '<path d="M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6.1 6.1l1.3-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+  address: '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.5" r="2.5" fill="currentColor"/>',
+  hours: '<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  company: '<path d="M4 20V6l8-3 8 3v14M9 20v-5h6v5M8 9h1M11.5 9h1M15 9h1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+const lines = (v) => { const s = String(v || '').trim(); return (s.includes('\n') ? s.split(/\r?\n/) : s.split(/,\s*/)).map(x => x.trim()).filter(Boolean); };
+const telHref = (p) => 'tel:' + String(p).replace(/[^\d+]/g, '');
+function contactDetails(site, d, h, edit) {
+  const show = Array.isArray(d.show) ? d.show : ['email', 'phone', 'address', 'hours'];
+  const row = (k, label, html) => `<li class="b-contact__${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><div><span class="b-contact__label">${label}</span>${html}</div></li>`;
+  const out = [];
+  if (show.includes('email') && site.email) out.push(row('email', 'Email', `<a href="mailto:${h.esc(site.email)}">${h.esc(site.email)}</a>`));
+  if (show.includes('phone') && site.phone) out.push(row('phone', 'Phone', `<a href="${h.esc(telHref(site.phone))}">${h.esc(site.phone)}</a>`));
+  if (show.includes('address') && site.address) out.push(row('address', 'Address', `<address>${lines(site.address).map(h.esc).join('<br>')}</address>`));
+  if (show.includes('hours') && site.hours) out.push(row('hours', 'Opening hours', `<p>${String(site.hours).trim().split(/\r?\n/).map(h.esc).join('<br>')}</p>`));
+  if (show.includes('company') && (site.company_id || site.vat_id)) out.push(row('company', 'Company details', `<p>${[site.company_id && 'CoC ' + h.esc(site.company_id), site.vat_id && 'VAT ' + h.esc(site.vat_id)].filter(Boolean).join('<br>')}</p>`));
+  const name = show.includes('name') && site.name ? `<p class="b-contact__company">${h.esc(site.name)}</p>` : '';
+  const btns = d.buttons && (site.email || site.phone) ? `<div class="actions">${site.email ? `<a class="btn btn-red" href="mailto:${h.esc(site.email)}">Send an email</a>` : ''}${site.phone ? `<a class="btn btn-ghost-dark" href="${h.esc(telHref(site.phone))}">Call ${h.esc(site.phone)}</a>` : ''}</div>` : '';
+  if (!out.length && !name) return edit ? '<p class="cms-ph">No contact details yet. Fill them in under Settings → Contact details.</p>' : '';
+  return `${name}<ul class="b-contact__list">${out.join('')}</ul>${btns}`;
+}
+
 const BLOCKS = {
   hero: {
     label: 'Hero', icon: 'star', group: 'Layout', description: 'Large heading with intro and button',
@@ -77,6 +102,7 @@ const BLOCKS = {
         { name: 'link', type: 'link', label: 'Link' },
       ] },
       { name: 'tone', type: 'select', label: 'Background', options: [['light', 'Light'], ['slab', 'Grey slab (diagonal)']], default: 'light' },
+      ...blocks.COLLECTION_FIELDS(),
     ],
     defaults: { title: 'What we do', items: [{ title: 'First', text: 'Short description.' }, { title: 'Second', text: 'Short description.' }, { title: 'Third', text: 'Short description.' }] },
     render(d, { f, h }) {
@@ -84,11 +110,124 @@ const BLOCKS = {
       <h3${f(`items.${i}.title`)}>${h.esc(it.title)}</h3>
       <p${f(`items.${i}.text`, 'textarea')}>${h.esc(it.text)}</p>
       ${link(it.link, 'card-link', f, `items.${i}.link`)}
-    </article>`).join('');
+    </article>`);
       return `<section class="sec b-cards${d.tone === 'slab' ? ' sec-slab' : ''}"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
-  <div class="cards">${items}</div>
+  ${h.collection(items, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || 'Cards' })}
+</div></section>`;
+    },
+  },
+
+  contact: {
+    label: 'Contact details', icon: 'mail', group: 'Content', description: 'Email, phone, address and opening hours from the site settings',
+    fields: [
+      { name: '_note', type: 'html', html: '<p class="small muted" style="margin:0">The details come from <a href="#/settings">Settings → Contact details</a>, so they are the same everywhere and change in one place.</p>' },
+      { name: 'title', type: 'text', label: 'Heading' },
+      { name: 'text', type: 'textarea', label: 'Text above the details' },
+      { name: 'show', type: 'checks', label: 'Show', options: [['name', 'Company name'], ['email', 'Email'], ['phone', 'Phone'], ['address', 'Address'], ['hours', 'Opening hours'], ['company', 'Chamber of Commerce and VAT number']], default: ['email', 'phone', 'address', 'hours'] },
+      { name: 'layout', type: 'select', label: 'Layout', options: [['list', 'List with icons'], ['cards', 'Cards next to each other'], ['compact', 'Compact (for the footer)']], default: 'list' },
+      { name: 'buttons', type: 'checkbox', label: 'Buttons to email and call', default: false },
+    ],
+    defaults: { title: 'Contact details', show: ['email', 'phone', 'address', 'hours'], layout: 'list' },
+    render(d, ctx) {
+      const { f, h, site } = ctx;
+      return `<section class="sec b-contact b-contact--${h.esc(d.layout || 'list')}"><div class="wrap${d.layout === 'compact' ? '' : ' wrap-narrow'}">
+  ${d.title || f('title') ? `<h2 class="${d.layout === 'compact' ? 'b-contact__name' : 'sec-title'}"${f('title')}>${h.esc(d.title)}</h2>` : ''}
+  ${d.text || f('text') ? `<p class="sec-lead"${f('text', 'textarea')}>${h.esc(d.text)}</p>` : ''}
+  ${contactDetails(site || {}, d, h, ctx.edit)}
+</div></section>`;
+    },
+  },
+
+  map: {
+    label: 'Map', icon: 'map', group: 'Content', description: 'A map with your address, loaded only after a click (privacy friendly)',
+    fields: [
+      { name: 'title', type: 'text', label: 'Heading' },
+      { name: 'query', type: 'text', label: 'Address or place', hint: 'Leave empty to use the address from the site settings.' },
+      { name: 'provider', type: 'select', label: 'Map', options: [['google', 'Google Maps (by address)'], ['osm', 'OpenStreetMap (by coordinates)']], default: 'google' },
+      { name: 'lat', type: 'text', label: 'OpenStreetMap: latitude', placeholder: '52.0116', max: 20 },
+      { name: 'lng', type: 'text', label: 'OpenStreetMap: longitude', placeholder: '4.3571', max: 20 },
+      { name: 'zoom', type: 'select', label: 'Zoom', options: [['12', 'City'], ['14', 'Neighbourhood'], ['16', 'Street'], ['18', 'Building']], default: '16' },
+      { name: 'height', type: 'select', label: 'Height', options: [['sm', 'Low'], ['md', 'Medium'], ['lg', 'High']], default: 'md' },
+      { name: 'consent', type: 'select', label: 'Loading', options: [['click', 'After a click (no data to the map service before that)'], ['auto', 'Straight away']], default: 'click' },
+      { name: 'details', type: 'checkbox', label: 'Show the contact details on the map', default: true },
+      { name: 'wide', type: 'checkbox', label: 'Full width' },
+    ],
+    defaults: { title: '', provider: 'google', zoom: '16', height: 'md', consent: 'click', details: true },
+    render(d, ctx) {
+      const { f, h, site = {} } = ctx;
+      const q = String(d.query || site.address || '').trim();
+      const lat = parseFloat(d.lat), lng = parseFloat(d.lng), z = Math.max(3, Math.min(19, +d.zoom || 16));
+      const osm = d.provider === 'osm' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+      let src = '', route = '';
+      if (osm) {
+        const span = 360 / Math.pow(2, z) * 1.6;
+        const bbox = [lng - span, lat - span / 2, lng + span, lat + span / 2].map(x => x.toFixed(5)).join(',');
+        src = `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${lat.toFixed(6)},${lng.toFixed(6)}`;
+        route = `https://www.openstreetmap.org/?mlat=${lat.toFixed(6)}&mlon=${lng.toFixed(6)}#map=${z}/${lat.toFixed(5)}/${lng.toFixed(5)}`;
+      } else if (q) {
+        src = `https://maps.google.com/maps?q=${encodeURIComponent(q)}&z=${z}&output=embed`;
+        route = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(q)}`;
+      }
+      const service = osm ? 'OpenStreetMap' : 'Google Maps';
+      const frame = src ? (d.consent === 'auto' && !ctx.edit
+        ? `<iframe src="${h.esc(src)}" title="Map: ${h.esc(q || service)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>`
+        : `<div class="b-map__gate" data-map-src="${h.esc(src)}" data-map-title="Map: ${h.esc(q || service)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.5" r="2.6" fill="currentColor"/></svg><p>${h.esc(q)}</p><button type="button" class="btn btn-red btn-sm" data-map-load>Show the map</button><small>The map is loaded from ${service}, which can place cookies.</small></div>`)
+        : `<div class="b-map__gate"><p>${ctx.edit ? 'Enter an address in the panel, or fill in the address under Settings.' : ''}</p></div>`;
+      return `<section class="sec b-map b-map--${h.esc(d.height || 'md')}"><div class="wrap${d.wide ? ' wrap-wide' : ''}">
+  ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
+  <div class="b-map__box">${frame}
+    ${d.details ? `<aside class="b-map__card card">${contactDetails(site, { show: ['name', 'address', 'phone', 'email'] }, h, false)}${route ? `<a class="btn btn-ghost-dark btn-sm" href="${h.esc(route)}" target="_blank" rel="noopener">Plan a route</a>` : ''}</aside>` : ''}
+  </div>
+</div></section>`;
+    },
+  },
+
+  packages: {
+    label: 'Packages', icon: 'tag', group: 'Content', description: 'Price packages next to each other, one highlighted',
+    fields: [
+      { name: 'title', type: 'text', label: 'Heading' },
+      { name: 'lead', type: 'textarea', label: 'Intro' },
+      { name: 'items', type: 'list', label: 'Packages', max: 8, fields: [
+        { name: 'name', type: 'text', label: 'Name' },
+        { name: 'badge', type: 'text', label: 'Label, e.g. “Most chosen”' },
+        { name: 'price', type: 'text', label: 'Price, e.g. € 49' },
+        { name: 'period', type: 'text', label: 'Per, e.g. / month' },
+        { name: 'text', type: 'textarea', label: 'Short description' },
+        { name: 'features', type: 'textarea', label: 'What is included (one per line, start with - for “not included”)' },
+        { name: 'button', type: 'link', label: 'Button' },
+        { name: 'highlight', type: 'checkbox', label: 'Highlight this package' },
+      ] },
+      { name: 'note', type: 'text', label: 'Small print below the packages' },
+      { name: 'tone', type: 'select', label: 'Background', options: [['light', 'Light'], ['slab', 'Grey slab (diagonal)']], default: 'light' },
+      ...blocks.COLLECTION_FIELDS({ mobile: 'carousel' }),
+    ],
+    defaults: { title: 'Packages', lead: 'Pick what suits you. You can switch at any time.', mobile: 'carousel', items: [
+      { name: 'Start', price: '€ 29', period: '/ month', text: 'For a simple website.', features: 'Hosting and SSL\nWeekly backups\n- Webshop', button: { label: 'Choose Start', url: '/contact' } },
+      { name: 'Business', badge: 'Most chosen', price: '€ 59', period: '/ month', text: 'For growing companies.', features: 'Hosting and SSL\nDaily backups\nWebshop', button: { label: 'Choose Business', url: '/contact' }, highlight: true },
+      { name: 'Pro', price: '€ 119', period: '/ month', text: 'For web applications.', features: 'Own server\nDaily backups\nWebshop\nPriority support', button: { label: 'Choose Pro', url: '/contact' } },
+    ] },
+    render(d, { f, h }) {
+      const items = (d.items || []).map((it, i) => {
+        const feats = String(it.features || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => {
+          const no = /^[-–]/.test(x);
+          return `<li class="${no ? 'is-no' : 'is-yes'}"><svg viewBox="0 0 24 24" aria-hidden="true">${no ? '<path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' : '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'}</svg><span>${no ? '<span class="sr">Not included: </span>' : ''}${h.esc(x.replace(/^[-–]\s*/, ''))}</span></li>`;
+        }).join('');
+        return `<article class="card package${it.highlight ? ' is-featured' : ''}">
+      ${it.badge || f(`items.${i}.badge`) ? `<span class="package__badge"${f(`items.${i}.badge`)}>${h.esc(it.badge)}</span>` : ''}
+      <h3${f(`items.${i}.name`)}>${h.esc(it.name)}</h3>
+      <p class="package__price"><strong${f(`items.${i}.price`)}>${h.esc(it.price)}</strong> <span${f(`items.${i}.period`)}>${h.esc(it.period)}</span></p>
+      ${it.text || f(`items.${i}.text`) ? `<p class="package__text"${f(`items.${i}.text`, 'textarea')}>${h.esc(it.text)}</p>` : ''}
+      <ul class="package__list"${f(`items.${i}.features`, 'textarea')}>${feats}</ul>
+      <div class="package__foot">${link(it.button, it.highlight ? 'btn btn-red' : 'btn btn-ghost-dark', f, `items.${i}.button`)}</div>
+    </article>`;
+      });
+      return `<section class="sec b-packages${d.tone === 'slab' ? ' sec-slab' : ''}"><div class="wrap">
+  ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
+  ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
+  ${h.collection(items, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, cls: 'cards packages', label: d.title || 'Packages' })}
+  ${d.note || f('note') ? `<p class="package__note"${f('note')}>${h.esc(d.note)}</p>` : ''}
 </div></section>`;
     },
   },
@@ -152,7 +291,10 @@ module.exports = {
   permissions: { 'blocks.manage': 'Manage fixed blocks (header, footer and shared blocks)' },
   admin: [{ id: 'fixed', label: 'Fixed blocks', icon: 'pin', perm: 'blocks.manage', order: 20 }],
   blocks: BLOCKS,
-  loadFixed,
+  loadFixed, contactDetails,
+  // maps load in an iframe from Google Maps or OpenStreetMap
+  cspExtras: () => ({ frame: ['https://maps.google.com', 'https://www.google.com', 'https://www.openstreetmap.org'] }),
+  pageFoot: (ctx) => `<script src="/site-assets/blocks.js?v=${encodeURIComponent(ctx.version)}" defer></script>`,
 
   setup({ app, api, io, live, render }) {
     const d = () => db.get();

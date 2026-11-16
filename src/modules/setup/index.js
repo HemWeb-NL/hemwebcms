@@ -12,6 +12,7 @@ const db = require('../../core/db');
 const config = require('../../core/config');
 const security = require('../../core/security');
 const themes = require('../../core/themes');
+const hemweb = require('../hemweb');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ''));
@@ -23,6 +24,8 @@ function needed() {
 }
 function begin(log = console.log) {
   if (!needed()) return;
+  // Installed by HemWeb: the code is the token in the owner's welcome link (/setup?token=…)
+  if (hemweb.managed()) { code = process.env.SETUP_TOKEN; log('\n  Hemweb CMS is not set up yet: open the setup link from the HemWeb welcome email.\n'); return; }
   const raw = crypto.randomBytes(5).toString('hex').toUpperCase(); // 10 hex chars
   code = raw.slice(0, 5) + '-' + raw.slice(5);
   try { fs.writeFileSync(codeFile(), code + '\n', { mode: 0o600 }); } catch {}
@@ -35,6 +38,7 @@ function begin(log = console.log) {
 }
 function checkCode(given) {
   if (!code || typeof given !== 'string') return false;
+  if (hemweb.managed()) { const a = Buffer.from(given.trim()), b = Buffer.from(code); return a.length === b.length && crypto.timingSafeEqual(a, b); }
   const a = Buffer.from(given.trim().toUpperCase()), b = Buffer.from(code);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
@@ -56,6 +60,7 @@ module.exports = {
         presets: (t.presets || []).map(p => ({ id: p.id, name: p.name, style: p.style, traits: p.traits, dark: p.dark, fonts: p.fonts, shape: p.shape, tokens: p.tokens })),
         default_preset: t.defaultPreset,
         modules: modules.info().filter(m => !m.core).map(m => ({ id: m.id, name: m.name, description: m.description })),
+        hemweb: hemweb.wizardInfo(),
       });
     });
 
@@ -96,19 +101,29 @@ module.exports = {
             const content = JSON.stringify(blocks.normalize([{ type: 'hero', data: { title: name, lead: String(s.tagline || ''), style: 'dark' } }, { type: 'richtext', data: { html: '<p>Welcome! Sign in at /admin and click this text to start editing.</p>' } }]));
             homeId = d.prepare("INSERT INTO pages (slug, title, status, draft, published, published_at) VALUES ('home','Home','published',?,?,datetime('now'))").run(content, content).lastInsertRowid;
             d.prepare("INSERT INTO nav_items (menu, label, page_id, sort) VALUES ('main','Home',?,0)").run(homeId);
-            const empty = JSON.stringify(blocks.normalize([{ type: 'richtext', data: { html: `<p>${security.esc(name)}</p>`, width: 'wide' } }]));
+            // a contact page with the contact form, the details from this wizard and a map
+            const contact = JSON.stringify(blocks.normalize([
+              { type: 'hero', data: { eyebrow: 'Contact', title: 'Get in touch', lead: 'Send us a message, we will get back to you soon.', style: 'light' } },
+              { type: 'form', data: { form: 'contact', title: 'Send us a message', aside: 'contact', style: 'card' } },
+              ...(String(s.address || '').trim() ? [{ type: 'map', data: { provider: 'google', zoom: '16', height: 'md', consent: 'click', details: false } }] : []),
+            ]));
+            const contactId = d.prepare("INSERT INTO pages (slug, title, status, sort, draft, published, published_at) VALUES ('contact','Contact','published',1,?,?,datetime('now'))").run(contact, contact).lastInsertRowid;
+            d.prepare("INSERT INTO nav_items (menu, label, page_id, sort) VALUES ('main','Contact',?,1)").run(contactId);
+            // the footer shows the contact details from the settings, so they stay the same everywhere
+            const foot = JSON.stringify(blocks.normalize([{ type: 'contact', data: { title: '', show: ['name', 'address', 'email', 'phone'], layout: 'compact' } }]));
             for (const [key, label] of [['announcement', 'Announcement bar'], ['footer', 'Footer']])
-              d.prepare('INSERT OR IGNORE INTO fixed_blocks (key, name, draft, published) VALUES (?,?,?,?)').run(key, label, key === 'footer' ? empty : '[]', key === 'footer' ? empty : '[]');
+              d.prepare('INSERT OR IGNORE INTO fixed_blocks (key, name, draft, published) VALUES (?,?,?,?)').run(key, label, key === 'footer' ? foot : '[]', key === 'footer' ? foot : '[]');
           }
           db.setSetting('site', { name, tagline: String(s.tagline || '').slice(0, 300), email: String(s.email || '').slice(0, 200), phone: String(s.phone || '').slice(0, 60),
-            address: String(s.address || '').slice(0, 300), language: ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en', public_url: publicUrl,
+            address: String(s.address || '').slice(0, 300), hours: String(s.hours || '').slice(0, 600), language: ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en', public_url: publicUrl,
             theme: 'hemweb', theme_preset: preset, home_page_id: homeId });
           // modules
           const off = [];
           for (const m of modules.info().filter(x => !x.core)) if (b.modules && b.modules[m.id] === false) off.push(m.id);
           db.setSetting('modules_disabled', off);
-          // mail
-          const m = b.mail || {};
+          // mail (on a HemWeb server: the mail server it installed, unless the owner entered another)
+          const local = hemweb.managed() && !(b.mail && b.mail.transport === 'smtp' && b.mail.host) ? hemweb.smtpFromEnv() : null;
+          const m = local ? { transport: 'smtp', ...local, from_name: name, admin_email: email } : (b.mail || {});
           if (m.transport === 'smtp' && m.host) {
             db.setSetting('mail', { transport: 'smtp', host: String(m.host).slice(0, 200), port: parseInt(m.port, 10) || 587, security: ['tls', 'starttls', 'none'].includes(m.security) ? m.security : 'starttls',
               user: String(m.user || '').slice(0, 200), pass: m.pass ? security.encrypt(String(m.pass)) : '', from_name: String(m.from_name || name).slice(0, 200),

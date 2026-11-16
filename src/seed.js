@@ -22,7 +22,7 @@ function run(log = console.log) {
         { title: 'Web shops', text: 'Fast shops with iDEAL and other payment methods through Mollie.', link: { label: 'Visit the demo shop', url: '/shop' } },
         { title: 'Hosting', text: 'Every project on its own server: high security and optimal performance.', link: { label: 'Hosting', url: '/services/hosting' } },
       ] } },
-      { type: 'products', data: { title: 'From the shop', lead: 'This demo shop pays with Mollie in test mode.', limit: 3 } },
+      { type: 'products', data: { title: 'From the shop', lead: 'This demo shop pays with Mollie in test mode.', limit: 3, mobile: 'carousel', more: { label: 'Visit the shop', url: '/shop' } } },
       { type: 'faq', data: { title: 'Questions', items: [
         { q: 'Who owns the source code?', a: 'You do. The code is delivered to your own repository.' },
         { q: 'Can I edit the website myself?', a: 'Yes. Every page can be edited by clicking on it in the CMS edit mode.' },
@@ -65,15 +65,21 @@ function run(log = console.log) {
     page(services, 'hosting', 'Hosting', [
       { type: 'hero', data: { eyebrow: 'Services', title: 'Hosting', lead: 'No shared hosting: every project runs on its own server.', style: 'light' } },
       { type: 'richtext', data: { html: '<p>We take care of monitoring, updates and security, so your site stays fast and safe.</p>' } },
+      { type: 'packages', data: { title: 'Hosting packages', lead: 'All packages include SSL, monitoring and updates. Prices excluding VAT.', mobile: 'carousel', cols: 'auto', items: [
+        { name: 'Start', price: '€ 29', period: '/ month', text: 'For a simple website.', features: 'Own server\nSSL certificate\nWeekly backups\n- Webshop', button: { label: 'Choose Start', url: '/contact' } },
+        { name: 'Business', badge: 'Most chosen', price: '€ 59', period: '/ month', text: 'For growing companies.', features: 'Own server\nSSL certificate\nDaily backups\nWebshop', button: { label: 'Choose Business', url: '/contact' }, highlight: true },
+        { name: 'Pro', price: '€ 119', period: '/ month', text: 'For web applications.', features: 'Own server\nSSL certificate\nHourly backups\nWebshop\nPriority support', button: { label: 'Choose Pro', url: '/contact' } },
+      ] } },
     ], { sort: 1 });
 
     const shop = page(null, 'shop', 'Shop', [
       { type: 'hero', data: { eyebrow: 'Demo shop', title: 'Shop', lead: 'Payments run through Mollie. In test mode no real money is charged.', style: 'light' } },
-      { type: 'products', data: { title: '', limit: 0 } },
+      { type: 'products', data: { title: '', limit: 0, cols: '3', mobile: 'two', ratio: 'square' } },
     ], { sort: 3 });
     const contact = page(null, 'contact', 'Contact', [
       { type: 'hero', data: { eyebrow: 'Contact', title: 'Let’s talk', lead: 'Tell us what you need. You will hear from us within two working days.', style: 'light' } },
-      { type: 'richtext', data: { html: '<h2>Get in touch</h2><p>Email <a href="mailto:hello@example.com">hello@example.com</a> or call <a href="tel:+31200000000">+31 20 000 0000</a>.</p><p>Example street 1<br>1234 AB Amsterdam</p>' } },
+      { type: 'form', data: { form: 'contact', title: 'Send us a message', aside: 'contact', style: 'card' } },
+      { type: 'map', data: { provider: 'google', zoom: '16', height: 'md', consent: 'click', details: true } },
     ], { sort: 4 });
 
     // Fixed blocks
@@ -81,7 +87,7 @@ function run(log = console.log) {
     fixed('announcement', 'Announcement bar', 'Thin bar above the header on every page. Leave the text empty to hide it.', [
       { type: 'richtext', data: { html: '<p>This is a demo of <strong>Hemweb CMS</strong>. Sign in at <a href="/admin">/admin</a> and click any text to edit it.</p>', width: 'wide' } }]);
     fixed('footer', 'Footer', 'Text in the footer of every page.', [
-      { type: 'richtext', data: { html: '<h3>Hemweb Demo</h3><p>Example street 1<br>1234 AB Amsterdam<br><a href="mailto:hello@example.com">hello@example.com</a></p>', width: 'wide' } }]);
+      { type: 'contact', data: { title: '', show: ['name', 'address', 'email', 'phone'], layout: 'compact' } }]);
     fixed('closing', 'Closing call to action', 'Dark band at the bottom of most pages.', [
       { type: 'cta', data: { title: 'Have an idea? Let’s build it.', text: 'Tell us what you need and get a quote within two working days.', button: { label: 'Request a quote', url: '/contact' } } }]);
 
@@ -101,9 +107,11 @@ function run(log = console.log) {
 
     // Products
     const prod = d.prepare('INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, sort) VALUES (?,?,?,?,?,?,?,?)');
+    const prod2 = d.prepare('UPDATE products SET category = ?, featured = ?, compare_cents = ? WHERE slug = ?');
     prod.run('network-h-mug', 'Network H mug', 'Ceramic mug with the red hub.', '<p>350 ml ceramic mug, dishwasher safe.</p>', 1495, 21, 25, 0);
     prod.run('hemweb-hoodie', 'HemWeb hoodie', 'Charcoal hoodie, soft organic cotton.', '<p>Organic cotton, charcoal with a small red logo.</p>', 5995, 21, 10, 1);
     prod.run('strippenkaart-10', 'Hours card, 10 hours', 'Ten development hours, valid for 12 months.', '<p>Use the hours for changes, new features or support.</p>', 29000, 21, null, 2);
+    prod2.run('Merchandise', 1, 1995, 'network-h-mug'); prod2.run('Merchandise', 0, null, 'hemweb-hoodie'); prod2.run('Services', 1, null, 'strippenkaart-10');
 
     db.setSetting('site', { name: 'Hemweb Demo', tagline: 'Custom web applications and hosting', email: 'hello@example.com', phone: '+31 20 000 0000',
       address: 'Example street 1, 1234 AB Amsterdam', theme: 'hemweb', home_page_id: home, language: 'en', public_url: '' });

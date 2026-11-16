@@ -19,7 +19,7 @@ const newId = () => crypto.randomBytes(6).toString('hex');
 // ---- normalisation against the field schema ----
 function normField(field, v) {
   switch (field.type) {
-    case 'text': case 'textarea': case 'select': case 'page': case 'fixed':
+    case 'text': case 'textarea': case 'select': case 'page': case 'fixed': case 'form':
       return String(v ?? field.default ?? '').slice(0, field.max || 5000);
     case 'richtext': return sanitizeHtml(v ?? field.default ?? '');
     case 'image': return String(v ?? '').slice(0, 500);
@@ -76,6 +76,28 @@ const helpers = {
   esc, sanitizeHtml, safeUrl,
   img(src, alt, attrs = '') { return src ? `<img src="${esc(safeUrl(src))}" alt="${esc(alt)}" loading="lazy" ${attrs}>` : ''; },
   money(cents, currency = 'EUR') { return new Intl.NumberFormat('nl-NL', { style: 'currency', currency }).format((cents || 0) / 100); },
+  /**
+   * A row of items (cards, products, packages) with a layout per screen size:
+   * layout: grid | carousel | list (desktop) · mobile: stack | two | carousel | scroll · cols: items next to each other.
+   * Carousels get arrows and dots from /site-assets/blocks.js.
+   */
+  collection(items, { cols = 3, layout = 'grid', mobile = 'stack', cls = 'cards', label = 'Items', autoplay = 0 } = {}) {
+    const n = cols === 'auto' || !cols ? 0 : Math.max(1, Math.min(6, Math.round(+cols) || 3));
+    const lay = ['grid', 'carousel', 'list'].includes(layout) ? layout : 'grid';
+    const mob = ['stack', 'two', 'carousel', 'scroll'].includes(mobile) ? mobile : 'stack';
+    const slides = lay === 'carousel' || mob === 'carousel' || mob === 'scroll';
+    const auto = Math.max(0, Math.min(30, +autoplay || 0));
+    const list = `<div class="${esc(cls)} hw-coll lay-${lay} m-${mob}${n ? '' : ' cols-auto'}"${n ? ` style="--cols:${n}"` : ''}${slides ? ` data-carousel tabindex="0" role="region" aria-label="${esc(label)}"` : ''}${slides && auto ? ` data-autoplay="${auto}"` : ''}>${items.join('')}</div>`;
+    if (!slides) return list;
+    return `<div class="hw-carousel">${list}<div class="hw-car-nav" hidden><button type="button" class="hw-car-btn" data-car="prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="hw-car-dots" data-car-dots></div><button type="button" class="hw-car-btn" data-car="next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>`;
+  },
 };
+// Layout fields shared by blocks that show a row of items
+const COLLECTION_FIELDS = (dflt = {}) => [
+  { name: 'cols', type: 'select', label: 'Next to each other (desktop)', options: [['auto', 'Automatic'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6']], default: String(dflt.cols || 'auto') },
+  { name: 'layout', type: 'select', label: 'Layout (desktop)', options: [['grid', 'Grid'], ['carousel', 'Carousel with arrows'], ['list', 'List (one per row)']], default: dflt.layout || 'grid' },
+  { name: 'mobile', type: 'select', label: 'On phones', options: [['stack', 'Below each other'], ['two', 'Two next to each other'], ['carousel', 'Carousel (swipe, one at a time)'], ['scroll', 'Scroll sideways']], default: dflt.mobile || 'stack' },
+  { name: 'autoplay', type: 'number', label: 'Carousel: next slide every … seconds (0 = off)', default: 0 },
+];
 
-module.exports = { register, get, list, normalize, create, renderList, renderBlock, helpers, newId, normData };
+module.exports = { register, get, list, normalize, create, renderList, renderBlock, helpers, newId, normData, COLLECTION_FIELDS };

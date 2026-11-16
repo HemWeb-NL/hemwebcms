@@ -1,6 +1,7 @@
 /* Edit-mode overlay inside the page (HemWeb red for own selection, peer colours for others). */
 .cms-frame [data-cms-block] { position: relative; }
-.cms-frame [data-cms-field] { cursor: text; border-radius: 4px; transition: box-shadow .15s, background-color .3s; min-width: 1ch; }
+.cms-frame [data-cms-field] { cursor: text; transition: box-shadow .15s, background-color .3s; min-width: 1ch; }
+:where(.cms-frame [data-cms-field]) { border-radius: 4px; } /* zero specificity: a theme's own shapes (rounded buttons) win */
 .cms-frame [data-cms-field][data-cms-kind="image"], .cms-frame [data-cms-field][data-cms-kind="link"] { cursor: pointer; }
 .cms-frame [data-cms-field]:hover { box-shadow: 0 0 0 2px rgba(225,6,0,.45); }
 .cms-frame [data-cms-field]:empty::before { content: 'Click to add text'; opacity: .45; font-style: italic; }

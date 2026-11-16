@@ -278,3 +278,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--r
 .theme-dark .nav-toggle span:not(.sr) { background: var(--ink); }
 .theme-dark .btn-ghost-dark:hover { border-color: var(--ink); color: var(--ink); }
 .brand svg { width: 40px; height: 40px; flex: none; }
+
+/* language switch (sites with more than one language) */
+.lang-switch{display:flex;gap:.15rem;align-items:center}
+.lang-switch a{font-weight:700;font-size:.8rem;letter-spacing:.02em;text-decoration:none;padding:.3rem .5rem;border-radius:999px;color:inherit;opacity:.7}
+.lang-switch a:hover{opacity:1}
+.lang-switch a[aria-current]{opacity:1;box-shadow:inset 0 0 0 1.5px currentColor}

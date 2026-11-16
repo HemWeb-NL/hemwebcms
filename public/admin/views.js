@@ -92,7 +92,18 @@
   // =========================== Pages ===========================
   V.pages = { title: 'Pages', render: function (c) {
     App.setTitle('Pages', App.can('pages.edit') ? '<button class="btn btn-red" id="new-page">' + I('plus') + 'New page</button>' : '');
-    var data, dragging = null;
+    var data, dragging = null, curLang = null, groups = {};
+    var multi = function () { return data && data.languages && data.languages.length > 1; };
+    // translations per group: { group: { nl: id, en: id } }
+    function index() { groups = {}; (function walk(n) { n.forEach(function (p) { var g = p.translation_of || p.id; (groups[g] = groups[g] || {})[p.lang] = p.id; walk(p.children); }); })(data.tree); }
+    function langChips(p) {
+      if (!multi()) return '';
+      var g = groups[p.translation_of || p.id] || {};
+      return data.languages.filter(function (l) { return l.code !== p.lang; }).map(function (l) {
+        return g[l.code] ? '<a class="chip info" href="#/edit/page/' + g[l.code] + '" title="Edit the ' + esc(l.name) + ' version">' + esc(l.code.toUpperCase()) + ' ✓</a>'
+          : (App.can('pages.edit') ? '<button class="chip" data-a="tr" data-lang="' + esc(l.code) + '" title="Translate to ' + esc(l.name) + '">+ ' + esc(l.code.toUpperCase()) + '</button>' : '');
+      }).join('');
+    }
     function row(p) {
       var acts = '<a class="btn btn-sm" href="#/edit/page/' + p.id + '">' + I('edit') + 'Edit</a>' +
         '<a class="icon-btn" href="' + esc(p.path) + (p.status === 'published' ? '' : '?cms_preview=1') + '" target="_blank" rel="noopener" title="View">' + I('eye') + '</a>' +
@@ -100,24 +111,32 @@
         (App.can('pages.publish') && !p.is_home ? (p.status === 'published' ? '<button class="btn btn-sm btn-ghost" data-a="unpub">Unpublish</button>' : '<button class="btn btn-sm btn-ghost" data-a="pub">Publish</button>') : '') +
         (App.can('pages.delete') && !p.is_home ? '<button class="icon-btn" data-a="del" title="Delete">' + I('trash') + '</button>' : '');
       return '<li data-id="' + p.id + '"' + (App.can('pages.edit') ? ' draggable="true"' : '') + '><div class="tree-row"><span class="handle">' + I('drag') + '</span><a class="title" href="#/edit/page/' + p.id + '">' + esc(p.title) + '</a><span class="path">' + esc(p.path) + '</span>' +
-        (p.is_home ? chip('Home', 'dark') : '') + (p.status !== 'published' ? chip('Draft', 'warn') : p.has_changes ? chip('Unpublished changes', 'info') : chip('Published', 'ok')) +
+        (p.is_home ? chip('Home', 'dark') : '') + (p.status !== 'published' ? chip('Draft', 'warn') : p.has_changes ? chip('Unpublished changes', 'info') : chip('Published', 'ok')) + langChips(p) +
         '<span class="right row">' + acts + '</span></div>' + (p.children.length ? '<ul>' + p.children.map(row).join('') + '</ul>' : '') + '</li>';
     }
-    function draw() { c.innerHTML = data.tree.length ? '<ul class="tree" id="tree">' + data.tree.map(row).join('') + '</ul><p class="small muted">Drag pages to change the order, or drop a page onto another to make it a subpage.</p>' : '<div class="card empty">No pages yet.</div>'; }
+    function draw() {
+      index();
+      if (multi() && !data.languages.some(function (l) { return l.code === curLang; })) curLang = data.languages[0].code;
+      var roots = multi() ? data.tree.filter(function (p) { return p.lang === curLang; }) : data.tree;
+      var tabs = multi() ? '<div class="tabs" id="lang-tabs">' + data.languages.map(function (l) { return '<button type="button" data-lang-tab="' + esc(l.code) + '" class="' + (l.code === curLang ? 'on' : '') + '">' + esc(l.name) + '</button>'; }).join('') + '</div>' : '';
+      c.innerHTML = tabs + (roots.length ? '<ul class="tree" id="tree">' + roots.map(row).join('') + '</ul><p class="small muted">Drag pages to change the order, or drop a page onto another to make it a subpage.' + (multi() ? ' Use + EN (or another language) to translate a page; its blocks are copied for you to translate.' : '') + '</p>' : '<div class="card empty">No pages yet.</div>');
+    }
     function load() { return App.api('GET', '/pages').then(function (r) { data = r; if (!dragging) draw(); }); }
     var reload = App.debounce(load, 300);
     listen(function (ev) { if (ev === 'page:changed') reload(); });
     function create(parent) {
       App.prompt(parent ? 'New subpage' : 'New page', [{ name: 'title', label: 'Title', required: true }], 'Create').then(function (v) {
-        if (v) App.api('POST', '/pages', { title: v.title, parent_id: parent || null }).then(function (r) { App.go('#/edit/page/' + r.page.id); }).catch(App.fail);
+        if (v) App.api('POST', '/pages', { title: v.title, parent_id: parent || null, lang: curLang || undefined }).then(function (r) { App.go('#/edit/page/' + r.page.id); }).catch(App.fail);
       });
     }
     var nb = $('#new-page'); if (nb) nb.addEventListener('click', function () { create(null); });
     c.addEventListener('click', function (e) {
+      var tab = e.target.closest('[data-lang-tab]'); if (tab) { curLang = tab.getAttribute('data-lang-tab'); draw(); return; }
       var b = e.target.closest('[data-a]'); if (!b) return;
       var id = +b.closest('li').getAttribute('data-id'), a = b.getAttribute('data-a');
       var title = $('.title', b.closest('li')).textContent;
       if (a === 'sub') create(id);
+      if (a === 'tr') App.api('POST', '/pages/' + id + '/translate', { lang: b.getAttribute('data-lang') }).then(function (r) { App.toast('Translation created: translate the text and publish'); App.go('#/edit/page/' + r.page.id); }).catch(App.fail);
       if (a === 'dup') App.api('POST', '/pages/' + id + '/duplicate').then(function () { App.toast('Page duplicated'); load(); }).catch(App.fail);
       if (a === 'pub') App.api('POST', '/pages/' + id + '/publish').then(function () { App.toast('Published'); load(); }).catch(App.fail);
       if (a === 'unpub') App.api('POST', '/pages/' + id + '/unpublish').then(function () { App.toast('Page is now hidden from visitors'); load(); }).catch(App.fail);
@@ -307,19 +326,21 @@
       { name: 'summary', type: 'textarea', label: 'Short description' }, { name: 'description', type: 'richtext', label: 'Description' },
       { name: 'price', type: 'text', label: 'Price in euros (incl. VAT)', input: 'text' }, { name: 'vat_rate', type: 'select', label: 'VAT', options: [['21', '21%'], ['9', '9%'], ['0', '0%']] },
       { name: 'stock', type: 'text', label: 'Stock', hint: 'Leave empty for unlimited.' }, { name: 'image', type: 'image', label: 'Image' },
-      { name: 'active', type: 'checkbox', label: 'Show in the shop' }, { name: 'sort', type: 'number', label: 'Sort order' },
+      { name: 'compare', type: 'text', label: 'Was price in euros (optional)', hint: 'Shown crossed out next to the price, with a sale label.' },
+      { name: 'category', type: 'text', label: 'Category', hint: 'Products blocks can show one category.' },
+      { name: 'active', type: 'checkbox', label: 'Show in the shop' }, { name: 'featured', type: 'checkbox', label: 'Featured product' }, { name: 'sort', type: 'number', label: 'Sort order' },
     ];
     function edit(p) {
       var box = document.createElement('div');
       var m = App.modal(p ? 'Edit product' : 'New product', box, { wide: true, foot: '<div class="presence" id="pr-people"></div><span class="grow"></span><button class="btn" data-close>Cancel</button>' + saveBtn() });
-      var values = p ? { name: p.name, slug: p.slug, summary: p.summary, description: p.description, price: eur(p.price_cents), vat_rate: String(p.vat_rate), stock: p.stock == null ? '' : String(p.stock), image: p.image, active: !!p.active, sort: p.sort }
-        : { name: '', slug: '', summary: '', description: '', price: '0.00', vat_rate: '21', stock: '', image: '', active: true, sort: 0 };
+      var values = p ? { name: p.name, slug: p.slug, summary: p.summary, description: p.description, price: eur(p.price_cents), vat_rate: String(p.vat_rate), stock: p.stock == null ? '' : String(p.stock), image: p.image, active: !!p.active, sort: p.sort, compare: p.compare_cents ? eur(p.compare_cents) : '', category: p.category || '', featured: !!p.featured }
+        : { name: '', slug: '', summary: '', description: '', price: '0.00', vat_rate: '21', stock: '', image: '', active: true, sort: 0, compare: '', category: '', featured: false };
       App.liveFields('form:product:' + (p ? p.id : 'new-' + App.user.id + '-' + Date.now()), box, fields, values, { modal: m, avatars: '#pr-people' }).then(function (f) {
         $('[data-save]', m.el).addEventListener('click', function (e) {
           var v = f.data();
-          var body = { name: v.name, slug: v.slug, summary: v.summary, description: v.description, price_cents: cents(v.price), vat_rate: +v.vat_rate, stock: v.stock === '' ? null : +v.stock, image: v.image, active: v.active, sort: v.sort };
+          var body = { name: v.name, slug: v.slug, summary: v.summary, description: v.description, price_cents: cents(v.price), vat_rate: +v.vat_rate, stock: v.stock === '' ? null : +v.stock, image: v.image, active: v.active, sort: v.sort, compare_cents: v.compare ? cents(v.compare) : null, category: v.category, featured: v.featured };
           App.busy(e.currentTarget, App.api(p ? 'PUT' : 'POST', '/shop/products' + (p ? '/' + p.id : ''), body).then(function (r) {
-            var q = r.product; f.saved({ name: q.name, slug: q.slug, summary: q.summary, description: q.description, price: eur(q.price_cents), vat_rate: String(q.vat_rate), stock: q.stock == null ? '' : String(q.stock), image: q.image, active: q.active, sort: q.sort });
+            var q = r.product; f.saved({ name: q.name, slug: q.slug, summary: q.summary, description: q.description, price: eur(q.price_cents), vat_rate: String(q.vat_rate), stock: q.stock == null ? '' : String(q.stock), image: q.image, active: q.active, sort: q.sort, compare: q.compare_cents ? eur(q.compare_cents) : '', category: q.category || '', featured: !!q.featured });
             App.toast('Product saved'); f.leave(); m.close(); load();
           }).catch(App.fail));
         });
@@ -594,7 +615,7 @@
   V.settings = { title: 'Settings', render: function (c) {
     return Promise.all([App.api('GET', '/settings'), App.api('GET', '/pages')]).then(function (r) {
       var s = r[0].site, pages = [];
-      (function walk(n, d) { n.forEach(function (p) { pages.push([String(p.id), new Array(d + 1).join('— ') + p.title]); walk(p.children, d + 1); }); })(r[1].tree, 0);
+      (function walk(n, d) { n.forEach(function (p) { pages.push([String(p.id), new Array(d + 1).join('— ') + p.title + ((s.languages || []).length ? ' (' + p.lang.toUpperCase() + ')' : ''), p.lang]); walk(p.children, d + 1); }); })(r[1].tree, 0);
       App.setTitle('Settings', '<div class="presence" id="st-people"></div>' + saveBtn());
       c.innerHTML = '<div class="grid-2"><div class="card" id="st-form"><h2>Website</h2></div><div class="card"><h2>Modules</h2><div id="mods" class="stack"></div></div></div>';
       $('#mods').innerHTML = r[0].modules.map(function (m) {
@@ -607,13 +628,26 @@
         { name: 'public_url', type: 'text', input: 'url', label: 'Public address', placeholder: 'https://www.example.com', hint: 'Used for links in emails, Mollie and sign-in redirects.' },
         { name: 'home_page_id', type: 'select', label: 'Home page', options: pages },
         { name: 'theme', type: 'select', label: 'Theme', options: r[0].themes.map(function (t) { return [t.id, t.name]; }) },
-        { name: 'language', type: 'select', label: 'Site language', options: [['en', 'English'], ['nl', 'Dutch'], ['de', 'German']] },
+        { name: 'language', type: 'select', label: 'Site language (default)', options: [['en', 'English'], ['nl', 'Dutch'], ['de', 'German'], ['fr', 'French'], ['es', 'Spanish']] },
+        { name: 'languages_extra', type: 'text', label: 'Extra languages', placeholder: 'en, de', hint: 'Codes separated by commas: en (English), nl (Nederlands), de (Deutsch), fr (Français), es (Español). With more than one language every page lives under its language (/nl/…, /en/…) and visitors get a language switch.' },
+      ].concat((s.languages || []).map(function (l) {
+        return { name: 'home_page_' + l, type: 'select', label: 'Home page (' + l.toUpperCase() + ')', options: [['', '—']].concat(pages.filter(function (p) { return p[2] === l; }).map(function (p) { return [p[0], p[1]]; })) };
+      })).concat([
+        { name: '_contact', type: 'html', html: '<h3 style="margin:1.25rem 0 .25rem">Contact details</h3><p class="small muted" style="margin:0 0 .5rem">Shown in the footer, on the contact page, on maps and in emails. Change them here and they change everywhere.</p>' },
         { name: 'email', type: 'text', input: 'email', label: 'Contact email' }, { name: 'phone', type: 'text', label: 'Phone' }, { name: 'address', type: 'textarea', label: 'Address' },
-      ];
-      var values = Object.assign({}, s, { home_page_id: s.home_page_id ? String(s.home_page_id) : '' });
+        { name: 'hours', type: 'textarea', label: 'Opening hours', hint: 'One line per day or group of days, e.g. Mon–Fri 9:00–17:00.' },
+        { name: 'company_id', type: 'text', label: 'Chamber of Commerce (KvK) number' }, { name: 'vat_id', type: 'text', label: 'VAT number' },
+      ]);
+      var formValues = function (site) {
+        var v = Object.assign({}, site, { home_page_id: site.home_page_id ? String(site.home_page_id) : '', languages_extra: (site.languages || []).join(', ') });
+        (site.languages || []).forEach(function (l) { v['home_page_' + l] = (site.home_pages || {})[l] ? String(site.home_pages[l]) : ''; });
+        return v;
+      };
+      var values = formValues(s);
       return App.liveFields('form:settings', $('#st-form', c), fields, values, { avatars: '#st-people' }).then(function (f) {
         $('[data-save]').addEventListener('click', function (e) {
-          App.busy(e.currentTarget, App.api('PUT', '/settings', f.data()).then(function (res) { f.saved(Object.assign({}, res.site, { home_page_id: res.site.home_page_id ? String(res.site.home_page_id) : '' })); App.toast('Settings saved'); return App.refreshBoot(); }).catch(App.fail));
+          var langsBefore = (s.languages || []).join(',');
+          App.busy(e.currentTarget, App.api('PUT', '/settings', f.data()).then(function (res) { f.saved(formValues(res.site)); App.toast('Settings saved'); return App.refreshBoot().then(function () { if ((res.site.languages || []).join(',') !== langsBefore) App.go('#/settings'); }); }).catch(App.fail));
         });
       });
     });
@@ -813,15 +847,17 @@
       var styles = ['All', 'Light', 'Cool', 'Warm', 'Dark'];
       var list = data.presets.filter(function (p) { return filter === 'All' || p.traits.mode === filter.toLowerCase(); });
       var cur = data.presets.find(function (p) { return p.id === data.current; });
-      App.setTitle('Themes', '<span class="muted small">' + data.presets.length + ' themes · in use: <b>' + esc(cur ? cur.name : '–') + '</b></span>');
+      if (!cur && data.current === 'custom' && data.custom) cur = data.custom;
+      App.setTitle('Themes', '<span class="muted small">' + data.presets.length + ' themes · in use: <b>' + esc(cur ? cur.name : '–') + '</b></span>' + (data.editor ? '<a class="btn btn-red" href="#/theme-editor">' + I('palette') + 'Theme editor</a>' : ''));
       c.innerHTML = '<p class="muted" style="margin-top:0">Every theme has its own design: hero effect, section edges, card and button style, header, scroll animation, backdrop, typography and colours. Text and buttons in every theme meet WCAG AA contrast. Click a theme to preview your own site in it.</p>' +
         '<div class="tabs">' + styles.map(function (s) { return '<button class="' + (s === filter ? 'on' : '') + '" data-f="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>' +
+        (data.custom && filter === 'All' ? '<h3 style="margin:1rem 0 .5rem">Your own theme</h3><div class="theme-grid">' + card(data.custom, data.current) + '</div><h3 style="margin:1.5rem 0 .5rem">Ready-made themes</h3>' : '') +
         '<div class="theme-grid">' + list.map(function (p) { return card(p, data.current); }).join('') + '</div>';
     }
     c.addEventListener('click', function (e) {
       var f = e.target.closest('[data-f]'); if (f) { filter = f.getAttribute('data-f'); draw(); return; }
       var b = e.target.closest('.theme-card'); if (!b) return;
-      var p = data.presets.find(function (x) { return x.id === b.getAttribute('data-id'); });
+      var p = b.getAttribute('data-id') === 'custom' ? data.custom : data.presets.find(function (x) { return x.id === b.getAttribute('data-id'); });
       var m = App.modal(p.name, '<div class="seg" style="background:var(--slab-2);margin-bottom:.75rem" id="pv-dev"><button class="on" data-w="100%" style="color:var(--ink)">' + I('desktop') + '</button><button data-w="420px" style="color:var(--ink)">' + I('mobile') + '</button></div><iframe class="preview-frame" src="/?cms_theme=' + encodeURIComponent(p.id) + '" title="Preview of ' + esc(p.name) + '"></iframe>',
         { wide: true, foot: '<span class="muted small grow">' + esc(p.style) + ' · ' + esc(p.fonts.head) + ' / ' + esc(p.fonts.body) + (p.dark ? ' · dark' : '') + '</span><button class="btn" data-close>Close</button><button class="btn btn-red" id="pv-use"' + (p.id === data.current ? ' disabled' : '') + '>' + (p.id === data.current ? 'In use' : 'Use this theme') + '</button>' });
       $('#pv-dev', m.el).addEventListener('click', function (ev) { var d = ev.target.closest('[data-w]'); if (!d) return; $$('#pv-dev button', m.el).forEach(function (x) { x.classList.toggle('on', x === d); }); var fr = $('.preview-frame', m.el); fr.style.width = d.getAttribute('data-w'); fr.style.display = 'block'; fr.style.margin = '0 auto'; });

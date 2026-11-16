@@ -65,7 +65,7 @@ async function send(key, to, vars = {}, opts = {}) {
     if (!emailOk(fromEmail)) throw new Error('Set a valid sender address under Mail → SMTP settings');
     const info = await tr.sendMail({
       from: { name: s.from_name || all.site.name, address: fromEmail }, to, subject, html, text: T.toText(html),
-      replyTo: s.reply_to || undefined, headers: { 'X-Mailer': `Hemweb CMS ${config.CMS_VERSION}` },
+      replyTo: opts.replyTo || s.reply_to || undefined, headers: { 'X-Mailer': `Hemweb CMS ${config.CMS_VERSION}` },
     });
     log({ ...entry, status: 'sent', messageId: info.messageId });
     return { status: 'sent', messageId: info.messageId };

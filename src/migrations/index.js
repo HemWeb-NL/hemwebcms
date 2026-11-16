@@ -165,6 +165,49 @@ module.exports = [
       `);
     },
   },
+  {
+    id: 'core_006_languages', version: '1.4.0', description: 'Multilingual sites: a language per page and linked translations',
+    up(db) {
+      const site = (() => { try { return JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'site'").get()?.value || '{}'); } catch { return {}; } })();
+      db.exec(`
+        ALTER TABLE pages ADD COLUMN lang TEXT NOT NULL DEFAULT '';
+        ALTER TABLE pages ADD COLUMN translation_of INTEGER REFERENCES pages(id) ON DELETE SET NULL;
+        DROP INDEX IF EXISTS pages_path;
+        CREATE UNIQUE INDEX pages_path ON pages(lang, IFNULL(parent_id, 0), slug);
+        CREATE INDEX IF NOT EXISTS pages_translation ON pages(translation_of);
+      `);
+      // every existing page gets the site's language explicitly
+      db.prepare('UPDATE pages SET lang = ?').run(['en', 'nl', 'de', 'fr', 'es'].includes(site.language) ? site.language : 'en');
+    },
+  },
+
+  {
+    id: 'core_007_contact_details', version: '1.5.0', order: 30,
+    description: 'Footer and contact page show the contact details from the settings; the contact page gets the contact form and a map',
+    up(db) {
+      const rid = () => require('crypto').randomBytes(6).toString('hex');
+      const demo = (b) => b && b.type === 'richtext' && /hello@example\.com|Example street 1/.test(String(b.data && b.data.html));
+      const swap = (json, make) => {
+        let list; try { list = JSON.parse(json || 'null'); } catch { return json; }
+        if (!Array.isArray(list) || !list.some(demo)) return json;
+        return JSON.stringify(list.flatMap(b => demo(b) ? make(b) : [b]));
+      };
+      // footer: the demo address → the contact details block (compact)
+      const footer = () => [{ id: rid(), type: 'contact', data: { title: '', text: '', show: ['name', 'address', 'email', 'phone'], layout: 'compact', buttons: false } }];
+      for (const f of db.prepare("SELECT id, draft, published FROM fixed_blocks WHERE key = 'footer' OR key LIKE 'footer--%'").all())
+        db.prepare('UPDATE fixed_blocks SET draft = ?, published = ? WHERE id = ?').run(swap(f.draft, footer), f.published == null ? null : swap(f.published, footer), f.id);
+      // contact page: the demo text → the contact form with the details next to it, and a map
+      const contact = () => [
+        { id: rid(), type: 'form', data: { form: 'contact', title: 'Send us a message', lead: '', aside: 'contact', style: 'card', tone: 'light' } },
+        { id: rid(), type: 'map', data: { title: '', query: '', provider: 'google', lat: '', lng: '', zoom: '16', height: 'md', consent: 'click', details: true, wide: false } },
+      ];
+      for (const pg of db.prepare('SELECT id, draft, published FROM pages').all()) {
+        const dft = swap(pg.draft, contact), pub = pg.published == null ? null : swap(pg.published, contact);
+        if (dft !== pg.draft || pub !== pg.published) db.prepare('UPDATE pages SET draft = ?, published = ? WHERE id = ?').run(dft, pub, pg.id);
+      }
+    },
+  },
+
 ];
 
 module.exports.convertBlockV10toV11 = convertBlockV10toV11;

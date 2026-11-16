@@ -5,7 +5,7 @@
  *   themes   → theme.js / presets.js / assets: minified + obfuscated, CSS minified
  *   browser  → admin, editor, frame, setup, shop and analytics scripts: minified + obfuscated
  * Third-party bundles (Firebase SDK) are minified only. dist/ runs on its own:
- *   cd dist && npm ci --omit=dev && node server.js
+ *   cd dist && npm install --omit=dev --ignore-scripts && node server.js
  */
 const fs = require('fs');
 const path = require('path');
@@ -103,5 +103,5 @@ function walk(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap
   write('modules/README.txt', 'Site modules: put each extra module in its own folder here (modules/<name>/index.js). They are kept when you update the CMS.\n');
 
   console.log(`${stats.js} scripts minified + obfuscated, ${stats.css} stylesheets minified, ${stats.copied} files copied`);
-  console.log(`dist/ ready in ${((Date.now() - t0) / 1000).toFixed(1)} s  →  cd dist && npm ci --omit=dev && node server.js`);
+  console.log(`dist/ ready in ${((Date.now() - t0) / 1000).toFixed(1)} s  →  cd dist && npm install --omit=dev --ignore-scripts && node server.js`);
 })().catch((e) => { console.error(e); process.exit(1); });

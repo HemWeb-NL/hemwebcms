@@ -1,0 +1,286 @@
+'use strict';
+/*
+ * HemWeb hosting integration. Only active on sites installed by HemWeb, which writes these
+ * into .env (see the HemWeb README, "HemWeb CMS"):
+ *   SETUP_TOKEN        the link in the customer's welcome email (/setup?token=…), and the key
+ *                      for Claude's setup tools below, until the setup is marked done
+ *   HEMWEB_URL         HemWeb's site
+ *   HEMWEB_SITE_TOKEN  this site's key for calling HemWeb
+ *   SMTP_*             the mail server HemWeb installed on this machine
+ *
+ *   GET  /setup?token=…            → the setup wizard, with the setup code filled in
+ *   GET  /api/setup/tools          → the tools Claude may use        (Bearer SETUP_TOKEN)
+ *   POST /api/setup/actions        → run one tool { tool, args }     (Bearer SETUP_TOKEN)
+ *   POST /admin/api/hemweb/chat    → the wizard's chat step: relayed to HemWeb, which has
+ *                                    Claude answer it (HemWeb's own PC, see its claude-bridge)
+ *   POST /admin/api/hemweb/done    → tells HemWeb the setup is finished; locks the tools
+ */
+const crypto = require('crypto');
+const express = require('express');
+const db = require('../../core/db');
+const rbac = require('../../core/rbac');
+const blocks = require('../../core/blocks');
+const themes = require('../../core/themes');
+const security = require('../../core/security');
+const pages = require('../pages');
+const i18n = require('../../core/i18n');
+const langArg = { type: 'string', description: 'Language code (e.g. nl, en); default: the site language' };
+const langOk = (l) => (i18n.languages().includes(l) ? l : i18n.defaultLang());
+
+const env = () => ({
+  setupToken: process.env.SETUP_TOKEN || '',
+  url: String(process.env.HEMWEB_URL || '').replace(/\/$/, ''),
+  siteToken: process.env.HEMWEB_SITE_TOKEN || '',
+});
+const managed = () => Boolean(env().setupToken && env().url && env().siteToken);
+const done = () => Boolean(db.getSetting('hemweb_setup_done', false));
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const err = (status, message) => Object.assign(new Error(message), { status });
+const str = (v, max) => String(v ?? '').trim().slice(0, max);
+
+// The local mail server HemWeb installed (used by the setup wizard instead of asking the customer)
+function smtpFromEnv() {
+  if (!process.env.SMTP_HOST) return null;
+  return { host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT || 587), security: process.env.SMTP_SECURITY || (/^(127\.|localhost)/.test(process.env.SMTP_HOST) ? 'none' : 'starttls'),
+    user: process.env.SMTP_USER || '', pass: process.env.SMTP_PASS || '', from_email: process.env.MAIL_FROM || process.env.SMTP_USER || '' };
+}
+
+// What the setup wizard may prefill on a HemWeb-installed site (no secrets)
+function wizardInfo() {
+  if (!managed()) return null;
+  const smtp = smtpFromEnv();
+  return {
+    managed: true,
+    language: ['en', 'nl', 'de'].includes(process.env.SITE_LANG) ? process.env.SITE_LANG : 'en',
+    public_url: String(process.env.SITE_URL || '').replace(/\/$/, ''),
+    owner: { name: process.env.OWNER_NAME || '', email: process.env.OWNER_EMAIL || '' },
+    mail: smtp ? { host: smtp.host, from_email: smtp.from_email } : null,
+    chat: !done(),
+  };
+}
+
+// ------------------------------------------------------------------ tools
+// Claude works through these only. Every change goes to the page drafts and is published
+// right away during setup (the site is new), with a revision so it can be undone.
+const T = [];
+const tool = (name, description, properties, required, run) => T.push({ name, description, inputSchema: { type: 'object', properties, ...(required ? { required } : {}) }, run });
+
+function ctxFor(live, io) {
+  const d = () => db.get();
+  const site = () => db.getSetting('site', {}) || {};
+  const changed = (id, kind) => { try { io && io.to('admins').emit('page:changed', { id, by: 'Claude', kind }); live && live.invalidate('page:' + id, 'Claude'); } catch {} };
+  const writeDraft = async (id, list, publish) => {
+    if (live) await live.flush('page:' + id);
+    const content = JSON.stringify(blocks.normalize(list));
+    d().prepare(`UPDATE pages SET draft = ?, draft_rev = draft_rev + 1, updated_at = datetime('now') WHERE id = ?`).run(content, id);
+    if (publish) {
+      d().prepare(`UPDATE pages SET published = draft, status = 'published', published_at = datetime('now') WHERE id = ?`).run(id);
+      pages.revision('page', id, content, null, 'Set up with Claude');
+    }
+    changed(id, publish ? 'published' : 'draft');
+  };
+  const pageOf = (args) => {
+    const id = args.id ? +args.id : null;
+    const p = id ? pages.load(id) : args.path ? pages.resolve(args.path, { draft: true }) : null;
+    if (!p) throw err(404, 'Page not found');
+    return p;
+  };
+  return { d, site, writeDraft, pageOf, changed };
+}
+
+const blockHelp = 'blocks: an array of { type, data }. Call list_block_types for the types and their fields. Rich text fields take simple HTML (p, h2, h3, ul, li, a, strong, em).';
+
+tool('get_site', 'The website as it is now: name, tagline, contact details, languages, theme, pages (with id, language, path, status and translation group) and the main menu per language.', {}, null, (_a, c) => {
+  const s = c.site();
+  const list = pages.all();
+  const paths = pages.paths(list);
+  const menus = {};
+  for (const l of i18n.languages()) menus[l] = db.get().prepare('SELECT id, label, page_id, url, parent_id FROM nav_items WHERE menu = ? ORDER BY sort, id').all(i18n.keyFor('main', l));
+  return { name: s.name, tagline: s.tagline, email: s.email, phone: s.phone, address: s.address, languages: i18n.languages(), default_language: i18n.defaultLang(), theme_preset: s.theme_preset,
+    home_pages: Object.fromEntries(i18n.languages().map(l => [l, i18n.homeId(l)])),
+    pages: list.map(p => ({ id: p.id, title: p.title, lang: i18n.langOf(p), path: paths.get(p.id) || null, status: p.status, parent_id: p.parent_id, translation_group: p.translation_of || p.id })), menu: menus[i18n.defaultLang()], menus };
+});
+
+tool('update_site', 'Change the site name, tagline or contact details.', {
+  name: { type: 'string' }, tagline: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, address: { type: 'string' },
+}, null, (a, c) => {
+  const s = c.site();
+  const next = { ...s };
+  if (a.name !== undefined) { next.name = str(a.name, 120); if (!next.name) throw err(400, 'The site needs a name'); }
+  for (const [k, max] of [['tagline', 300], ['email', 200], ['phone', 60], ['address', 300]]) if (a[k] !== undefined) next[k] = str(a[k], max);
+  db.setSetting('site', next);
+  return { ok: true, site: { name: next.name, tagline: next.tagline, email: next.email, phone: next.phone, address: next.address } };
+});
+
+tool('list_themes', 'The available looks (theme presets) with their style, and which one is active.', {}, null, (_a, c) => {
+  const t = themes.load('hemweb');
+  return { active: c.site().theme_preset || t?.defaultPreset, presets: (t?.presets || []).map(p => ({ id: p.id, name: p.name, style: p.style, dark: !!p.dark })) };
+});
+
+tool('set_theme', 'Switch the look of the site to another theme preset (id from list_themes).', { id: { type: 'string' } }, ['id'], (a, c) => {
+  const t = themes.load('hemweb');
+  if (!(t?.presets || []).some(p => p.id === a.id)) throw err(400, 'Unknown theme preset');
+  db.setSetting('site', { ...c.site(), theme_preset: a.id });
+  return { ok: true, active: a.id };
+});
+
+tool('list_block_types', 'The content blocks a page is built from, with their fields. Use these types in create_page and update_page.', {}, null, () =>
+  blocks.list().filter(b => b.type !== 'fixed').map(b => ({ type: b.type, label: b.label, description: b.description,
+    fields: (b.fields || []).map(f => ({ name: f.name, type: f.type, label: f.label, ...(f.options ? { options: f.options.map(o => o[0]) } : {}), ...(f.fields ? { fields: f.fields.map(x => ({ name: x.name, type: x.type })) } : {}) })) })));
+
+tool('get_page', 'One page with its blocks (by id or path).', { id: { type: 'number' }, path: { type: 'string' } }, null, (a, c) => {
+  const p = c.pageOf(a);
+  return { id: p.id, title: p.title, path: p.path, status: p.status, meta_description: p.meta_description, blocks: p.draft };
+});
+
+tool('create_page', `Create a new page and publish it. ${blockHelp} Set add_to_menu to put it in the main menu of its language. On a site with several languages, set lang, and translation_of (the id of the same page in another language) when it is a translation.`, {
+  title: { type: 'string' }, slug: { type: 'string' }, parent_id: { type: 'number' }, meta_description: { type: 'string' },
+  blocks: { type: 'array', items: { type: 'object' } }, add_to_menu: { type: 'boolean' }, lang: langArg, translation_of: { type: 'number' },
+}, ['title'], async (a, c) => {
+  const title = str(a.title, 200);
+  if (!title) throw err(400, 'Give the page a title');
+  const parentId = a.parent_id ? +a.parent_id : null;
+  const parent = parentId ? pages.load(parentId) : null;
+  if (parentId && !parent) throw err(400, 'Parent page not found');
+  const lang = parent ? i18n.langOf(parent) : langOk(a.lang);
+  const source = a.translation_of ? pages.load(+a.translation_of) : null;
+  if (a.translation_of && !source) throw err(400, 'translation_of: page not found');
+  if (source && pages.translations(source.id).some(t => t.lang === lang)) throw err(409, `That page already has a ${lang} version`);
+  let slug = pages.slugify(a.slug || title), n = 2;
+  const base = slug;
+  while (c.d().prepare("SELECT 1 FROM pages WHERE IFNULL(parent_id,0) = ? AND slug = ? AND (CASE lang WHEN '' THEN ? ELSE lang END) = ?").get(parentId || 0, slug, i18n.defaultLang(), lang) || (!parentId && !i18n.multi() && ['admin', 'theme', 'uploads', 'fonts', 'socket.io', 'shop-api', 'assets', 'setup', 'api'].includes(slug))) slug = `${base}-${n++}`;
+  const list = Array.isArray(a.blocks) && a.blocks.length ? a.blocks : [{ type: 'hero', data: { title, lead: '' } }];
+  const sort = c.d().prepare('SELECT IFNULL(MAX(sort),0)+1 s FROM pages WHERE IFNULL(parent_id,0) = ?').get(parentId || 0).s;
+  const r = c.d().prepare('INSERT INTO pages (parent_id, slug, title, status, sort, draft, meta_description, lang, translation_of) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(parentId, slug, title, 'draft', sort, '[]', str(a.meta_description, 400), lang, source ? pages.groupOf(source) : null);
+  const id = r.lastInsertRowid;
+  await c.writeDraft(id, list, true);
+  if (a.add_to_menu) {
+    const s2 = c.d().prepare('SELECT IFNULL(MAX(sort),0)+1 s FROM nav_items WHERE menu = ? AND parent_id IS NULL').get(i18n.keyFor('main', lang)).s;
+    c.d().prepare('INSERT INTO nav_items (menu, label, page_id, sort) VALUES (?, ?, ?, ?)').run(i18n.keyFor('main', lang), title.slice(0, 60), id, s2);
+  }
+  const p = pages.load(id);
+  return { ok: true, id, path: p.path, blocks: p.draft.length };
+});
+
+tool('update_page', `Change a page and publish it: title, meta description and/or its blocks (replaces all blocks; get_page first to keep what is there). ${blockHelp}`, {
+  id: { type: 'number' }, title: { type: 'string' }, meta_description: { type: 'string' }, blocks: { type: 'array', items: { type: 'object' } },
+}, ['id'], async (a, c) => {
+  const p = c.pageOf(a);
+  if (a.title !== undefined || a.meta_description !== undefined) {
+    c.d().prepare(`UPDATE pages SET title = ?, meta_description = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(str(a.title ?? p.title, 200) || p.title, str(a.meta_description ?? p.meta_description, 400), p.id);
+  }
+  await c.writeDraft(p.id, Array.isArray(a.blocks) ? a.blocks : p.draft, true);
+  return { ok: true, id: p.id, path: pages.pathOf(p.id) };
+});
+
+tool('set_home_page', 'Make a page the home page of its language (/ or /nl, /en).', { id: { type: 'number' } }, ['id'], (a, c) => {
+  const p = c.pageOf(a);
+  if (p.status !== 'published') c.d().prepare(`UPDATE pages SET published = draft, status = 'published', published_at = datetime('now') WHERE id = ?`).run(p.id);
+  const lang = i18n.langOf(p), s = c.site();
+  db.setSetting('site', lang === i18n.defaultLang() ? { ...s, home_page_id: p.id } : { ...s, home_pages: { ...(s.home_pages || {}), [lang]: p.id } });
+  return { ok: true };
+});
+
+tool('set_menu', 'Replace the main menu of one language. items: [{ label, page_id } or { label, url }], in order.', {
+  items: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, page_id: { type: 'number' }, url: { type: 'string' } } } }, lang: langArg,
+}, ['items'], (a, c) => {
+  const items = (Array.isArray(a.items) ? a.items : []).slice(0, 12);
+  const menu = i18n.keyFor('main', langOk(a.lang));
+  const d = c.d();
+  d.transaction(() => {
+    d.prepare('DELETE FROM nav_items WHERE menu = ?').run(menu);
+    items.forEach((it, i) => {
+      const label = str(it.label, 60); if (!label) return;
+      const pageId = it.page_id && pages.load(+it.page_id) ? +it.page_id : null;
+      const raw = str(it.url, 500);
+      const url = pageId || !/^(https?:\/\/|\/|#|mailto:|tel:)/i.test(raw) ? '' : security.safeUrl(raw);   // only web, on-site, mail and phone links
+      if (!pageId && !url) return;
+      d.prepare('INSERT INTO nav_items (menu, label, page_id, url, sort) VALUES (?, ?, ?, ?, ?)').run(menu, label, pageId, url, i);
+    });
+  })();
+  return { ok: true, items: d.prepare('SELECT label, page_id, url FROM nav_items WHERE menu = ? ORDER BY sort').all(menu) };
+});
+
+tool('set_footer', 'Set the text of the footer shown on every page of one language (simple HTML).', { html: { type: 'string' }, lang: langArg }, ['html'], async (a, c, live) => {
+  const key = i18n.keyFor('footer', langOk(a.lang));
+  if (live) await live.flush('fixed:' + key);
+  const content = JSON.stringify(blocks.normalize([{ type: 'richtext', data: { html: String(a.html || '').slice(0, 5000), width: 'wide' } }]));
+  const d = c.d();
+  const row = d.prepare('SELECT id FROM fixed_blocks WHERE key = ?').get(key);
+  if (row) d.prepare(`UPDATE fixed_blocks SET draft = ?, published = ?, draft_rev = draft_rev + 1, updated_at = datetime('now') WHERE id = ?`).run(content, content, row.id);
+  else d.prepare('INSERT INTO fixed_blocks (key, name, draft, published) VALUES (?, ?, ?, ?)').run(key, key === 'footer' ? 'Footer' : `Footer · ${key.split('--')[1].toUpperCase()}`, content, content);
+  try { live && live.invalidate('fixed:' + key, 'Claude'); } catch {}
+  return { ok: true };
+});
+
+// ----------------------------------------------------------------- module
+module.exports = {
+  id: 'hemweb', name: 'HemWeb hosting', core: true,
+  description: 'Setup link, setup chat with Claude and the setup tools on sites installed by HemWeb.',
+  permissions: {},
+  managed, wizardInfo, smtpFromEnv, tools: T,
+
+  setup({ app, api, io, live }) {
+    const bearer = (req) => String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+    const toolsGuard = (req, res, next) => {
+      if (!managed() || done()) return res.status(404).json({ ok: false, error: 'Not available' });
+      const t = security.throttle('hemweb-tools:' + req.ip, 300);
+      if (t.blocked) return res.status(429).json({ ok: false, error: 'Too many requests' });
+      if (!same(bearer(req), env().setupToken)) { t.hit(); return res.status(401).json({ ok: false, error: 'Invalid token' }); }
+      next();
+    };
+
+    // the link in the welcome email: open the wizard with the setup code filled in
+    app.get('/setup', (req, res) => {
+      if (!managed()) return res.status(404).type('text').send('Not found');
+      const token = String(req.query.token || '');
+      if (!same(token, env().setupToken)) return res.status(403).type('text').send('This setup link is not valid.');
+      res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
+      // the token travels in the fragment, so it never reaches logs or other sites
+      res.redirect(302, '/admin/#setup-code=' + encodeURIComponent(token));
+    });
+
+    app.get('/api/setup/tools', toolsGuard, (_req, res) => res.json({ tools: T.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
+    app.post('/api/setup/actions', toolsGuard, express.json({ limit: '1mb' }), async (req, res) => {
+      const t = T.find(x => x.name === req.body?.tool);
+      if (!t) return res.status(400).json({ ok: false, error: 'Unknown tool' });
+      try {
+        const result = await t.run(req.body.args || {}, ctxFor(live, io), live);
+        security.audit('hemweb_setup_tool', { ip: req.ip, ua: req.get('user-agent'), detail: t.name });
+        res.json({ ok: true, result });
+      } catch (e) { res.status(e.status && e.status < 500 ? 200 : 500).json({ ok: false, error: e.message }); }
+    });
+
+    // the wizard's chat step (signed-in administrator) → HemWeb → Claude
+    api.get('/hemweb/status', rbac.requireAuth, (_req, res) => res.json({ managed: managed(), done: done() }));
+    api.post('/hemweb/chat', rbac.requirePerm('pages.edit'), async (req, res) => {
+      if (!managed() || done()) return res.status(404).json({ error: 'Not available' });
+      const message = String(req.body?.message || '').trim().slice(0, 4000);
+      if (!message) return res.status(400).json({ error: 'Write a message' });
+      const state = db.getSetting('hemweb_chat', {}) || {};
+      try {
+        const r = await fetch(env().url + '/api/setup-chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().siteToken}` },
+          body: JSON.stringify({ message, sessionId: state.sessionId || null }), signal: AbortSignal.timeout(6 * 60e3),
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 503 || j.offline) return res.status(503).json({ offline: true, error: 'Claude is not available right now' });
+        if (!r.ok || !j.ok) return res.status(r.status === 429 ? 429 : 502).json({ error: r.status === 429 ? 'The chat limit for the setup has been reached' : (j.error || 'Claude could not answer') });
+        db.setSetting('hemweb_chat', { sessionId: j.sessionId || state.sessionId || null, messages: (state.messages || 0) + 1 });
+        res.json({ reply: String(j.reply || '') });
+      } catch (e) { res.status(504).json({ error: 'Claude did not answer in time' }); }
+    });
+    api.post('/hemweb/done', rbac.requirePerm('pages.edit'), async (_req, res) => {
+      if (!managed()) return res.status(404).json({ error: 'Not available' });
+      if (!done()) {
+        try {
+          await fetch(env().url + '/api/setup-complete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().siteToken}` }, body: '{}', signal: AbortSignal.timeout(20e3) });
+        } catch {}   // HemWeb unreachable: the tools lock anyway; HemWeb's admin can close the order by hand
+        db.setSetting('hemweb_setup_done', { at: new Date().toISOString() });
+      }
+      res.json({ ok: true });
+    });
+  },
+};

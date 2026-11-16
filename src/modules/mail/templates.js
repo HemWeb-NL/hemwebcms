@@ -112,6 +112,19 @@ const TYPES = {
 </td>`;
     },
   },
+  fields: {
+    label: 'Form answers', icon: 'list', description: 'Table with the answers of a form submission (form mails)',
+    fields: [{ name: 'title', type: 'text', label: 'Heading', default: 'The answers' }],
+    defaults: { title: 'The answers' },
+    render(d, { f, s, v, edit }) {
+      const list = (v.submission && v.submission.fields) || [];
+      const rows = list.map(x => `<tr><td valign="top" style="padding:8px 12px 8px 0;border-bottom:1px solid #E0E3E8;font-family:${FONT};font-size:14px;color:#5D636C;width:34%">${esc(x.label)}</td><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${FONT};font-size:15px;color:${esc(s.text_color)};white-space:pre-wrap">${esc(x.value)}</td></tr>`).join('');
+      return `<td style="padding:12px 36px">
+  <p${f('title')} style="margin:0 0 8px;font-family:${HEAD_FONT};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows}</table>
+</td>`;
+    },
+  },
   divider: {
     label: 'Divider', icon: 'menu', description: 'Thin line',
     fields: [], defaults: {},

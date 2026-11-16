@@ -10,6 +10,7 @@ const db = require('./db');
 const config = require('./config');
 const { esc } = require('./security');
 const live = require('./realtime');
+const i18n = require('./i18n');
 
 let pagesMod, navMod, fixedMod, modules;
 function deps() {
@@ -30,12 +31,28 @@ function mode(req) {
 function context(req, { page = null, title = '', description = '', noindex = false, m = 'public' } = {}) {
   deps();
   const theme = themes.active();
-  const site = { name: 'Hemweb CMS', ...(db.getSetting('site', {}) || {}) };
+  // the page's language, or the language of the URL (404s, module pages); themes read site.language
+  const lang = page ? i18n.langOf(page) : (i18n.fromPath(req.path) || i18n.defaultLang());
+  const site = { name: 'Hemweb CMS', ...(db.getSetting('site', {}) || {}), language: lang };
+  // theme editor preview: an unsaved own theme, for signed-in users who may change the theme
+  if (req.query && typeof req.query.cms_custom === 'string' && req.query.cms_custom.length < 6000 && rbac.can(req.user, 'settings.manage')) {
+    try { site.theme_custom = JSON.parse(Buffer.from(req.query.cms_custom, 'base64url').toString('utf8')); } catch {}
+  }
   const edit = m === 'edit', draft = m !== 'public';
   const currentPath = req.path;
   const depth = { n: 0 };
+  // other languages of this page (its published translations), else that language's home page
+  const languages = [];
+  if (i18n.multi()) {
+    const map = pagesMod.paths();
+    const tr = page ? pagesMod.translations(page.id) : [];
+    for (const code of i18n.languages()) {
+      const t = tr.find(x => x.lang === code && (draft || x.status === 'published'));
+      languages.push({ code, name: i18n.NAMES[code], current: code === lang, translated: Boolean(t), href: (t && map.get(t.id)) || i18n.homeHref(code) });
+    }
+  }
   const ctx = {
-    req, site, page, theme, edit, draft, version: config.CMS_VERSION,
+    req, site, page, theme, edit, draft, version: config.CMS_VERSION, lang, languages, homeHref: i18n.homeHref(lang),
     path: currentPath,
     // theme preset: the site setting, or a preview chosen in the admin (signed-in users only)
     preset: (req.query && req.query.cms_theme && rbac.can(req.user, 'settings.manage') ? String(req.query.cms_theme) : site.theme_preset) || theme.defaultPreset,
@@ -43,22 +60,32 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     description: description || page?.meta_description || site.tagline || '',
     noindex: noindex || draft || !!(req.query && req.query.cms_theme),
     asset: (p) => `/theme/${theme.id}/${String(p).replace(/^\/+/, '')}?v=${config.CMS_VERSION}`,
-    nav: (menu) => navMod.resolved(menu, { currentPath, edit: draft }),
+    // a language without its own menu yet shows the main one, linking to the translated pages
+    nav: (menu) => (navMod.isEmpty(i18n.keyFor(menu, lang)) && lang !== i18n.defaultLang()
+      ? navMod.resolved(menu, { currentPath, edit: draft, lang })
+      : navMod.resolved(i18n.keyFor(menu, lang), { currentPath, edit: draft })),
     shopEnabled: modules.isEnabled('shop'),
     esc, h: blocks.helpers,
     fixed(key) {
       if (depth.n > 2) return '';
-      const f = fixedMod.loadFixed(key);
+      const f = (lang !== i18n.defaultLang() && fixedMod.loadFixed(i18n.keyFor(key, lang))) || fixedMod.loadFixed(key);
       if (!f) return edit ? `<div class="cms-ph wrap">Fixed block "${esc(key)}" does not exist yet. Create it under Fixed blocks.</div>` : '';
-      const list = draft ? (live.state('fixed:' + key)?.blocks || f.draft) : f.published;
+      const list = draft ? (live.state('fixed:' + f.key)?.blocks || f.draft) : f.published;
       if (!list) return '';
       depth.n++;
-      const html = blocks.renderList(list, ctx, 'fixed:' + key);
+      const html = blocks.renderList(list, ctx, 'fixed:' + f.key);
       depth.n--;
-      return edit ? `<div class="cms-fixed" data-cms-fixed="${esc(key)}" data-cms-fixed-name="${esc(f.name)}">${html}</div>` : html;
+      return edit ? `<div class="cms-fixed" data-cms-fixed="${esc(f.key)}" data-cms-fixed-name="${esc(f.name)}">${html}</div>` : html;
     },
   };
   ctx.head = edit ? '<link rel="stylesheet" href="/admin/assets/frame.css">' : '';
+  // hreflang: translations of this page (absolute when the public address is known)
+  if (page && !draft && languages.some(l => l.translated && !l.current)) {
+    const origin = (site.public_url || config.SITE_URL || '').replace(/\/$/, '');
+    for (const l of languages.filter(x => x.translated)) ctx.head += `<link rel="alternate" hreflang="${l.code}" href="${esc(origin + l.href)}">`;
+    const def = languages.find(x => x.code === i18n.defaultLang() && x.translated);
+    if (def) ctx.head += `<link rel="alternate" hreflang="x-default" href="${esc(origin + def.href)}">`;
+  }
   ctx.foot = (edit ? '<script src="/admin/assets/frame.js" defer></script>' : '') + (ctx.shopEnabled ? '<script src="/shop-assets/shop.js" defer></script>' : '');
   // Modules can add markup to every public page (analytics, consent banner, …)
   for (const mod of modules.list()) {
@@ -92,6 +119,16 @@ function custom(req, res, { title, description, html, noindex, status = 200 }) {
 }
 
 function notFound(req, res) {
+  deps();
+  // a theme may bring its own 404 (in the visitor's language): theme.notFound(ctx) → { title, html }
+  const t = themes.active();
+  if (typeof t.notFound === 'function') {
+    try {
+      const ctx = context(req, { noindex: true });
+      const r = t.notFound(ctx);
+      if (r && r.html) return custom(req, res, { title: r.title || 'Page not found', noindex: true, status: 404, html: r.html });
+    } catch (e) { console.error('[theme] notFound failed:', e.message); }
+  }
   custom(req, res, { title: 'Page not found', noindex: true, status: 404, html: `<section class="page-head"><div class="wrap"><p class="eyebrow">404</p><h1>This page does not exist</h1><p class="lead">The page may have moved. Try the menu or go back to the <a href="/">home page</a>.</p></div></section>` });
 }
 
@@ -99,9 +136,22 @@ function notFound(req, res) {
 function handler(req, res, next) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   deps();
+  // several languages: "/" sends visitors to their language
+  if (req.path === '/' && i18n.multi()) {
+    res.set('Vary', 'Accept-Language');
+    return res.redirect(302, i18n.homeHref(i18n.preferred(req.get('accept-language'))) + (req.originalUrl.slice(1) || ''));
+  }
   const m = mode(req);
   const p = pagesMod.resolve(req.path, { draft: m !== 'public' });
-  if (!p) return next();
+  if (!p) {
+    // links from before the site had several languages: /about → /nl/about
+    if (i18n.multi() && !i18n.fromPath(req.path) && m === 'public') {
+      const to = '/' + i18n.defaultLang() + req.path.replace(/\/+$/, '');
+      const q = req.originalUrl.indexOf('?');
+      if (pagesMod.resolve(to)) return res.redirect(301, to + (q >= 0 ? req.originalUrl.slice(q) : ''));
+    }
+    return next();
+  }
   if (m === 'public' && !p.published) return next();
   page(req, res, p, m);
 }

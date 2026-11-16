@@ -62,6 +62,8 @@ function cspHeader(req) {
 function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // gzip for pages, styles, scripts and JSON (a dependency; an install without it still starts)
+  try { app.use(require('compression')()); } catch { console.warn('[cms] The "compression" package is missing (run npm install): responses are sent uncompressed.'); }
   app.set('trust proxy', process.env.TRUST_PROXY || 'loopback');
 
   app.use((req, res, next) => {
@@ -93,18 +95,23 @@ function createApp() {
   const longCache = { maxAge: config.PRODUCTION ? '7d' : 0, index: false };
   app.use('/fonts', express.static(path.join(pub, 'fonts'), { maxAge: '365d', immutable: true }));
   app.get('/admin/assets/ops.js', (_req, res) => {
-    const src = path.join(config.ROOT, 'src', 'core', 'ops.js');
+    const src = path.join(__dirname, 'core', 'ops.js');   // source install; the built dist serves public/admin/ops.js
     res.type('js').sendFile(fs.existsSync(src) ? src : path.join(pub, 'admin', 'ops.js'));
   });
   app.use('/admin/assets', express.static(path.join(pub, 'admin'), longCache));
   app.use('/shop-assets', express.static(path.join(pub, 'shop'), longCache));
+  app.use('/site-assets', express.static(path.join(pub, 'site'), longCache));
   app.use('/theme/:id', (req, res, next) => {
     const t = themes.load(String(req.params.id).replace(/[^a-z0-9_-]/gi, ''));
     if (!t) return next();
     express.static(t.assetDir, longCache)(req, res, next);
   });
   app.get('/favicon.ico', (req, res) => res.redirect(301, `/theme/${themes.active().id}/favicon.svg`));
-  app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nDisallow: /admin\nDisallow: /cart\nDisallow: /order/\n'));
+  // modules may add lines (robots: () => ['Disallow: /x', 'Sitemap: …'])
+  app.get('/robots.txt', (_req, res) => {
+    const extra = modules.list().filter((m) => typeof m.robots === 'function' && modules.isEnabled(m.id)).flatMap((m) => { try { return m.robots() || []; } catch { return []; } });
+    res.type('text').send(['User-agent: *', 'Disallow: /admin', 'Disallow: /cart', 'Disallow: /order/', ...extra].join('\n') + '\n');
+  });
 
   // ---------- admin ----------
   const adminShell = () => fs.readFileSync(path.join(pub, 'admin', 'index.html'), 'utf8').replace(/%VERSION%/g, config.CMS_VERSION);
@@ -123,7 +130,7 @@ function createApp() {
   });
   app.use('/admin/api', api);
 
-  const ctx = { app, api, io: null, live, render, themes, modules, allMigrations, db, config, rbac };
+  const ctx = { app, api, io: null, live, render, themes, modules, allMigrations, db, config, rbac, blocks: require('./core/blocks'), i18n: require('./core/i18n') };
   return { app, api, ctx };
 }
 

@@ -2,6 +2,7 @@
 // Webshop module: products, cart, checkout, orders and Mollie payments.
 const crypto = require('crypto');
 const express = require('express');
+const blocks = require('../../core/blocks');
 const db = require('../../core/db');
 const config = require('../../core/config');
 const rbac = require('../../core/rbac');
@@ -22,7 +23,7 @@ function activeKey(s = settings()) { return security.decrypt(s.mode === 'live' ?
 const ORDER_STATUSES = ['pending_payment', 'paid', 'processing', 'shipped', 'completed', 'canceled', 'expired', 'failed', 'refunded'];
 const PAYMENT_TO_ORDER = { paid: 'paid', canceled: 'canceled', expired: 'expired', failed: 'failed', open: 'pending_payment', pending: 'pending_payment', authorized: 'pending_payment' };
 
-function productRow(p) { return p && { ...p, active: !!p.active, price: p.price_cents / 100, url: '/product/' + p.slug }; }
+function productRow(p) { return p && { ...p, active: !!p.active, featured: !!p.featured, price: p.price_cents / 100, url: '/product/' + p.slug }; }
 function loadOrder(where, v) {
   const o = db.get().prepare(`SELECT * FROM orders WHERE ${where} = ?`).get(v);
   return o && { ...o, customer: db.json.parse(o.customer, {}), items: db.json.parse(o.items, []) };
@@ -143,31 +144,61 @@ module.exports = {
         d.prepare('INSERT INTO roles (name, description, permissions) VALUES (?,?,?)')
           .run('Shop manager', 'Handles products and orders', JSON.stringify(['shop.products', 'shop.orders', 'media.manage', 'pages.view']));
     },
+  }, {
+    id: 'shop_002_product_options', version: '1.5.0', order: 10, description: 'Products: category, "was" price and featured flag',
+    up(d) {
+      d.exec(`ALTER TABLE products ADD COLUMN category TEXT NOT NULL DEFAULT '';
+        ALTER TABLE products ADD COLUMN compare_cents INTEGER;
+        ALTER TABLE products ADD COLUMN featured INTEGER NOT NULL DEFAULT 0;
+        CREATE INDEX products_category ON products(category);`);
+    },
   }],
 
   blocks: {
     products: {
-      label: 'Products', icon: 'box', group: 'Shop', description: 'Grid of products from the webshop',
+      label: 'Products', icon: 'box', group: 'Shop', description: 'Products from the webshop as a grid, carousel or list',
       fields: [
         { name: 'title', type: 'text', label: 'Heading' },
         { name: 'lead', type: 'textarea', label: 'Intro' },
-        { name: 'limit', type: 'number', label: 'Maximum number of products (0 = all)', default: 0 },
+        { name: 'source', type: 'select', label: 'Which products', options: [['all', 'All products'], ['featured', 'Only featured products'], ['category', 'One category'], ['sale', 'Only products on sale']], default: 'all' },
+        { name: 'category', type: 'text', label: 'Category (when showing one category)' },
+        { name: 'sort', type: 'select', label: 'Order', options: [['manual', 'As sorted under Products'], ['newest', 'Newest first'], ['price_asc', 'Price, low to high'], ['price_desc', 'Price, high to low'], ['name', 'Name A–Z']], default: 'manual' },
+        { name: 'limit', type: 'number', label: 'How many products (0 = all)', default: 0 },
+        ...blocks.COLLECTION_FIELDS(),
+        { name: 'ratio', type: 'select', label: 'Image shape', options: [['landscape', 'Landscape 4:3'], ['square', 'Square'], ['portrait', 'Portrait 3:4'], ['wide', 'Wide 16:9']], default: 'landscape' },
+        { name: 'show', type: 'checks', label: 'Show', options: [['image', 'Image'], ['summary', 'Short description'], ['price', 'Price'], ['button', 'Add-to-cart button'], ['badge', 'Sale / sold out labels'], ['category', 'Category']], default: ['image', 'summary', 'price', 'button', 'badge'] },
+        { name: 'button_text', type: 'text', label: 'Button text', default: 'Add to cart' },
+        { name: 'more', type: 'link', label: 'Button below the products, e.g. “View all”' },
       ],
-      defaults: { title: 'Shop', limit: 0 },
+      defaults: { title: 'Shop', limit: 0, source: 'all', sort: 'manual', ratio: 'landscape', show: ['image', 'summary', 'price', 'button', 'badge'], button_text: 'Add to cart' },
       render(d, { f, h }) {
-        const lim = Math.max(0, +d.limit || 0);
-        const list = db.get().prepare(`SELECT * FROM products WHERE active = 1 ORDER BY sort, id ${lim ? 'LIMIT ' + lim : ''}`).all();
-        const cards = list.map(p => `<article class="card product">
-      <a href="/product/${h.esc(p.slug)}" class="product__img">${p.image ? h.img(p.image, p.name) : '<span class="product__ph"></span>'}</a>
+        const lim = Math.max(0, Math.min(100, +d.limit || 0));
+        const where = ['active = 1'], args = [];
+        if (d.source === 'featured') where.push('featured = 1');
+        if (d.source === 'sale') where.push('compare_cents > price_cents');
+        if (d.source === 'category' && d.category) { where.push('lower(category) = lower(?)'); args.push(String(d.category).trim()); }
+        const order = { newest: 'id DESC', price_asc: 'price_cents, id', price_desc: 'price_cents DESC, id', name: 'name COLLATE NOCASE, id' }[d.sort] || 'sort, id';
+        const list = db.get().prepare(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY ${order} ${lim ? 'LIMIT ' + lim : ''}`).all(...args);
+        const show = Array.isArray(d.show) ? d.show : ['image', 'summary', 'price', 'button', 'badge'];
+        const on = (k) => show.includes(k);
+        const cards = list.map(p => {
+          const sale = p.compare_cents > p.price_cents;
+          const badge = on('badge') ? (p.stock === 0 ? '<span class="product__badge is-out">Sold out</span>' : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
+          return `<article class="card product">
+      ${on('image') ? `<a href="/product/${h.esc(p.slug)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? h.img(p.image, '') : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
+      ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
       <h3><a href="/product/${h.esc(p.slug)}">${h.esc(p.name)}</a></h3>
-      <p>${h.esc(p.summary)}</p>
-      <div class="product__foot"><strong class="price">${h.money(p.price_cents)}</strong>
-      ${p.stock === 0 ? '<span class="badge">Sold out</span>' : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">Add to cart</button>`}</div>
-    </article>`).join('');
-        return `<section class="sec b-products"><div class="wrap">
+      ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
+      ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}</span>` : '<span></span>'}
+      ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : '<span class="badge">Sold out</span>') : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || 'Add to cart')}</button>`) : ''}</div>` : ''}
+    </article>`;
+        });
+        const ratio = ['square', 'portrait', 'wide'].includes(d.ratio) ? d.ratio : 'landscape';
+        return `<section class="sec b-products ratio-${ratio}"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
-  <div class="cards">${cards || '<p>No products yet.</p>'}</div>
+  ${cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || 'Products' }) : '<p>No products yet.</p>'}
+  ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${h.esc(d.more.label || 'View all')}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
 </div></section>`;
       },
     },
@@ -242,6 +273,8 @@ module.exports = {
         description: security.sanitizeHtml(b.description ?? cur.description ?? ''), price_cents: price,
         vat_rate: [0, 9, 21].includes(+b.vat_rate) ? +b.vat_rate : cur.vat_rate ?? 21, stock,
         image: security.safeUrl(b.image ?? cur.image ?? ''), active: (b.active ?? cur.active ?? true) ? 1 : 0, sort: +(b.sort ?? cur.sort ?? 0) || 0,
+        category: String(b.category ?? cur.category ?? '').trim().slice(0, 80), featured: (b.featured ?? cur.featured ?? false) ? 1 : 0,
+        compare_cents: (() => { const v = b.compare_cents !== undefined ? b.compare_cents : cur.compare_cents; const n = Math.round(Number(v)); return v === null || v === '' || !Number.isFinite(n) || n <= 0 ? null : n; })(),
       };
     };
 
@@ -249,8 +282,8 @@ module.exports = {
       try {
         const p = productInput(req.body);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) p.slug += '-' + crypto.randomBytes(2).toString('hex');
-        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort)
-          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort)`).run(p);
+        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents)
+          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents)`).run(p);
         res.status(201).json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid)) });
       } catch (e) { next(e); }
     });
@@ -262,7 +295,7 @@ module.exports = {
         const p = productInput(req.body, cur);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, cur.id)) throw err(409, 'Another product already uses this URL');
         d().prepare(`UPDATE products SET slug=@slug, name=@name, summary=@summary, description=@description, price_cents=@price_cents,
-          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
+          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
         res.json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(cur.id)) });
       } catch (e) { next(e); }
     });
@@ -431,7 +464,7 @@ module.exports = {
   <figure class="product-detail__img">${p.image ? h.img(p.image, p.name) : '<span class="product__ph"></span>'}</figure>
   <div class="product-detail__info">
     <p class="lead">${h.esc(p.summary)}</p>
-    <p class="price price-lg">${h.money(p.price_cents)} <small>incl. ${p.vat_rate}% VAT</small></p>
+    <p class="price price-lg">${h.money(p.price_cents)}${p.compare_cents > p.price_cents ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>incl. ${p.vat_rate}% VAT</small></p>
     ${p.stock === 0 ? '<p class="badge">Sold out</p>' : `<div class="actions"><button class="btn btn-red" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">Add to cart</button><a class="btn btn-ghost-dark" href="/cart">View cart</a></div>`}
     <div class="prose">${security.sanitizeHtml(p.description)}</div>
   </div>

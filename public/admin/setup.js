@@ -5,7 +5,7 @@
   var App = window.App, $ = App.$, $$ = App.$$, esc = App.esc;
   var S = {
     code: '', admin: { name: '', email: '', password: '', again: '' },
-    site: { name: '', tagline: '', language: 'en', public_url: location.origin.indexOf('localhost') >= 0 ? '' : location.origin, email: '', phone: '', address: '' },
+    site: { name: '', tagline: '', language: 'en', public_url: location.origin.indexOf('localhost') >= 0 ? '' : location.origin, email: '', phone: '', address: '', hours: '' },
     theme_preset: '', content: 'example', modules: {}, mail: { transport: 'log', host: '', port: 587, security: 'starttls', user: '', pass: '', from_email: '', from_name: '' },
     shop: { test_key: '', live_key: '' }, analytics: { builtin: true, ga_id: '' },
   };
@@ -14,7 +14,7 @@
   function field(label, name, val, o) {
     o = o || {};
     return '<label class="field' + (o.full ? ' full' : '') + '"><span>' + esc(label) + (o.req ? ' <b style="color:var(--red)">*</b>' : '') + '</span>' +
-      (o.area ? '<textarea data-s="' + name + '" rows="2">' + esc(val) + '</textarea>' : '<input data-s="' + name + '" type="' + (o.type || 'text') + '" value="' + esc(val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.auto ? ' autocomplete="' + o.auto + '"' : '') + (o.req ? ' required' : '') + '>') +
+      (o.area ? '<textarea data-s="' + name + '" rows="2"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>' + esc(val) + '</textarea>' : '<input data-s="' + name + '" type="' + (o.type || 'text') + '" value="' + esc(val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.auto ? ' autocomplete="' + o.auto + '"' : '') + (o.req ? ' required' : '') + '>') +
       (o.hint ? '<small>' + o.hint + '</small>' : '') + '</label>';
   }
   function choice(name, value, current, title, text) {
@@ -25,6 +25,9 @@
     return Math.min(4, s);
   }
   var shopOn = function () { return S.modules.shop !== false; };
+  // Installed by HemWeb: the setup code comes from the welcome link, the mail server is already there,
+  // and after installing, the owner can set the site up together with Claude.
+  var managed = function () { return !!(info && info.hemweb && info.hemweb.managed); };
 
   var STEPS = [
     { id: 'code', title: 'Welcome', body: function () {
@@ -32,7 +35,7 @@
           '<p class="muted small">To prove you own this server, enter the setup code from the server log (it is also saved in <span class="mono">data/setup-code.txt</span>).</p>' +
           field('Setup code', 'code', S.code, { ph: 'XXXXX-XXXXX', req: true, auto: 'off' });
       },
-      check: function () { if (!/^[0-9A-F]{5}-?[0-9A-F]{5}$/i.test(S.code.trim())) return Promise.reject(new Error('Enter the 10-character setup code')); return App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }); },
+      check: function () { if (!managed() && !/^[0-9A-F]{5}-?[0-9A-F]{5}$/i.test(S.code.trim())) return Promise.reject(new Error('Enter the 10-character setup code')); return App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }); },
       sum: function () { return 'Setup code accepted'; } },
     { id: 'account', title: 'Your account', body: function () {
         return '<div class="form-grid">' + field('Your name', 'admin.name', S.admin.name, { auto: 'name' }) + field('Email address', 'admin.email', S.admin.email, { type: 'email', req: true, auto: 'username' }) +
@@ -53,7 +56,7 @@
         return '<div class="form-grid">' + field('Website name', 'site.name', S.site.name, { req: true, ph: 'Bakery de Vries' }) + field('Tagline', 'site.tagline', S.site.tagline, { ph: 'Fresh bread every morning' }) +
           '<label class="field"><span>Language of the website</span><select data-s="site.language">' + [['en', 'English'], ['nl', 'Dutch'], ['de', 'German']].map(function (l) { return '<option value="' + l[0] + '"' + (S.site.language === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label>' +
           field('Public address', 'site.public_url', S.site.public_url, { type: 'url', ph: 'https://www.example.com', hint: 'Leave empty while testing locally.' }) +
-          field('Contact email', 'site.email', S.site.email, { type: 'email' }) + field('Phone', 'site.phone', S.site.phone, { type: 'tel' }) + field('Address', 'site.address', S.site.address, { area: true, full: true }) + '</div>';
+          field('Contact email', 'site.email', S.site.email, { type: 'email' }) + field('Phone', 'site.phone', S.site.phone, { type: 'tel' }) + field('Address', 'site.address', S.site.address, { area: true, full: true, hint: 'Your email, phone and address appear in the footer, on the contact page and on the map. You can change them later under Settings.' }) + field('Opening hours (optional)', 'site.hours', S.site.hours, { area: true, full: true, ph: 'Mon–Fri 9:00–17:00' }) + '</div>';
       },
       check: function () {
         if (!S.site.name.trim()) return Promise.reject(new Error('Give your website a name'));
@@ -81,7 +84,7 @@
       },
       check: function () { return Promise.resolve(); },
       sum: function () { var on = info.modules.filter(function (m) { return S.modules[m.id] !== false; }).map(function (m) { return m.name; }); return on.length ? esc(on.join(', ')) : 'Core features only'; } },
-    { id: 'mail', title: 'Email', optional: true, body: function () {
+    { id: 'mail', title: 'Email', optional: true, when: function () { return !(managed() && info.hemweb.mail); }, body: function () {
         return '<div class="choices">' + choice('mail.transport', 'log', S.mail.transport, 'Set up later', 'Emails are kept in the mail log until you add SMTP settings.') + choice('mail.transport', 'smtp', S.mail.transport, 'Send with SMTP', 'Order confirmations and notifications are sent right away.') + '</div>' +
           (S.mail.transport === 'smtp' ? '<div class="form-grid" style="margin-top:1rem">' + field('SMTP server', 'mail.host', S.mail.host, { ph: 'smtp.example.com', req: true }) + field('Port', 'mail.port', S.mail.port, { type: 'number' }) +
             '<label class="field"><span>Encryption</span><select data-s="mail.security">' + [['starttls', 'STARTTLS (587)'], ['tls', 'TLS (465)'], ['none', 'None']].map(function (o) { return '<option value="' + o[0] + '"' + (S.mail.security === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
@@ -155,15 +158,67 @@
     }).then(function (r) {
       S.admin.password = S.admin.again = S.mail.pass = '';
       App.csrf = r.csrf;
+      if (managed() && info.hemweb.chat) return showChat();
+      ready();
+    });
+  }
+
+  function ready() {
       $('#app').innerHTML = '<div class="login"><div class="login-card" style="text-align:center"><div style="font-size:2.5rem">🎉</div><h2>' + esc(S.site.name) + ' is ready</h2><p class="muted">You are signed in as ' + esc(S.admin.email) + '.</p>' +
         '<div class="row" style="justify-content:center;margin-top:1rem"><a class="btn" href="/" target="_blank" rel="noopener">View website</a><button class="btn btn-red" id="go-cms">Open the CMS</button></div></div></div>';
       $('#go-cms').addEventListener('click', function () { history.replaceState(null, '', '#/'); App.start(); });
+  }
+
+  // ---- set up the site with Claude (HemWeb relays the chat to Claude)
+  function md(t) {
+    var h = esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+    return h.split(/\n{2,}/).map(function (p) {
+      var lines = p.split('\n');
+      if (lines.every(function (l) { return /^\s*([-*]|\d+\.)\s+/.test(l); })) return '<ul>' + lines.map(function (l) { return '<li>' + l.replace(/^\s*([-*]|\d+\.)\s+/, '') + '</li>'; }).join('') + '</ul>';
+      return '<p>' + lines.join('<br>') + '</p>';
+    }).join('');
+  }
+  function showChat() {
+    var nl = S.site.language === 'nl';
+    var L = nl ? { title: 'Richt je site in met Claude', lead: 'Vertel wat voor website je wilt: je bedrijf, je pagina’s, je teksten, de sfeer. Claude past je site meteen aan; je ziet het resultaat in het voorbeeld.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Maak een homepage, een pagina Over ons en een contactpagina.', send: 'Versturen', view: 'Bekijk je website', finish: 'Klaar, naar de CMS', thinking: 'Claude is bezig…', offline: 'Claude is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij' }
+      : { title: 'Set up your site with Claude', lead: 'Tell Claude what kind of website you want: your business, your pages, your copy, the look. Claude changes your site right away; you see the result in the preview.', ph: 'For example: I run a bakery in Delft. Make a home page, an About page and a contact page.', send: 'Send', view: 'View your website', finish: 'Done, open the CMS', thinking: 'Claude is working…', offline: 'Claude can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You' };
+    $('#app').innerHTML = '<div class="setup hw-chat"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>' + esc(S.site.name) + '</b><small>Hemweb CMS</small></div></div>' +
+      '<h1>' + esc(L.title) + '</h1><p>' + esc(L.lead) + '</p><p><a class="btn" href="/" target="hw-preview" rel="noopener">' + esc(L.view) + '</a></p></aside>' +
+      '<main class="setup-main"><div class="hw-log" data-log aria-live="polite"></div>' +
+      '<form class="hw-form" data-form><label class="field"><span class="sr-only">' + esc(L.send) + '</span><textarea rows="3" maxlength="4000" data-msg placeholder="' + esc(L.ph) + '"></textarea></label>' +
+      '<div class="acc-actions"><button type="button" class="btn" data-finish>' + esc(L.finish) + '</button><span class="grow"></span><button type="submit" class="btn btn-red" data-send>' + esc(L.send) + '</button></div>' +
+      '<p class="form-error" data-err hidden></p></form></main></div>';
+    var log = $('[data-log]'), msg = $('[data-msg]'), err = $('[data-err]'), send = $('[data-send]');
+    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); return d; };
+    $('[data-form]').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = msg.value.trim(); if (!text) return;
+      err.hidden = true; msg.value = ''; send.disabled = true;
+      add(L.you, '<p>' + esc(text) + '</p>', 'me');
+      var wait = add('Claude', '<p class="muted">' + esc(L.thinking) + '</p>', 'wait');
+      App.api('POST', '/hemweb/chat', { message: text }, { quiet: true }).then(function (r) {
+        wait.remove(); add('Claude', md(r.reply || ''));
+      }).catch(function (x) { wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; })
+        .finally(function () { send.disabled = false; msg.focus(); });
     });
+    msg.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('[data-form]').requestSubmit(); } });
+    $('[data-finish]').addEventListener('click', function (e) {
+      App.busy(e.currentTarget, App.api('POST', '/hemweb/done', {}, { quiet: true }).catch(function () {}).then(function () { history.replaceState(null, '', '#/'); App.start(); }));
+    });
+    msg.focus();
   }
 
   App.showSetup = function (status) {
     info = status;
     S.theme_preset = S.theme_preset || status.default_preset;
+    var fromLink = /(?:^|[#&])setup-code=([^&]+)/.exec(location.hash);
+    if (fromLink) { S.code = decodeURIComponent(fromLink[1]); history.replaceState(null, '', location.pathname); }
+    if (managed()) {
+      var h = info.hemweb;
+      S.site.language = h.language || S.site.language;
+      if (h.public_url) S.site.public_url = h.public_url;
+      if (h.owner) { S.admin.name = S.admin.name || h.owner.name || ''; S.admin.email = S.admin.email || h.owner.email || ''; S.site.email = S.site.email || h.owner.email || ''; }
+    }
     var app = $('#app');
     app.oninput = function (e) {
       var el = e.target;
@@ -185,5 +240,7 @@
     };
     app.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); next(false); } };
     draw();
+    // came in through the welcome link: check the code and go straight to the account step
+    if (fromLink && managed()) App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }).then(function () { done.code = true; go(1); }).catch(function () {});
   };
 })();

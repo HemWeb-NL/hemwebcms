@@ -6,13 +6,26 @@ A modular CMS by HemWeb: Node.js, Express, Socket.io and SQLite. Edit pages by c
 
 ```bash
 cd dist
-npm ci --omit=dev        # or: npm install --omit=dev
+npm install --omit=dev --ignore-scripts   # dist/ has no lock file, so not npm ci
 node server.js
 ```
 
 Open `http://localhost:3000/admin`. On a fresh install the **setup wizard** starts. It asks for a one-time **setup code**, which is printed in the server log and saved in `data/setup-code.txt`, so only the owner of the server can complete it. The wizard then walks through your account, website details, theme (50 to choose from), starting content (example site or empty), features, email, Mollie and statistics.
 
 Scripted installs can skip the wizard: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` and the example site is installed automatically.
+
+`--ignore-scripts` skips better-sqlite3's build step: the package ships prebuilt binaries for Windows, Linux and macOS, and without the flag npm looks for C++ build tools (Visual Studio on Windows) even though nothing gets compiled.
+
+## Installed by HemWeb
+
+Sites sold through HemWeb (hemweb.nl/cms) are installed by HemWeb's server setup script, which builds `dist/` from this repo on the customer's Windows server and writes a `.env` with `SETUP_TOKEN`, `HEMWEB_URL`, `HEMWEB_SITE_TOKEN`, `SITE_LANG`, `OWNER_NAME`, `OWNER_EMAIL` and the local mail server (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`). With those set, `src/modules/hemweb` switches on:
+
+- `/setup?token=…` (the link in the welcome email) opens the wizard with the setup code filled in; no code is printed or saved. The wizard prefills the owner and language and skips the email step (the local mail server is used).
+- After installing, the owner can set the site up with Claude: the wizard's chat goes to `POST /admin/api/hemweb/chat`, which relays to HemWeb, which has Claude answer on HemWeb's own machine.
+- Claude changes the site only through `GET /api/setup/tools` and `POST /api/setup/actions` (Bearer `SETUP_TOKEN`): site details, theme, pages and blocks, home page, main menu and footer. Pages are published with a revision.
+- "Done" (`POST /admin/api/hemweb/done`) tells HemWeb and locks the tools and the chat for good.
+
+Without these variables nothing changes. Tests: `test/hemweb.test.js`.
 
 ## Development (readable source)
 
@@ -50,6 +63,12 @@ SMTP, Mollie, Google / Microsoft / Apple / Firebase sign-in and Google Analytics
 - **Analytics**: built-in cookieless statistics (no IPs or cookies stored, daily-rotating hash) with live visitors, plus optional **Google Analytics 4** behind a consent banner (Consent Mode v2).
 - **Roles and permissions (RBAC)**: granular permissions per module, user and role management, and the last administrator is protected.
 - **Sign-in**: password, Google, Microsoft (Entra ID), Apple, or Firebase Authentication, plus account linking under *My account*.
+- **Blocks** for hero, text, image, cards, call to action, FAQ, **contact details**, **map**, **packages** (price plans), **products** and **forms**. Cards, packages and products can be shown as a grid (1–6 next to each other), a carousel with arrows or a list, with their own layout on phones (below each other, two side by side, swipe carousel or sideways scroll).
+- **Contact details** (email, phone, address, opening hours, KvK and VAT number) are entered once in the setup wizard or under *Settings* and used in the footer, on the contact page, on the map and in emails.
+- **Forms**: a form builder (text, email, phone, long text, number, date, dropdown, choose one, choose several, consent tick box) with a ready-made contact form. Messages are stored, emailed to you with *reply to* the visitor, optionally confirmed to the visitor, and exportable to CSV. Spam is stopped with a signed time stamp, a hidden field and throttling, without a captcha. Forms work without JavaScript too.
+- **Map** from Google Maps (by address) or OpenStreetMap (by coordinates), loaded only after the visitor clicks, with the contact details and a route link on top.
+- **Links** in buttons, menus and text are chosen from a list of the site's pages, or typed as an own address.
+- **Theme editor**: start from one of the 50 themes and change every colour (accent, page, cards, text, hero, closing band, header, footer, announcement bar), the hero effect, edges, cards, buttons, header, scroll animation, decoration, fonts, text and heading size, corner rounding, content width and add your own CSS. The preview updates while you type, text is kept readable automatically (WCAG AA), and every colour pair is checked.
 - **50 themes**: each one combines its own hero effect, section edges, card, button and header style, scroll animation, backdrop, typography and colours. Every pair differs in at least 5 of 11 style dimensions, and all text meets WCAG AA (tested).
 
 ## Security

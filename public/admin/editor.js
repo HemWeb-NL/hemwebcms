@@ -24,27 +24,52 @@
       case 'html': return f.html;
       case 'secret': return '<label class="field"><span>' + esc(f.label) + '</span><input type="password" autocomplete="new-password" data-secret="' + esc(f.name) + '" placeholder="' + esc(f.placeholder || '') + '">' + hint + '</label>';
       case 'checks': return '<div class="field" data-p="' + p + '" data-kind="checks"><span>' + esc(f.label) + '</span><div class="' + (f.columns ? 'grid' : 'stack') + '" style="--gap:.4rem;gap:.4rem">' + (f.options || []).map(function (o) { return '<label class="check"><input type="checkbox" value="' + esc(o[0]) + '"' + (Array.isArray(v) && v.indexOf(o[0]) >= 0 ? ' checked' : '') + '>' + esc(o[1]) + '</label>'; }).join('') + '</div>' + hint + '</div>';
-      case 'textarea': return '<label class="field">' + label + '<textarea data-p="' + p + '" rows="3">' + esc(v) + '</textarea></label>';
+      case 'textarea': return '<label class="field">' + label + '<textarea data-p="' + p + '" rows="' + (f.rows || 3) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + '>' + esc(v) + '</textarea>' + hint + '</label>';
+      case 'form': return '<label class="field">' + label + '<select data-p="' + p + '"><option value="">Choose a form…</option>' + (ctx.forms || App.formList || []).map(function (x) { return '<option value="' + esc(x.key) + '"' + (x.key === v ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select><small>Build and change forms under <a href="#/forms">Forms</a>.</small></label>';
       case 'code': return '<label class="field">' + label + '<textarea class="mono" data-p="' + p + '" rows="8" spellcheck="false">' + esc(v) + '</textarea>' + (f.hint ? '<small>' + esc(f.hint) + '</small>' : '') + '</label>';
       case 'richtext': return '<div class="field">' + label + '<div class="rte"><div class="rte-bar">' + [['bold', 'B'], ['italic', 'I'], ['h2', 'H2'], ['h3', 'H3'], ['insertUnorderedList', '•'], ['createLink', '🔗']].map(function (b) { return '<button type="button" data-rte="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div><div class="rte-area" contenteditable="true" data-p="' + p + '" data-kind="richtext">' + (v || '') + '</div></div></div>';
       case 'select': return '<label class="field">' + label + '<select data-p="' + p + '">' + (f.options || []).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
       case 'number': return '<label class="field">' + label + '<input type="number" data-p="' + p + '" value="' + esc(v) + '"></label>';
       case 'checkbox': return '<label class="switch field"><input type="checkbox" data-p="' + p + '"' + (v ? ' checked' : '') + '>' + esc(f.label) + '</label>';
-      case 'color': return '<div class="field">' + label + '<div class="color-row"><input type="color" data-p="' + p + '" data-pair value="' + esc(v) + '"><input type="text" data-p="' + p + '" value="' + esc(v) + '"></div></div>';
+      case 'color': return '<div class="field">' + label + '<div class="color-row"><input type="color" data-p="' + p + '" data-pair value="' + esc(/^#[0-9a-f]{6}$/i.test(v || '') ? v : (/^#[0-9a-f]{6}$/i.test(f.placeholder || '') ? f.placeholder : '#000000')) + '"' + (f.label ? ' aria-label="' + esc(f.label) + '"' : '') + '><input type="text" data-p="' + p + '" value="' + esc(v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + ' spellcheck="false">' + (f.clearable ? '<button type="button" class="icon-btn" data-clear-color title="Back to the theme colour">' + App.icon('x') + '</button>' : '') + '</div>' + hint + '</div>';
       case 'image': return '<div class="field">' + label + '<div class="img-field" data-p="' + p + '" data-kind="image">' + (v ? '<img src="' + esc(v) + '" alt="">' : '<span class="muted small">No image</span>') + '<button type="button" class="btn btn-sm" data-pick>Choose</button>' + (v ? '<button type="button" class="btn btn-sm btn-ghost" data-clear>Remove</button>' : '') + '</div></div>';
-      case 'link': return '<fieldset class="field" data-p="' + p + '" data-kind="link"><legend>' + esc(f.label) + '</legend><div class="form"><input placeholder="Button text" data-link="label" value="' + esc(v && v.label) + '"><input placeholder="/page, https://… or {{variable}}" list="cms-paths" data-link="url" value="' + esc(v && v.url) + '"></div></fieldset>';
+      case 'link': return '<fieldset class="field link-field" data-p="' + p + '" data-kind="link"><legend>' + esc(f.label) + '</legend><div class="form"><input placeholder="Button text" data-link="label" value="' + esc(v && v.label) + '">' + F.linkTarget(v && v.url, ctx.pages || App.pageList) + '</div></fieldset>';
       case 'page': return '<label class="field">' + label + '<select data-p="' + p + '"><option value="">–</option>' + (ctx.pages || []).map(function (pg) { return '<option value="' + pg.id + '"' + (String(pg.id) === String(v) ? ' selected' : '') + '>' + esc(pg.label) + '</option>'; }).join('') + '</select></label>';
       case 'fixed': return '<label class="field">' + label + '<select data-p="' + p + '"><option value="">Choose a fixed block…</option>' + (ctx.fixed || []).map(function (x) { return '<option value="' + esc(x.key) + '"' + (x.key === v ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select><small>Fixed blocks are shared: editing one changes it everywhere.</small></label>';
       case 'list': {
         var items = Array.isArray(v) ? v : [];
         return '<div class="field"><span>' + esc(f.label) + '</span><div class="stack">' + items.map(function (it, i) {
-          return '<div class="list-item"><div class="list-item-head">#' + (i + 1) + ' ' + esc((it && (it.title || it.q)) || '') +
+          return '<div class="list-item"><div class="list-item-head">#' + (i + 1) + ' ' + esc((it && (it.title || it.label || it.name || it.q)) || '') +
             '<span class="right"></span><button type="button" class="icon-btn" data-list="up" data-lp="' + p + '" data-i="' + i + '" title="Move up">' + App.icon('up') + '</button><button type="button" class="icon-btn" data-list="down" data-lp="' + p + '" data-i="' + i + '" title="Move down">' + App.icon('down') + '</button><button type="button" class="icon-btn" data-list="del" data-lp="' + p + '" data-i="' + i + '" title="Remove">' + App.icon('trash') + '</button></div>' +
             F.html(f.fields, path.concat([i]), ctx.state, ctx) + '</div>';
         }).join('') + '</div><button type="button" class="btn btn-sm" data-list="add" data-lp="' + p + '" data-def="' + esc(JSON.stringify(f.fields)) + '">' + App.icon('plus') + 'Add</button></div>';
       }
       default: return '<label class="field' + (f.full ? ' full' : '') + '">' + label + '<input type="' + (f.input || 'text') + '" data-p="' + p + '" value="' + esc(v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + (f.readonly ? ' readonly' : '') + '>' + hint + '</label>';
     }
+  };
+  // "Goes to": a page from the site, or an own address (https://, mailto:, tel:, #anchor, {{variable}})
+  F.linkTarget = function (url, pages) {
+    pages = (pages || []).filter(function (pg) { return pg.path; });
+    var match = pages.some(function (pg) { return pg.path === url; });
+    return (pages.length ? '<label class="link-goes"><span class="small muted">Choose a page</span><select data-link="page"><option value=""' + (match ? '' : ' selected') + '>Own address (type it below)</option><optgroup label="Pages">' +
+      pages.map(function (pg) { return '<option value="' + esc(pg.path) + '"' + (pg.path === url ? ' selected' : '') + '>' + esc(pg.label) + ' (' + esc(pg.path) + ')</option>'; }).join('') + '</optgroup></select></label>' : '') +
+      '<label class="link-goes"><span class="small muted">' + (pages.length ? 'Address (you can also type or change it yourself)' : 'Address') + '</span><input placeholder="/page, https://…, mailto:…, tel:… or #section" data-link="url" value="' + esc(url) + '" spellcheck="false"></label>';
+  };
+  // reads a link field; the page list and the address field follow each other
+  F.linkValue = function (el, src) {
+    var sel = $('[data-link=page]', el), u = $('[data-link=url]', el), lb = $('[data-link=label]', el);
+    if (sel) {
+      if (src === sel || (!src && document.activeElement === sel)) { if (sel.value) u.value = sel.value; }
+      else { var has = Array.prototype.some.call(sel.options, function (o) { return o.value && o.value === u.value.trim(); }); sel.value = has ? u.value.trim() : ''; }
+    }
+    var l = lb ? lb.value : '', url = u.value.trim();
+    return l || url ? { label: l, url: url } : null;
+  };
+  F.linkRefresh = function (el, v) {
+    var sel = $('[data-link=page]', el), u = $('[data-link=url]', el), lb = $('[data-link=label]', el);
+    if (lb) lb.value = (v && v.label) || '';
+    u.value = (v && v.url) || '';
+    if (sel) { var has = Array.prototype.some.call(sel.options, function (o) { return o.value && o.value === u.value; }); sel.value = has ? u.value : ''; }
   };
   // Wires a panel to a live document
   F.bind = function (root, live, opts) {
@@ -54,7 +79,7 @@
     var valueOf = function (el) {
       if (el.getAttribute('data-kind') === 'richtext') return el.innerHTML;
       if (el.getAttribute('data-kind') === 'checks') return $$('input:checked', el).map(function (c) { return c.value; });
-      if (el.getAttribute('data-kind') === 'link') { var l = $('[data-link=label]', el).value, u = $('[data-link=url]', el).value; return l || u ? { label: l, url: u } : null; }
+      if (el.getAttribute('data-kind') === 'link') { var src = el._src; el._src = null; return F.linkValue(el, src); }
       if (el.type === 'checkbox') return el.checked;
       if (el.type === 'number') return el.value === '' ? 0 : +el.value;
       return el.value;
@@ -63,6 +88,7 @@
     var target = function (t) { return t.closest('[data-kind=link]') || t.closest('[data-kind=checks]') || t.closest('[data-p]'); };
     root.addEventListener('input', function (e) {
       var el = target(e.target); if (!el || el.getAttribute('data-kind') === 'image') return;
+      if (el.getAttribute('data-kind') === 'link') { el._src = e.target; F.linkValue(el, e.target); }
       if (el.hasAttribute('data-pair')) { var tx = el.parentNode.querySelector('input[type=text]'); tx.value = el.value; el = tx; }
       var k = el.getAttribute('data-p');
       clearTimeout(timers[k]);
@@ -75,10 +101,19 @@
       var host = b.closest('[data-p]');
       if (b.hasAttribute('data-pick')) { App.pickMedia().then(function (url) { if (url) live.set(pathOf(host), url).then(opts.after).catch(function () {}); }); }
       else if (b.hasAttribute('data-clear')) { live.set(pathOf(host), '').then(opts.after).catch(function () {}); }
+      else if (b.hasAttribute('data-clear-color')) { var tx = $('input[type=text]', b.parentNode); tx.value = ''; live.set(pathOf(tx), '').then(opts.after).catch(function () {}); }
       else if (b.hasAttribute('data-rte')) {
         var area = $('.rte-area', b.closest('.rte')); area.focus();
         var c = b.getAttribute('data-rte');
-        if (c === 'createLink') { var u = prompt('Link address'); if (u) document.execCommand('createLink', false, u); }
+        if (c === 'createLink') {
+          var range = window.getSelection().rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null;
+          App.linkDialog(null, { noLabel: true }).then(function (r) {
+            if (!r || !r.url) return;
+            area.focus(); if (range) { var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(range); }
+            document.execCommand('createLink', false, r.url); send(area);
+          });
+          return;
+        }
         else if (c === 'h2' || c === 'h3') document.execCommand('formatBlock', false, c);
         else document.execCommand(c, false, null);
         send(area);
@@ -103,9 +138,10 @@
           var kind = el.getAttribute('data-kind');
           if (kind === 'richtext') { if (el.innerHTML !== (v || '')) el.innerHTML = v || ''; }
           else if (kind === 'checks') { $$('input', el).forEach(function (c) { c.checked = Array.isArray(v) && v.indexOf(c.value) >= 0; }); }
-          else if (kind === 'link') { $('[data-link=label]', el).value = (v && v.label) || ''; $('[data-link=url]', el).value = (v && v.url) || ''; }
+          else if (kind === 'link') F.linkRefresh(el, v);
           else if (kind === 'image') { if (opts.rebuild) opts.rebuild(); }
           else if (el.type === 'checkbox') el.checked = !!v;
+          else if (el.type === 'color') { if (/^#[0-9a-f]{6}$/i.test(v || '')) el.value = v; }
           else if (el.value !== String(v == null ? '' : v)) el.value = v == null ? '' : v;
         });
       },
@@ -123,6 +159,31 @@
     };
   };
   App.fields = F;
+  // Dialog to choose where a button or link goes. Resolves { label, url }, null (remove) or undefined (cancelled).
+  App.loadPageList = function () {
+    if (App.pageList) return Promise.resolve(App.pageList);
+    return App.api('GET', '/pages', undefined, { quiet: true }).then(function (r) {
+      var flat = []; (function walk(n, d) { n.forEach(function (p) { flat.push({ id: p.id, label: new Array(d + 1).join('— ') + p.title, path: p.path }); walk(p.children, d + 1); }); })(r.tree, 0);
+      return (App.pageList = flat);
+    }).catch(function () { return []; });
+  };
+  App.linkDialog = function (cur, o) {
+    o = o || {}; cur = cur || {};
+    return (o.pages ? Promise.resolve(o.pages) : App.loadPageList()).then(function (pages) {
+      return new Promise(function (resolve) {
+        var body = '<form class="form link-dialog" data-kind="link">' + (o.noLabel ? '' : '<label class="field"><span>Text</span><input data-link="label" value="' + esc(cur.label || '') + '" placeholder="Button text"></label>') +
+          '<div class="field">' + F.linkTarget(cur.url || '', pages) + '<small>' + (o.noLabel ? 'Choose a page, or type any address.' : 'Choose a page or type any address. Leave text and address empty to remove the button.') + '</small></div><button hidden></button></form>';
+        var settled = false, done = function (v) { if (!settled) { settled = true; resolve(v); } };
+        var m = App.modal(o.noLabel ? 'Link' : 'Button / link', body, { foot: '<button class="btn" data-close>Cancel</button><button class="btn btn-red" data-ok>Save</button>', onClose: function () { done(undefined); } });
+        var form = $('form', m.el);
+        form.addEventListener('change', function (e) { F.linkValue(form, e.target); });
+        form.addEventListener('input', function (e) { F.linkValue(form, e.target); });
+        var ok = function (e) { if (e) e.preventDefault(); var v = F.linkValue(form); m.el.remove(); done(v); };
+        form.addEventListener('submit', ok); $('[data-ok]', m.el).addEventListener('click', ok);
+        var first = $('input, select', form); if (first) first.focus();
+      });
+    });
+  };
 
   // =====================================================================================
   // The editor
@@ -212,9 +273,9 @@
         var path = BASE(r.owner).concat([r.block, 'data'], segs(r.path));
         var cur = HemwebOps.get(d.live.state, path) || {};
         d.live.focus(path);
-        App.prompt('Button / link', [{ name: 'label', label: 'Text', value: cur.label }, { name: 'url', label: 'Goes to', value: cur.url, placeholder: '/contact or https://…', hint: 'Leave both empty to remove the button.' }]).then(function (v) {
+        App.linkDialog(cur, { pages: ctx.pages }).then(function (v) {
           d.live.focus(null);
-          if (v) d.live.set(path, v.label || v.url ? { label: v.label, url: v.url } : null).catch(function () {});
+          if (v !== undefined) d.live.set(path, v).catch(function () {});
         });
       },
       addBlock: function (owner, index) { if (!docs[owner]) return; insertAt = { doc: owner, index: index }; showLibrary(); },
@@ -398,7 +459,8 @@
       else { meta = r[1].fixed; unpublished = meta.has_changes; $('#ed-name').textContent = meta.name; $('#ed-sub').textContent = 'Fixed block · shared on every page that uses it'; }
       if (!isMail) {
         var flat = []; (function walk(n, d) { n.forEach(function (p) { flat.push({ id: p.id, label: new Array(d + 1).join('— ') + p.title, path: p.path }); walk(p.children, d + 1); }); })(r[2].tree, 0);
-        ctx.pages = flat; ctx.fixed = r[3].fixed;
+        ctx.pages = flat; ctx.fixed = r[3].fixed; App.pageList = flat;
+        App.api('GET', '/forms', undefined, { quiet: true }).then(function (x) { ctx.forms = App.formList = x.forms; }).catch(function () {});
         $('#cms-paths', root).innerHTML = flat.map(function (p) { return '<option value="' + esc(p.path) + '">' + esc(p.label) + '</option>'; }).join('');
         var pv = $('#ed-preview'); if (pv) pv.href = isPage ? meta.path + '?cms_preview=1' : '/admin/fixed-preview/' + encodeURIComponent(key) + '?cms_preview=1';
         var pub = $('#ed-publish');
