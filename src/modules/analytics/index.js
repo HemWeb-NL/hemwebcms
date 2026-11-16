@@ -80,7 +80,7 @@ module.exports = {
     let out = '';
     if (s.builtin) out += `<script src="/a/hw.js" defer${s.respect_dnt ? ' data-dnt="1"' : ''}></script>`;
     if (s.ga_enabled && gaOk(s.ga_id)) {
-      out += `<script src="/a/consent.js" defer data-ga="${esc(s.ga_id)}" data-consent="${s.ga_require_consent ? '1' : '0'}" data-text="${esc(s.banner_text)}" data-privacy="${esc(s.privacy_url)}"></script>`;
+      out += `<script src="/a/consent.js" defer data-ga="${esc(s.ga_id)}" data-consent="${s.ga_require_consent ? '1' : '0'}" data-text="${esc(require('../../core/ui-i18n').tr(ctx.lang, s.banner_text))}" data-privacy="${esc(s.privacy_url)}"></script>`;
     }
     return out;
   },

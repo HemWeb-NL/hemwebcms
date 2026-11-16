@@ -8,6 +8,7 @@ const config = require('../../core/config');
 const rbac = require('../../core/rbac');
 const security = require('../../core/security');
 const mollie = require('./mollie');
+const ui = require('../../core/ui-i18n');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -171,7 +172,7 @@ module.exports = {
         { name: 'more', type: 'link', label: 'Button below the products, e.g. “View all”' },
       ],
       defaults: { title: 'Shop', limit: 0, source: 'all', sort: 'manual', ratio: 'landscape', show: ['image', 'summary', 'price', 'button', 'badge'], button_text: 'Add to cart' },
-      render(d, { f, h }) {
+      render(d, { f, h, t }) {
         const lim = Math.max(0, Math.min(100, +d.limit || 0));
         const where = ['active = 1'], args = [];
         if (d.source === 'featured') where.push('featured = 1');
@@ -183,22 +184,22 @@ module.exports = {
         const on = (k) => show.includes(k);
         const cards = list.map(p => {
           const sale = p.compare_cents > p.price_cents;
-          const badge = on('badge') ? (p.stock === 0 ? '<span class="product__badge is-out">Sold out</span>' : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
+          const badge = on('badge') ? (p.stock === 0 ? `<span class="product__badge is-out">${t('Sold out')}</span>` : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
           return `<article class="card product">
       ${on('image') ? `<a href="/product/${h.esc(p.slug)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? h.img(p.image, '') : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
       ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
       <h3><a href="/product/${h.esc(p.slug)}">${h.esc(p.name)}</a></h3>
       ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
       ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}</span>` : '<span></span>'}
-      ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : '<span class="badge">Sold out</span>') : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || 'Add to cart')}</button>`) : ''}</div>` : ''}
+      ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : `<span class="badge">${t('Sold out')}</span>`) : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || t('Add to cart'))}</button>`) : ''}</div>` : ''}
     </article>`;
         });
         const ratio = ['square', 'portrait', 'wide'].includes(d.ratio) ? d.ratio : 'landscape';
         return `<section class="sec b-products ratio-${ratio}"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
-  ${cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || 'Products' }) : '<p>No products yet.</p>'}
-  ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${h.esc(d.more.label || 'View all')}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
+  ${cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Products'), t }) : `<p>${t('No products yet.')}</p>`}
+  ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${h.esc(d.more.label || t('View all'))}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
 </div></section>`;
       },
     },
@@ -455,7 +456,8 @@ module.exports = {
     });
     app.use('/shop-api', shopApi);
 
-    // ---- public pages rendered through the theme layout ----
+    // ---- public pages rendered through the theme layout (in the site's language) ----
+    const T = (x, ...a) => ui.t((db.getSetting('site', {}) || {}).language, x, ...a);
     app.get('/product/:slug', gate, (req, res, next) => {
       const p = d().prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug);
       if (!p) return next();
@@ -464,8 +466,8 @@ module.exports = {
   <figure class="product-detail__img">${p.image ? h.img(p.image, p.name) : '<span class="product__ph"></span>'}</figure>
   <div class="product-detail__info">
     <p class="lead">${h.esc(p.summary)}</p>
-    <p class="price price-lg">${h.money(p.price_cents)}${p.compare_cents > p.price_cents ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>incl. ${p.vat_rate}% VAT</small></p>
-    ${p.stock === 0 ? '<p class="badge">Sold out</p>' : `<div class="actions"><button class="btn btn-red" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">Add to cart</button><a class="btn btn-ghost-dark" href="/cart">View cart</a></div>`}
+    <p class="price price-lg">${h.money(p.price_cents)}${p.compare_cents > p.price_cents ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>${T('incl. {}% VAT', p.vat_rate)}</small></p>
+    ${p.stock === 0 ? `<p class="badge">${T('Sold out')}</p>` : `<div class="actions"><button class="btn btn-red" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${T('Add to cart')}</button><a class="btn btn-ghost-dark" href="/cart">${T('View cart')}</a></div>`}
     <div class="prose">${security.sanitizeHtml(p.description)}</div>
   </div>
 </div></section>`;
@@ -474,29 +476,29 @@ module.exports = {
 
     app.get('/cart', gate, (req, res) => {
       const s = settings();
-      const html = `<section class="page-head"><div class="wrap"><h1>Your cart</h1></div></section>
+      const html = `<section class="page-head"><div class="wrap"><h1>${T('Your cart')}</h1></div></section>
 <section class="sec"><div class="wrap cart" data-cart data-currency="${h.esc(s.currency)}">
-  <div class="cart__lines" data-cart-lines><p>Loading…</p></div>
+  <div class="cart__lines" data-cart-lines><p>${T('Loading…')}</p></div>
   <form class="card cart__form" data-checkout novalidate>
-    <h2>Your details</h2>
+    <h2>${T('Your details')}</h2>
     <div class="grid2">
-      <label>Name<input name="name" autocomplete="name" required></label>
-      <label>Email<input name="email" type="email" autocomplete="email" required></label>
-      <label>Phone<input name="phone" type="tel" autocomplete="tel"></label>
-      <label>Country<select name="country" autocomplete="country"><option value="NL">Netherlands</option><option value="BE">Belgium</option><option value="DE">Germany</option></select></label>
-      <label class="span2">Street and number<input name="street" autocomplete="street-address" required></label>
-      <label>Postal code<input name="postal_code" autocomplete="postal-code" required></label>
-      <label>City<input name="city" autocomplete="address-level2" required></label>
-      <label class="span2">Note (optional)<textarea name="note" rows="2"></textarea></label>
+      <label>${T('Name')}<input name="name" autocomplete="name" required></label>
+      <label>${T('Email')}<input name="email" type="email" autocomplete="email" required></label>
+      <label>${T('Phone')}<input name="phone" type="tel" autocomplete="tel"></label>
+      <label>${T('Country')}<select name="country" autocomplete="country"><option value="NL">${T('Netherlands')}</option><option value="BE">${T('Belgium')}</option><option value="DE">${T('Germany')}</option></select></label>
+      <label class="span2">${T('Street and number')}<input name="street" autocomplete="street-address" required></label>
+      <label>${T('Postal code')}<input name="postal_code" autocomplete="postal-code" required></label>
+      <label>${T('City')}<input name="city" autocomplete="address-level2" required></label>
+      <label class="span2">${T('Note (optional)')}<textarea name="note" rows="2"></textarea></label>
     </div>
     <div class="cart__totals" data-cart-totals></div>
-    ${s.terms_url ? `<label class="check"><input type="checkbox" required name="terms"> I accept the <a href="${h.esc(s.terms_url)}" target="_blank" rel="noopener">terms and conditions</a></label>` : ''}
+    ${s.terms_url ? `<label class="check"><input type="checkbox" required name="terms"> ${T('I accept the')} <a href="${h.esc(s.terms_url)}" target="_blank" rel="noopener">${T('terms and conditions')}</a></label>` : ''}
     <p class="form-error" data-error hidden></p>
-    <button class="btn btn-red btn-block" ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? 'Pay securely with Mollie' : 'Checkout is closed'}</button>
-    ${s.mode === 'test' ? '<p class="note">Test mode: no real money is charged.</p>' : ''}
+    <button class="btn btn-red btn-block" ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? T('Pay securely with Mollie') : T('Checkout is closed')}</button>
+    ${s.mode === 'test' ? `<p class="note">${T('Test mode: no real money is charged.')}</p>` : ''}
   </form>
 </div></section>`;
-      render.custom(req, res, { title: 'Cart', html, noindex: true });
+      render.custom(req, res, { title: T('Cart'), html, noindex: true });
     });
 
     app.get('/order/:token', gate, async (req, res, next) => {
@@ -509,20 +511,20 @@ module.exports = {
           o = applyPayment(o, p, io);
         } catch {}
       }
-      const [title, text] = STATUS_COPY[o.status] || [o.status, ''];
+      const [title, text] = (STATUS_COPY[o.status] || [o.status, '']).map(x => T(x));
       const ok = ['paid', 'processing', 'shipped', 'completed'].includes(o.status);
-      const html = `<section class="page-head"><div class="wrap"><p class="eyebrow">Order ${h.esc(o.number)}</p><h1>${h.esc(title)}</h1></div></section>
+      const html = `<section class="page-head"><div class="wrap"><p class="eyebrow">${T('Order')} ${h.esc(o.number)}</p><h1>${h.esc(title)}</h1></div></section>
 <section class="sec"><div class="wrap wrap-narrow" data-order="${h.esc(o.token)}" data-status="${h.esc(o.status)}" ${ok ? 'data-clear-cart' : ''}>
   <p class="lead">${h.esc(text)}</p>
   <div class="card order-summary">
     ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${h.money(l.total_cents, o.currency)}</span></div>`).join('')}
-    <div class="line"><span>Shipping</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : 'Included'}</span></div>
-    <div class="line total"><span>Total</span><span>${h.money(o.total_cents, o.currency)}</span></div>
-    <p class="note">Including ${h.money(o.vat_cents, o.currency)} VAT</p>
+    <div class="line"><span>${T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Included')}</span></div>
+    <div class="line total"><span>${T('Total')}</span><span>${h.money(o.total_cents, o.currency)}</span></div>
+    <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}</p>
   </div>
-  <div class="actions">${['canceled', 'expired', 'failed'].includes(o.status) ? '<a class="btn btn-red" href="/cart">Back to cart</a>' : '<a class="btn btn-ghost-dark" href="/">Back to the website</a>'}</div>
+  <div class="actions">${['canceled', 'expired', 'failed'].includes(o.status) ? `<a class="btn btn-red" href="/cart">${T('Back to cart')}</a>` : `<a class="btn btn-ghost-dark" href="/">${T('Back to the website')}</a>`}</div>
 </div></section>`;
-      render.custom(req, res, { title: `Order ${o.number}`, html, noindex: true });
+      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html, noindex: true });
     });
   },
 };

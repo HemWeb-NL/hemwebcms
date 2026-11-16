@@ -94,24 +94,27 @@ module.exports = {
         d.transaction(() => {
           const role = d.prepare(`SELECT id FROM roles WHERE permissions LIKE '%"*"%' ORDER BY system DESC, id LIMIT 1`).get();
           d.prepare('INSERT INTO users (email, name, role_id, pass_hash, pass_salt) VALUES (?,?,?,?,?)').run(email, String(a.name || '').slice(0, 100), role.id, h.pass_hash, h.pass_salt);
-          if (b.content === 'example' && d.prepare('SELECT COUNT(*) c FROM pages').get().c === 0) require('../../seed').run(() => {});
+          const siteLang = ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en';
+          if (b.content === 'example' && d.prepare('SELECT COUNT(*) c FROM pages').get().c === 0) require('../../seed').run(() => {}, siteLang);
+          require('../../seed').localize(siteLang);
           let homeId = (db.getSetting('site', {}) || {}).home_page_id;
           if (!d.prepare('SELECT COUNT(*) c FROM pages').get().c) {
             const blocks = require('../../core/blocks');
-            const content = JSON.stringify(blocks.normalize([{ type: 'hero', data: { title: name, lead: String(s.tagline || ''), style: 'dark' } }, { type: 'richtext', data: { html: '<p>Welcome! Sign in at /admin and click this text to start editing.</p>' } }]));
+            const ui = require('../../core/ui-i18n');
+            const content = JSON.stringify(blocks.normalize([{ type: 'hero', data: { title: name, lead: String(s.tagline || ''), style: 'dark' } }, { type: 'richtext', data: { html: ui.html(siteLang, '<p>Welcome! Sign in at /admin and click this text to start editing.</p>') } }]));
             homeId = d.prepare("INSERT INTO pages (slug, title, status, draft, published, published_at) VALUES ('home','Home','published',?,?,datetime('now'))").run(content, content).lastInsertRowid;
             d.prepare("INSERT INTO nav_items (menu, label, page_id, sort) VALUES ('main','Home',?,0)").run(homeId);
             // a contact page with the contact form, the details from this wizard and a map
-            const contact = JSON.stringify(blocks.normalize([
+            const contact = JSON.stringify(blocks.normalize(ui.deep(siteLang, [
               { type: 'hero', data: { eyebrow: 'Contact', title: 'Get in touch', lead: 'Send us a message, we will get back to you soon.', style: 'light' } },
               { type: 'form', data: { form: 'contact', title: 'Send us a message', aside: 'contact', style: 'card' } },
               ...(String(s.address || '').trim() ? [{ type: 'map', data: { provider: 'google', zoom: '16', height: 'md', consent: 'click', details: false } }] : []),
-            ]));
+            ])));
             const contactId = d.prepare("INSERT INTO pages (slug, title, status, sort, draft, published, published_at) VALUES ('contact','Contact','published',1,?,?,datetime('now'))").run(contact, contact).lastInsertRowid;
             d.prepare("INSERT INTO nav_items (menu, label, page_id, sort) VALUES ('main','Contact',?,1)").run(contactId);
             // the footer shows the contact details from the settings, so they stay the same everywhere
             const foot = JSON.stringify(blocks.normalize([{ type: 'contact', data: { title: '', show: ['name', 'address', 'email', 'phone'], layout: 'compact' } }]));
-            for (const [key, label] of [['announcement', 'Announcement bar'], ['footer', 'Footer']])
+            for (const [key, label] of [['announcement', ui.t(siteLang, 'Announcement bar')], ['footer', ui.t(siteLang, 'Footer')]])
               d.prepare('INSERT OR IGNORE INTO fixed_blocks (key, name, draft, published) VALUES (?,?,?,?)').run(key, label, key === 'footer' ? foot : '[]', key === 'footer' ? foot : '[]');
           }
           db.setSetting('site', { name, tagline: String(s.tagline || '').slice(0, 300), email: String(s.email || '').slice(0, 200), phone: String(s.phone || '').slice(0, 60),

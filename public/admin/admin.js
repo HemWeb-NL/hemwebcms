@@ -12,6 +12,7 @@
 
   // ---------- icons (stroke, 24px) ----------
   var P = {
+    chat: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM8 9h8M8 13h5',
     file: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5', menu: 'M4 6h16M4 12h16M4 18h10', pin: 'M12 17v5M9 3h6l-1 6 3 3H7l3-3z', image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
     cart: 'M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2', box: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8', card: 'M3 6h18v12H3zM3 10h18', mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
     list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z', users: 'M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8',
@@ -351,8 +352,8 @@
       $('#menu-btn').addEventListener('click', function () { $('#side').classList.toggle('open'); });
       setConn(App.conn || 'ok');
     }
-    var groups = { Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'shop-settings'], Mail: ['mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'settings', 'system'] };
-    var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b>' + esc(App.boot.site.name || 'Hemweb CMS') + '</b><small>Hemweb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
+    var groups = { AI: ['assistant'], Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'shop-settings'], Mail: ['mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'settings', 'system'] };
+    var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b translate="no">' + esc(App.boot.site.name || 'Hemweb CMS') + '</b><small>Hemweb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
     html += '<a class="nav' + (active === 'dashboard' ? ' on' : '') + '" href="#/">' + App.icon('home') + 'Dashboard</a>';
     Object.keys(groups).forEach(function (g) {
       var items = secs.filter(function (s) { return groups[g].indexOf(s.id) >= 0; });
@@ -361,7 +362,7 @@
     });
     var other = secs.filter(function (s) { return !Object.keys(groups).some(function (g) { return groups[g].indexOf(s.id) >= 0; }); });
     if (other.length) html += '<div class="grp">Modules</div>' + other.map(function (s) { return '<a class="nav' + (active === s.id ? ' on' : '') + '" href="#/' + s.id + '">' + App.icon(s.icon) + esc(s.label) + '</a>'; }).join('');
-    html += '</nav><div class="side-foot"><a href="#/account">' + esc(App.user.name || App.user.email) + '</a> · <span class="muted">' + esc(App.user.role) + '</span><div class="row" style="margin-top:.5rem"><a href="/" target="_blank" rel="noopener">View site ↗</a><a href="#" id="logout" class="right">Sign out</a></div></div>';
+    html += '</nav><div class="side-foot"><a href="#/account" translate="no">' + esc(App.user.name || App.user.email) + '</a> · <span class="muted">' + esc(App.user.role) + '</span>' + App.langSwitch() + '<div class="row" style="margin-top:.5rem"><a href="/" target="_blank" rel="noopener">View site ↗</a><a href="#" id="logout" class="right">Sign out</a></div></div>';
     $('#side').innerHTML = html;
     $('#side').classList.remove('open');
     $('#logout').addEventListener('click', function (e) { e.preventDefault(); App.api('POST', '/auth/logout').finally(function () { App.signedOut(); }); });
@@ -404,12 +405,12 @@
   function showLogin(message) {
     runLeave();
     var app = $('#app');
-    app.innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>Hemweb CMS</strong><span>Sign in to manage your website</span></div></div>' +
+    app.innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>Hemweb CMS</strong><span>Sign in to manage your website</span></div>' + App.langSwitch() + '</div>' +
       (message ? '<p class="unsaved-note" style="margin-bottom:1rem">' + esc(message) + '</p>' : '') +
       '<div id="providers"></div><form class="form" id="login-form" hidden><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="username" required></label>' +
       '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>' +
       '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="login-err"></p><button class="btn btn-red" style="min-height:2.8rem">Sign in</button>' +
-      '<p class="small muted" style="margin:0">Your password is hashed in this browser before it is sent.</p></form></div></div>';
+      '</form></div></div>';
     if (location.hash.indexOf('#/login') === 0) history.replaceState(null, '', '#/');
     Promise.all([App.api('GET', '/auth/providers', undefined, { quiet: true }), App.api('GET', '/auth/params', undefined, { quiet: true })]).then(function (r) {
       var prov = r[0], params = r[1], form = $('#login-form');
@@ -439,8 +440,27 @@
     });
   }
 
+  // ---------- interface language ----------
+  App.t = window.HemwebLang.t;
+  App.langSwitch = function () {
+    var cur = window.HemwebLang.get();
+    return '<div class="lang-pick" role="group" aria-label="Language / Taal">' + [['en', 'EN', 'English'], ['nl', 'NL', 'Nederlands']].map(function (l) {
+      return '<button type="button" translate="no" data-ui-lang="' + l[0] + '" title="' + l[2] + '"' + (l[0] === cur ? ' aria-pressed="true"' : '') + '>' + l[1] + '</button>'; }).join('') + '</div>';
+  };
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-ui-lang]'); if (!b) return;
+    var l = b.getAttribute('data-ui-lang'); if (l === window.HemwebLang.get()) return;
+    window.HemwebLang.set(l);
+    (App.user ? App.api('PUT', '/auth/language', { lang: l }, { quiet: true }).catch(function () {}) : Promise.resolve()).then(function () { location.reload(); });
+  });
+
   function start() {
     return App.refreshBoot().then(function () {
+      var before = window.HemwebLang.get();
+      window.HemwebLang.pick(App.user, App.boot.site);
+      // a language chosen on the sign-in screen becomes this user's choice
+      if (!App.user.ui_lang) { var chosen = null; try { chosen = localStorage.getItem('hw_ui_lang'); } catch (e) {} if (chosen) App.api('PUT', '/auth/language', { lang: chosen }, { quiet: true }).then(function () { App.user.ui_lang = chosen; }).catch(function () {}); }
+      if (before === 'nl' && window.HemwebLang.get() === 'en') { location.reload(); return new Promise(function () {}); }
       connectSocket();
       route();
     });

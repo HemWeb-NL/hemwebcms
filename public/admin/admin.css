@@ -443,3 +443,24 @@ dl.answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .te-check-list li { display: flex; gap: .6rem; align-items: center; }
 .te-check-list .sw { width: 2.4rem; height: 1.8rem; border-radius: 6px; display: grid; place-items: center; font-weight: 700; border: 1px solid rgba(0,0,0,.08); }
 @media (max-width: 1100px) { .builder, .theme-editor { grid-template-columns: 1fr; } .te-panel { position: static; max-height: none; } .builder-preview { position: static; } }
+
+/* setup: manual or with Claude */
+.mode-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.mode-card { display: grid; gap: 6px; align-content: start; text-align: left; padding: 18px; border: 2px solid var(--line, #E1E4E8); border-radius: 14px; background: #fff; cursor: pointer; font: inherit; color: inherit; }
+.mode-card b { font-size: 1.05rem; }
+.mode-card span { color: var(--muted, #5B616A); font-size: .92rem; line-height: 1.5; }
+.mode-card:hover { border-color: #b9bec7; }
+.mode-card.is-on { border-color: #E10600; box-shadow: 0 0 0 3px rgba(225, 6, 0, .14); }
+.hw-picked { margin: 6px 0 0; }
+
+/* Claude section in the CMS */
+.hw-assistant { max-width: 860px; }
+.hw-assistant .lead-sm { color: var(--muted, #5B616A); margin: 0 0 16px; }
+.hw-assistant .hw-log { min-height: 200px; max-height: 60vh; overflow: auto; margin-bottom: 12px; }
+
+/* interface language switch */
+.lang-pick { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(127,127,127,.14); margin-left: auto; }
+.lang-pick button { border: 0; background: none; color: inherit; font: 700 .72rem/1 inherit; letter-spacing: .04em; padding: .35rem .55rem; border-radius: 999px; cursor: pointer; opacity: .7; }
+.lang-pick button[aria-pressed="true"] { background: var(--red, #E10600); color: #fff; opacity: 1; }
+.side-foot .lang-pick { margin: .6rem 0 0; }
+.login-brand { align-items: center; }

@@ -21,7 +21,8 @@ function can(user, perm) {
 
 // Attaches req.session/req.user if a valid session cookie exists.
 function attach(req, res, next) {
-  const s = security.sessionFromRequest(req, res);
+  // a signed-in session, or trusted in-process code (core/internal.js)
+  const s = security.sessionFromRequest(req, res) || require('./internal').fromRequest(req);
   if (s) { req.session = s; req.user = s.user; }
   next();
 }

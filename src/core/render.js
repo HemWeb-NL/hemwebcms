@@ -11,6 +11,7 @@ const config = require('./config');
 const { esc } = require('./security');
 const live = require('./realtime');
 const i18n = require('./i18n');
+const ui = require('./ui-i18n');
 
 let pagesMod, navMod, fixedMod, modules;
 function deps() {
@@ -53,6 +54,8 @@ function context(req, { page = null, title = '', description = '', noindex = fal
   }
   const ctx = {
     req, site, page, theme, edit, draft, version: config.CMS_VERSION, lang, languages, homeHref: i18n.homeHref(lang),
+    // the CMS's own texts in the page's language (English or Dutch)
+    t: (s, ...a) => ui.t(lang, s, ...a),
     path: currentPath,
     // theme preset: the site setting, or a preview chosen in the admin (signed-in users only)
     preset: (req.query && req.query.cms_theme && rbac.can(req.user, 'settings.manage') ? String(req.query.cms_theme) : site.theme_preset) || theme.defaultPreset,
@@ -129,7 +132,8 @@ function notFound(req, res) {
       if (r && r.html) return custom(req, res, { title: r.title || 'Page not found', noindex: true, status: 404, html: r.html });
     } catch (e) { console.error('[theme] notFound failed:', e.message); }
   }
-  custom(req, res, { title: 'Page not found', noindex: true, status: 404, html: `<section class="page-head"><div class="wrap"><p class="eyebrow">404</p><h1>This page does not exist</h1><p class="lead">The page may have moved. Try the menu or go back to the <a href="/">home page</a>.</p></div></section>` });
+  const l = i18n.fromPath(req.path) || i18n.defaultLang(), T = (x) => ui.t(l, x);
+  custom(req, res, { title: T('Page not found'), noindex: true, status: 404, html: `<section class="page-head"><div class="wrap"><p class="eyebrow">404</p><h1>${T('This page does not exist')}</h1><p class="lead">${T('The page may have moved. Try the menu or go back to the')} <a href="${i18n.homeHref(l)}">${T('home page')}</a>.</p></div></section>` });
 }
 
 // Express handler for all site pages

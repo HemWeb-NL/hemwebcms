@@ -81,7 +81,7 @@
         '<div class="card wedge stat"><b>' + changes.length + '</b><span>pages with unpublished changes</span></div>' +
         (r[1] ? '<div class="card wedge stat"><b>' + App.money(r[1].stats.revenue) + '</b><span>revenue · ' + r[1].stats.orders + ' orders</span></div><div class="card wedge stat"><b>' + (r[1].stats.to_handle || 0) + '</b><span>paid orders to handle</span></div>' : '') +
         '</div><div class="grid-2" style="margin-top:1rem">' +
-        '<div class="card"><h2>Unpublished changes</h2>' + (changes.length ? changes.map(function (p) { return '<div class="row" style="padding:.35rem 0"><a href="#/edit/page/' + p.id + '"><b>' + esc(p.title) + '</b></a><span class="muted small">' + esc(p.path) + '</span></div>'; }).join('') : '<p class="muted">Everything is published.</p>') + '</div>' +
+        '<div class="card"><h2>Unpublished changes</h2>' + (changes.length ? changes.map(function (p) { return '<div class="row" style="padding:.35rem 0"><a href="#/edit/page/' + p.id + '"><b translate="no">' + esc(p.title) + '</b></a><span class="muted small">' + esc(p.path) + '</span></div>'; }).join('') : '<p class="muted">Everything is published.</p>') + '</div>' +
         (r[1] ? '<div class="card"><h2>Latest orders</h2>' + (r[1].orders.slice(0, 6).map(function (o) { return '<div class="row" style="padding:.35rem 0"><a href="#/orders/' + o.id + '"><b>' + esc(o.number) + '</b></a><span class="muted small">' + esc(o.customer.name) + '</span><span class="right">' + App.money(o.total_cents) + '</span>' + statusChip(o.status) + '</div>'; }).join('') || '<p class="muted">No orders yet.</p>') + '</div>' : '') +
         (r[2] ? '<div class="card"><h2>Hemweb CMS ' + esc(r[2].codeVersion) + '</h2><p class="muted">Site created with ' + esc(r[2].createdWith || '–') + ' · database at ' + esc(r[2].siteVersion) + '</p>' + (r[2].pending.length ? chip(r[2].pending.length + ' pending migrations', 'warn') : chip('Up to date', 'ok')) + '</div>' : '') +
         '<div class="card"><h2>Tips</h2><p class="muted">Open a page and click any text to change it. When colleagues open the same page or form you see their changes as they type, with their name on the field they are editing.</p></div></div>';
@@ -216,7 +216,7 @@
         return '<li><div class="nav-item"><span class="handle muted">' + I('drag') + '</span>' +
           '<div class="field"><input data-bind="' + p + '.label" placeholder="Label"></div>' +
           '<div class="row" style="flex-wrap:nowrap"><select data-bind="' + p + '.type" style="width:7rem"><option value="page">Page</option><option value="url">Link</option></select>' +
-          (it.type === 'page' ? '<div class="field grow"><select data-bind="' + p + '.page_id"><option value="">Choose…</option>' + pages.map(function (pg) { return '<option value="' + pg.id + '">' + esc(pg.label) + '</option>'; }).join('') + '</select></div>'
+          (it.type === 'page' ? '<div class="field grow"><select data-bind="' + p + '.page_id"><option value="">Choose…</option>' + pages.map(function (pg) { return '<option translate="no" value="' + pg.id + '">' + esc(pg.label) + '</option>'; }).join('') + '</select></div>'
             : '<div class="field grow"><input data-bind="' + p + '.url" placeholder="https://… or /path"></div>') + '</div>' +
           '<div class="row" style="flex-wrap:nowrap"><label class="check small" title="Open in a new tab"><input type="checkbox" data-bind="' + p + '.new_tab">↗</label>' +
           ['up', 'down', 'indent', 'outdent'].map(function (a) { return '<button class="icon-btn" data-mv="' + a + '" data-path="' + p + '" title="' + a + '">' + I(a) + '</button>'; }).join('') +
@@ -625,6 +625,8 @@
       $$('[data-mod]').forEach(function (i) { i.addEventListener('change', function () { App.api('PUT', '/modules/' + i.getAttribute('data-mod'), { enabled: i.checked }).then(function () { App.toast('Module ' + (i.checked ? 'switched on' : 'switched off')); return App.refreshBoot(); }).then(function () { App.go('#/settings'); }).catch(App.fail); }); });
       var fields = [
         { name: 'name', type: 'text', label: 'Site name' }, { name: 'tagline', type: 'text', label: 'Tagline' },
+        { name: 'logo', type: 'image', label: 'Logo', hint: 'Shown in the header and footer. SVG or PNG; leave empty for the theme’s mark. The AI assistant can design one for you.' },
+        { name: 'logo_has_name', type: 'checkbox', label: 'The logo already shows the site name', hint: 'Hides the name next to the logo.' },
         { name: 'public_url', type: 'text', input: 'url', label: 'Public address', placeholder: 'https://www.example.com', hint: 'Used for links in emails, Mollie and sign-in redirects.' },
         { name: 'home_page_id', type: 'select', label: 'Home page', options: pages },
         { name: 'theme', type: 'select', label: 'Theme', options: r[0].themes.map(function (t) { return [t.id, t.name]; }) },

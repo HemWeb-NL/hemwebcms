@@ -7,6 +7,7 @@ const db = require('../../core/db');
 const config = require('../../core/config');
 const rbac = require('../../core/rbac');
 const security = require('../../core/security');
+const ui = require('../../core/ui-i18n');
 
 const err = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
 const d = () => db.get();
@@ -84,23 +85,24 @@ function tokenAge(t) {
 }
 
 // ---------- validation ----------
-function validate(form, body) {
+function validate(form, body, lang = 'en') {
+  const T = (x) => ui.t(lang, x);
   const values = {}, errors = {};
   for (const f of form.fields) {
     let v = body[f.name] ?? (f.type === 'checkboxes' ? body[f.name + '[]'] : undefined);
     if (f.type === 'checkboxes') {
       v = (Array.isArray(v) ? v : v ? [v] : []).map(String).filter(x => opts(f).includes(x));
-      if (f.required && !v.length) errors[f.name] = 'Choose at least one option';
+      if (f.required && !v.length) errors[f.name] = T('Choose at least one option');
       values[f.name] = v; continue;
     }
-    if (f.type === 'consent') { v = !!v && v !== 'false'; if (f.required && !v) errors[f.name] = 'Please tick this box'; values[f.name] = v; continue; }
+    if (f.type === 'consent') { v = !!v && v !== 'false'; if (f.required && !v) errors[f.name] = T('Please tick this box'); values[f.name] = v; continue; }
     v = String(Array.isArray(v) ? v[0] : v ?? '').trim().slice(0, f.type === 'textarea' ? 10000 : 500);
-    if (!v) { if (f.required) errors[f.name] = 'This field is required'; values[f.name] = ''; continue; }
-    if (f.type === 'email' && !emailOk(v)) errors[f.name] = 'Enter a valid email address';
-    if (f.type === 'tel' && !/^[+()\d\s./-]{6,30}$/.test(v)) errors[f.name] = 'Enter a valid phone number';
-    if (f.type === 'number' && !Number.isFinite(Number(v.replace(',', '.')))) errors[f.name] = 'Enter a number';
-    if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) errors[f.name] = 'Enter a date';
-    if ((f.type === 'select' || f.type === 'radio') && !opts(f).includes(v)) errors[f.name] = 'Choose one of the options';
+    if (!v) { if (f.required) errors[f.name] = T('This field is required'); values[f.name] = ''; continue; }
+    if (f.type === 'email' && !emailOk(v)) errors[f.name] = T('Enter a valid email address');
+    if (f.type === 'tel' && !/^[+()\d\s./-]{6,30}$/.test(v)) errors[f.name] = T('Enter a valid phone number');
+    if (f.type === 'number' && !Number.isFinite(Number(v.replace(',', '.')))) errors[f.name] = T('Enter a number');
+    if (f.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) errors[f.name] = T('Enter a date');
+    if ((f.type === 'select' || f.type === 'radio') && !opts(f).includes(v)) errors[f.name] = T('Choose one of the options');
     values[f.name] = v;
   }
   return { values, errors };
@@ -108,7 +110,8 @@ function validate(form, body) {
 const shown = (f, v) => f.type === 'consent' ? (v ? 'Yes' : 'No') : Array.isArray(v) ? v.join(', ') : String(v ?? '');
 
 // ---------- rendering (the Form block) ----------
-function renderForm(form, { edit, h, req, idSuffix = '' }) {
+function renderForm(form, { edit, h, req, idSuffix = '', lang = 'en' }) {
+  const T = (x) => ui.t(lang, x);
   const fid = `hwf-${esc(form.key)}${idSuffix}`;
   const sent = req && req.query && req.query.form_sent === form.key;
   if (sent && !edit) return `<div class="hw-form__done" role="status"><p>${esc(form.settings.success_message)}</p></div>`;
@@ -121,7 +124,7 @@ function renderForm(form, { edit, h, req, idSuffix = '' }) {
     const auto = { email: 'email', tel: 'tel', name: 'name' }[f.type === 'text' && /name/.test(f.name) ? 'name' : f.type] || '';
     switch (f.type) {
       case 'textarea': return wrap(`<label for="${id}">${esc(f.label)}${star}</label><textarea id="${id}" name="${esc(f.name)}" rows="5"${ph}${req1}${desc}></textarea>`);
-      case 'select': return wrap(`<label for="${id}">${esc(f.label)}${star}</label><select id="${id}" name="${esc(f.name)}"${req1}${desc}><option value="">${esc(f.placeholder || 'Choose…')}</option>${opts(f).map(o => `<option>${esc(o)}</option>`).join('')}</select>`);
+      case 'select': return wrap(`<label for="${id}">${esc(f.label)}${star}</label><select id="${id}" name="${esc(f.name)}"${req1}${desc}><option value="">${esc(f.placeholder || T('Choose…'))}</option>${opts(f).map(o => `<option>${esc(o)}</option>`).join('')}</select>`);
       case 'radio': case 'checkboxes': return wrap(`<fieldset${desc}><legend>${esc(f.label)}${star}</legend>${opts(f).map((o, j) => `<label class="hw-check"><input type="${f.type === 'radio' ? 'radio' : 'checkbox'}" name="${esc(f.name)}${f.type === 'checkboxes' ? '[]' : ''}" value="${esc(o)}"${f.type === 'radio' && f.required && j === 0 ? ' required' : ''}><span>${esc(o)}</span></label>`).join('')}</fieldset>`, ' hw-field--choices');
       case 'consent': return wrap(`<label class="hw-check"><input type="checkbox" id="${id}" name="${esc(f.name)}" value="yes"${req1}${desc}><span>${esc(f.label)}${star}</span></label>`, ' hw-field--consent');
       default: return wrap(`<label for="${id}">${esc(f.label)}${star}</label><input id="${id}" type="${f.type}" name="${esc(f.name)}"${auto ? ` autocomplete="${auto}"` : ''}${ph}${req1}${desc}>`);
@@ -129,8 +132,8 @@ function renderForm(form, { edit, h, req, idSuffix = '' }) {
   };
   return `<form class="hw-form" id="${fid}" action="/forms/${esc(form.key)}" method="post" data-hw-form novalidate>
   <div class="hw-form__grid">${form.fields.map(field).join('')}</div>
-  <div class="hw-hp" aria-hidden="true"><label>Leave this field empty <input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>
-  <input type="hidden" name="_t" value="${edit ? '' : token()}">
+  <div class="hw-hp" aria-hidden="true"><label>${T('Leave this field empty')} <input type="text" name="website_url" tabindex="-1" autocomplete="off"></label></div>
+  <input type="hidden" name="_t" value="${edit ? '' : token()}"><input type="hidden" name="_lang" value="${esc(ui.norm(lang))}">
   <div class="hw-form__foot"><button type="submit" class="btn btn-red">${esc(form.settings.submit_label)}</button><p class="hw-form__status" data-form-status role="alert"></p></div>
 </form>`;
 }
@@ -150,8 +153,8 @@ const BLOCKS = {
     render(d, ctx) {
       const { f, h, edit, site = {} } = ctx;
       const form = d.form ? load('key', d.form) : null;
-      const body = form ? renderForm(form, { edit, h, req: ctx.req }) : (edit ? '<p class="cms-ph">Choose a form in the panel, or make one under Forms.</p>' : '');
-      const aside = d.aside === 'contact' ? require('../blocks').contactDetails(site, { show: ['email', 'phone', 'address', 'hours'] }, h, edit) : '';
+      const body = form ? renderForm(form, { edit, h, req: ctx.req, lang: ctx.lang }) : (edit ? `<p class="cms-ph">${ctx.t('Choose a form in the panel, or make one under Forms.')}</p>` : '');
+      const aside = d.aside === 'contact' ? require('../blocks').contactDetails(site, { show: ['email', 'phone', 'address', 'hours'] }, h, edit, ctx.t) : '';
       return `<section class="sec b-form${d.tone === 'slab' ? ' sec-slab' : ''}${aside ? ' b-form--aside' : ''}"><div class="wrap${aside ? '' : ' wrap-narrow'}">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
@@ -257,24 +260,25 @@ module.exports = {
     pub.post('/:key', gate, async (req, res, next) => {
       try {
         const json = (req.get('accept') || '').includes('application/json');
+        const lang = ui.fromReq(req), T = (x) => ui.t(lang, x);
         const back = (q) => {
           let path = '/';
           try { const r = new URL(req.get('referer') || '', 'http://x'); if (r.pathname.startsWith('/') && !r.pathname.startsWith('//')) path = r.pathname; } catch {}
           return res.redirect(303, path + q);
         };
         const form = load('key', String(req.params.key));
-        if (!form) throw err(404, 'This form does not exist');
+        if (!form) throw err(404, T('This form does not exist'));
         const b = req.body || {};
         // bots: filled the hidden field, or no / a forged time stamp → act as if it worked, store nothing
         const age = tokenAge(b._t);
         if (b.website_url || age === null) { security.audit('form_spam', { form: form.key, ip: req.ip, reason: b.website_url ? 'honeypot' : 'token' }); return json ? res.json({ ok: true, message: form.settings.success_message }) : back(`?form_sent=${form.key}`); }
-        if (age < 2500) throw err(400, 'That was quick! Please wait a moment and send the form again.');
-        if (age > 24 * 3600 * 1000) throw err(400, 'This page was open for a long time. Reload the page and send the form again.');
+        if (age < 2500) throw err(400, T('That was quick! Please wait a moment and send the form again.'));
+        if (age > 24 * 3600 * 1000) throw err(400, T('This page was open for a long time. Reload the page and send the form again.'));
         const t = security.throttle('form:' + req.ip, 8, 15 * 60 * 1000);
-        if (t.blocked) throw err(429, 'You sent several forms in a short time. Please try again in 15 minutes.');
-        const { values, errors } = validate(form, b);
+        if (t.blocked) throw err(429, T('You sent several forms in a short time. Please try again in 15 minutes.'));
+        const { values, errors } = validate(form, b, lang);
         if (Object.keys(errors).length) {
-          if (json) return res.status(400).json({ error: 'Please check the marked fields.', fields: errors });
+          if (json) return res.status(400).json({ error: T('Please check the marked fields.'), fields: errors });
           return back(`?form_error=${form.key}#hwf-${form.key}`);
         }
         t.hit();

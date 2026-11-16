@@ -59,14 +59,14 @@ function renderList(blocks, ctx, owner) {
   });
   return out.join('\n');
 }
-const insertPoint = (owner, index) => `<div class="cms-insert" data-cms-insert="${esc(owner)}" data-cms-index="${index}" hidden><button type="button" aria-label="Add block">+</button></div>`;
+const insertPoint = (owner, index) => `<div class="cms-insert" data-cms-insert="${esc(owner)}" data-cms-index="${index}" hidden><button type="button" aria-label="+">+</button></div>`;
 
 function renderBlock(block, ctx, owner) {
   const def = types.get(block.type);
   if (!def) return '';
   const f = (path, kind = 'text') => ctx.edit ? ` data-cms-field="${esc(path)}" data-cms-kind="${kind}"` : '';
   let html;
-  try { html = (ctx.theme?.blocks?.[block.type] || def.render)(block.data || {}, { ...ctx, f, block, h: helpers }); }
+  try { html = (ctx.theme?.blocks?.[block.type] || def.render)(block.data || {}, { ...ctx, f, block, h: helpers, t: ctx.t || ((x, ...a) => a.reduce((o, v) => o.replace('{}', v), x)) }); }
   catch (e) { html = ctx.edit ? `<div class="cms-error">Block "${esc(block.type)}" failed: ${esc(e.message)}</div>` : ''; }
   if (!ctx.edit) return html;
   return `<div class="cms-block${block.hidden ? ' cms-hidden' : ''}" data-cms-block="${esc(block.id)}" data-cms-type="${esc(block.type)}" data-cms-owner="${esc(owner)}" data-cms-label="${esc(def.label)}">${html}</div>`;
@@ -81,7 +81,7 @@ const helpers = {
    * layout: grid | carousel | list (desktop) · mobile: stack | two | carousel | scroll · cols: items next to each other.
    * Carousels get arrows and dots from /site-assets/blocks.js.
    */
-  collection(items, { cols = 3, layout = 'grid', mobile = 'stack', cls = 'cards', label = 'Items', autoplay = 0 } = {}) {
+  collection(items, { cols = 3, layout = 'grid', mobile = 'stack', cls = 'cards', label = 'Items', autoplay = 0, t = (x) => x } = {}) {
     const n = cols === 'auto' || !cols ? 0 : Math.max(1, Math.min(6, Math.round(+cols) || 3));
     const lay = ['grid', 'carousel', 'list'].includes(layout) ? layout : 'grid';
     const mob = ['stack', 'two', 'carousel', 'scroll'].includes(mobile) ? mobile : 'stack';
@@ -89,7 +89,7 @@ const helpers = {
     const auto = Math.max(0, Math.min(30, +autoplay || 0));
     const list = `<div class="${esc(cls)} hw-coll lay-${lay} m-${mob}${n ? '' : ' cols-auto'}"${n ? ` style="--cols:${n}"` : ''}${slides ? ` data-carousel tabindex="0" role="region" aria-label="${esc(label)}"` : ''}${slides && auto ? ` data-autoplay="${auto}"` : ''}>${items.join('')}</div>`;
     if (!slides) return list;
-    return `<div class="hw-carousel">${list}<div class="hw-car-nav" hidden><button type="button" class="hw-car-btn" data-car="prev" aria-label="Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="hw-car-dots" data-car-dots></div><button type="button" class="hw-car-btn" data-car="next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>`;
+    return `<div class="hw-carousel">${list}<div class="hw-car-nav" hidden><button type="button" class="hw-car-btn" data-car="prev" aria-label="${t('Previous')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div class="hw-car-dots" data-car-dots></div><button type="button" class="hw-car-btn" data-car="next" aria-label="${t('Next')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>`;
   },
 };
 // Layout fields shared by blocks that show a row of items

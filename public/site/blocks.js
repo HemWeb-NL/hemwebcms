@@ -1,6 +1,10 @@
 // Hemweb CMS: behaviour for content blocks on the public site (carousels, maps loaded after a click, forms).
 (function () {
   'use strict';
+  // Dutch for the texts of this script (the page language decides)
+  var NL = /^nl/i.test(document.documentElement.lang || ''), D = {"Thank you, we received your message.": "Bedankt, we hebben je bericht ontvangen.", "Something went wrong. Please try again.": "Er ging iets mis. Probeer het opnieuw.", "No connection. Please try again.": "Geen verbinding. Probeer het opnieuw.", "Go to": "Ga naar", "Map": "Kaart"};
+  var T = function (x) { return (NL && D[x]) || x; };
+
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -21,7 +25,7 @@
       var n = pages(), cur = Math.min(n - 1, index());
       if (dots.children.length !== n) {
         dots.innerHTML = '';
-        for (var i = 0; i < n; i++) { var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Go to ' + (i + 1)); b.setAttribute('data-i', i); dots.appendChild(b); }
+        for (var i = 0; i < n; i++) { var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', T('Go to') + ' ' + (i + 1)); b.setAttribute('data-i', i); dots.appendChild(b); }
       }
       Array.prototype.forEach.call(dots.children, function (b, i) { b.setAttribute('aria-current', i === cur ? 'true' : 'false'); });
     }
@@ -50,7 +54,7 @@
     btn.addEventListener('click', function () {
       if (document.body.classList.contains('is-editing')) return;
       var f = document.createElement('iframe');
-      f.src = gate.getAttribute('data-map-src'); f.title = gate.getAttribute('data-map-title') || 'Map';
+      f.src = gate.getAttribute('data-map-src'); f.title = gate.getAttribute('data-map-title') || T('Map');
       f.loading = 'lazy'; f.referrerPolicy = 'no-referrer-when-downgrade'; f.allowFullscreen = true;
       gate.replaceWith(f);
     });
@@ -73,7 +77,7 @@
       });
       btn.disabled = true; el.setAttribute('aria-busy', 'true');
       status.className = 'hw-form__status'; status.textContent = '';
-      fetch(el.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(data) })
+      fetch(el.action, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Hemweb-Lang': document.documentElement.lang || '' }, body: JSON.stringify(data) })
         .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (r) {
           if (r.ok) {
@@ -81,7 +85,7 @@
             el.classList.add('is-sent');
             var ok = document.createElement('div'); ok.className = 'hw-form__done'; ok.setAttribute('role', 'status'); ok.tabIndex = -1;
             ok.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".14"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><p></p>';
-            ok.querySelector('p').textContent = r.j.message || 'Thank you, we received your message.';
+            ok.querySelector('p').textContent = r.j.message || T('Thank you, we received your message.');
             el.replaceWith(ok); ok.focus();
             return;
           }
@@ -92,10 +96,10 @@
             var m = document.createElement('small'); m.className = 'hw-field__error'; m.textContent = errs[name]; box.appendChild(m);
             if (!first) first = box.querySelector('input, select, textarea');
           });
-          status.className = 'hw-form__status is-error'; status.textContent = r.j.error || 'Something went wrong. Please try again.';
+          status.className = 'hw-form__status is-error'; status.textContent = r.j.error || T('Something went wrong. Please try again.');
           if (first) first.focus();
         })
-        .catch(function () { status.className = 'hw-form__status is-error'; status.textContent = 'No connection. Please try again.'; })
+        .catch(function () { status.className = 'hw-form__status is-error'; status.textContent = T('No connection. Please try again.'); })
         .then(function () { btn.disabled = false; el.removeAttribute('aria-busy'); });
     });
   }

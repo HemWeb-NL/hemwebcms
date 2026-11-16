@@ -25,7 +25,9 @@ module.exports = {
   admin: [{ id: 'media', label: 'Media', icon: 'image', perm: 'media.manage', order: 30 }],
 
   setup({ app, api }) {
-    app.use('/uploads', express.static(config.UPLOAD_DIR, { maxAge: '30d', immutable: true, index: false }));
+    // SVGs (logos) are cleaned when they are saved; served with a locked-down policy as a second guard
+    app.use('/uploads', express.static(config.UPLOAD_DIR, { maxAge: '30d', immutable: true, index: false,
+      setHeaders: (res, file) => { if (/\.svg$/i.test(file)) res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"); } }));
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX, files: 10 } });
     const d = () => db.get();
 

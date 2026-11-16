@@ -146,7 +146,7 @@ module.exports = {
       }
     },
   }],
-  send, settings, loadTemplate, render: T.render,
+  send, settings, loadTemplate, render: T.render, transporter,
 
   setup({ app, api, gate, live }) {
     const d = () => db.get();

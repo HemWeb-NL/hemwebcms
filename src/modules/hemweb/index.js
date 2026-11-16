@@ -68,14 +68,14 @@ const tool = (name, description, properties, required, run) => T.push({ name, de
 function ctxFor(live, io) {
   const d = () => db.get();
   const site = () => db.getSetting('site', {}) || {};
-  const changed = (id, kind) => { try { io && io.to('admins').emit('page:changed', { id, by: 'Claude', kind }); live && live.invalidate('page:' + id, 'Claude'); } catch {} };
+  const changed = (id, kind) => { try { io && io.to('admins').emit('page:changed', { id, by: 'AI', kind }); live && live.invalidate('page:' + id, 'AI'); } catch {} };
   const writeDraft = async (id, list, publish) => {
     if (live) await live.flush('page:' + id);
     const content = JSON.stringify(blocks.normalize(list));
     d().prepare(`UPDATE pages SET draft = ?, draft_rev = draft_rev + 1, updated_at = datetime('now') WHERE id = ?`).run(content, id);
     if (publish) {
       d().prepare(`UPDATE pages SET published = draft, status = 'published', published_at = datetime('now') WHERE id = ?`).run(id);
-      pages.revision('page', id, content, null, 'Set up with Claude');
+      pages.revision('page', id, content, null, 'Set up with AI');
     }
     changed(id, publish ? 'published' : 'draft');
   };
@@ -211,24 +211,41 @@ tool('set_footer', 'Set the text of the footer shown on every page of one langua
   const row = d.prepare('SELECT id FROM fixed_blocks WHERE key = ?').get(key);
   if (row) d.prepare(`UPDATE fixed_blocks SET draft = ?, published = ?, draft_rev = draft_rev + 1, updated_at = datetime('now') WHERE id = ?`).run(content, content, row.id);
   else d.prepare('INSERT INTO fixed_blocks (key, name, draft, published) VALUES (?, ?, ?, ?)').run(key, key === 'footer' ? 'Footer' : `Footer · ${key.split('--')[1].toUpperCase()}`, content, content);
-  try { live && live.invalidate('fixed:' + key, 'Claude'); } catch {}
+  try { live && live.invalidate('fixed:' + key, 'AI'); } catch {}
   return { ok: true };
 });
 
 // ----------------------------------------------------------------- module
+// building features: the admin API, the customer's files, the site as visitors see it, custom modules
+let apiRef = null;
+require('./builder').register(tool, () => apiRef);
+const files = require('./files');
+
+// After the setup the setup token no longer opens the tools. The CMS's Claude chat gives every
+// message from a signed-in editor its own tool key, valid for 30 minutes (one build).
+const toolKeys = new Map();   // key → expiry (ms)
+const issueToolKey = () => { const k = crypto.randomBytes(32).toString('base64url'); toolKeys.set(k, Date.now() + 30 * 60e3); return k; };
+const toolKeyOk = (k) => { const now = Date.now(); for (const [x, t] of toolKeys) if (t < now) toolKeys.delete(x); return typeof k === 'string' && [...toolKeys.keys()].some((x) => same(x, k)); };
+
 module.exports = {
   id: 'hemweb', name: 'HemWeb hosting', core: true,
-  description: 'Setup link, setup chat with Claude and the setup tools on sites installed by HemWeb.',
+  // the Claude chat for updates, on sites installed by HemWeb
+  get admin() { return managed() && done() ? [{ id: 'assistant', label: 'Assistant', icon: 'chat', perm: 'pages.edit', order: 1 }] : []; },
+  description: 'Setup link, setup chat with AI and the setup tools on sites installed by HemWeb.',
   permissions: {},
   managed, wizardInfo, smtpFromEnv, tools: T,
 
   setup({ app, api, io, live }) {
+    apiRef = api;
     const bearer = (req) => String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const toolsGuard = (req, res, next) => {
-      if (!managed() || done()) return res.status(404).json({ ok: false, error: 'Not available' });
-      const t = security.throttle('hemweb-tools:' + req.ip, 300);
+      if (!managed()) return res.status(404).json({ ok: false, error: 'Not available' });
+      const b = bearer(req);
+      const key = toolKeyOk(b), setupKey = !done() && same(b, env().setupToken);
+      if (done() && !key) return res.status(404).json({ ok: false, error: 'Not available' });
+      const t = security.throttle('hemweb-tools:' + req.ip, 600);
       if (t.blocked) return res.status(429).json({ ok: false, error: 'Too many requests' });
-      if (!same(bearer(req), env().setupToken)) { t.hit(); return res.status(401).json({ ok: false, error: 'Invalid token' }); }
+      if (!key && !setupKey) { t.hit(); return res.status(401).json({ ok: false, error: 'Invalid token' }); }
       next();
     };
 
@@ -255,23 +272,45 @@ module.exports = {
 
     // the wizard's chat step (signed-in administrator) → HemWeb → Claude
     api.get('/hemweb/status', rbac.requireAuth, (_req, res) => res.json({ managed: managed(), done: done() }));
+    // The chat is a job: Claude may need minutes to build a feature, longer than proxies keep a
+    // request open. POST starts it at HemWeb, GET /hemweb/chat/:job asks whether it is done.
+    const relay = async (method, pathname, body) => {
+      const r = await fetch(env().url + pathname, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().siteToken}` },
+        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60e3) });
+      return { r, j: await r.json().catch(() => ({})) };
+    };
+    const chatKey = () => (done() ? 'hemweb_assistant' : 'hemweb_chat');
+    const answer = (res, r, j) => {
+      if (r.status === 503 || j.offline) return res.status(503).json({ offline: true, error: 'The AI is not available right now' });
+      if (!r.ok || !j.ok) return res.status(r.status === 429 ? 429 : 502).json({ error: j.error || (r.status === 429 ? 'The chat limit for the setup has been reached' : 'AI could not answer') });
+      if (j.pending) return res.json({ pending: true, job: j.job });
+      const state = db.getSetting(chatKey(), {}) || {};
+      db.setSetting(chatKey(), { sessionId: j.sessionId || state.sessionId || null, messages: (state.messages || 0) + 1 });
+      res.json({ reply: String(j.reply || '') });
+    };
     api.post('/hemweb/chat', rbac.requirePerm('pages.edit'), async (req, res) => {
-      if (!managed() || done()) return res.status(404).json({ error: 'Not available' });
+      if (!managed()) return res.status(404).json({ error: 'Not available' });
       const message = String(req.body?.message || '').trim().slice(0, 4000);
       if (!message) return res.status(400).json({ error: 'Write a message' });
-      const state = db.getSetting('hemweb_chat', {}) || {};
-      try {
-        const r = await fetch(env().url + '/api/setup-chat', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().siteToken}` },
-          body: JSON.stringify({ message, sessionId: state.sessionId || null }), signal: AbortSignal.timeout(6 * 60e3),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (r.status === 503 || j.offline) return res.status(503).json({ offline: true, error: 'Claude is not available right now' });
-        if (!r.ok || !j.ok) return res.status(r.status === 429 ? 429 : 502).json({ error: r.status === 429 ? 'The chat limit for the setup has been reached' : (j.error || 'Claude could not answer') });
-        db.setSetting('hemweb_chat', { sessionId: j.sessionId || state.sessionId || null, messages: (state.messages || 0) + 1 });
-        res.json({ reply: String(j.reply || '') });
-      } catch (e) { res.status(504).json({ error: 'Claude did not answer in time' }); }
+      const state = db.getSetting(chatKey(), {}) || {};
+      const body = { message, sessionId: state.sessionId || null, ...(done() ? { mode: 'assistant', toolToken: issueToolKey() } : {}) };
+      try { const { r, j } = await relay('POST', '/api/setup-chat', body); answer(res, r, j); }
+      catch (e) { res.status(504).json({ error: 'HemWeb could not be reached' }); }
     });
+    api.get('/hemweb/chat/:job', rbac.requirePerm('pages.edit'), async (req, res) => {
+      if (!managed()) return res.status(404).json({ error: 'Not available' });
+      const job = String(req.params.job).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+      try { const { r, j } = await relay('GET', '/api/setup-chat/' + job); answer(res, r, j); }
+      catch (e) { res.json({ pending: true, job }); }   // a hiccup: the wizard asks again
+    });
+    // files for Claude: images into the media library, documents kept privately (see files.js)
+    const multer = require('multer');
+    const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 10 } });
+    api.post('/hemweb/files', rbac.requirePerm('pages.edit'), (req, res, next) => (managed() ? next() : res.status(404).json({ error: 'Not available' })),
+      upload.array('files', 10), (req, res) => {
+        const out = (req.files || []).map((f) => files.save(f, req.user.id));
+        res.status(out.some((x) => !x.rejected) ? 201 : 400).json({ files: out });
+      });
     api.post('/hemweb/done', rbac.requirePerm('pages.edit'), async (_req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       if (!done()) {

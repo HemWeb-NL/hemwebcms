@@ -18,18 +18,18 @@ const ICON = {
 };
 const lines = (v) => { const s = String(v || '').trim(); return (s.includes('\n') ? s.split(/\r?\n/) : s.split(/,\s*/)).map(x => x.trim()).filter(Boolean); };
 const telHref = (p) => 'tel:' + String(p).replace(/[^\d+]/g, '');
-function contactDetails(site, d, h, edit) {
+function contactDetails(site, d, h, edit, t = (x, ...a) => a.reduce((o, v) => o.replace('{}', v), x)) {
   const show = Array.isArray(d.show) ? d.show : ['email', 'phone', 'address', 'hours'];
   const row = (k, label, html) => `<li class="b-contact__${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><div><span class="b-contact__label">${label}</span>${html}</div></li>`;
   const out = [];
-  if (show.includes('email') && site.email) out.push(row('email', 'Email', `<a href="mailto:${h.esc(site.email)}">${h.esc(site.email)}</a>`));
-  if (show.includes('phone') && site.phone) out.push(row('phone', 'Phone', `<a href="${h.esc(telHref(site.phone))}">${h.esc(site.phone)}</a>`));
-  if (show.includes('address') && site.address) out.push(row('address', 'Address', `<address>${lines(site.address).map(h.esc).join('<br>')}</address>`));
-  if (show.includes('hours') && site.hours) out.push(row('hours', 'Opening hours', `<p>${String(site.hours).trim().split(/\r?\n/).map(h.esc).join('<br>')}</p>`));
-  if (show.includes('company') && (site.company_id || site.vat_id)) out.push(row('company', 'Company details', `<p>${[site.company_id && 'CoC ' + h.esc(site.company_id), site.vat_id && 'VAT ' + h.esc(site.vat_id)].filter(Boolean).join('<br>')}</p>`));
+  if (show.includes('email') && site.email) out.push(row('email', t('Email'), `<a href="mailto:${h.esc(site.email)}">${h.esc(site.email)}</a>`));
+  if (show.includes('phone') && site.phone) out.push(row('phone', t('Phone'), `<a href="${h.esc(telHref(site.phone))}">${h.esc(site.phone)}</a>`));
+  if (show.includes('address') && site.address) out.push(row('address', t('Address'), `<address>${lines(site.address).map(h.esc).join('<br>')}</address>`));
+  if (show.includes('hours') && site.hours) out.push(row('hours', t('Opening hours'), `<p>${String(site.hours).trim().split(/\r?\n/).map(h.esc).join('<br>')}</p>`));
+  if (show.includes('company') && (site.company_id || site.vat_id)) out.push(row('company', t('Company details'), `<p>${[site.company_id && t('CoC') + ' ' + h.esc(site.company_id), site.vat_id && t('VAT') + ' ' + h.esc(site.vat_id)].filter(Boolean).join('<br>')}</p>`));
   const name = show.includes('name') && site.name ? `<p class="b-contact__company">${h.esc(site.name)}</p>` : '';
-  const btns = d.buttons && (site.email || site.phone) ? `<div class="actions">${site.email ? `<a class="btn btn-red" href="mailto:${h.esc(site.email)}">Send an email</a>` : ''}${site.phone ? `<a class="btn btn-ghost-dark" href="${h.esc(telHref(site.phone))}">Call ${h.esc(site.phone)}</a>` : ''}</div>` : '';
-  if (!out.length && !name) return edit ? '<p class="cms-ph">No contact details yet. Fill them in under Settings → Contact details.</p>' : '';
+  const btns = d.buttons && (site.email || site.phone) ? `<div class="actions">${site.email ? `<a class="btn btn-red" href="mailto:${h.esc(site.email)}">${t('Send an email')}</a>` : ''}${site.phone ? `<a class="btn btn-ghost-dark" href="${h.esc(telHref(site.phone))}">${t('Call {}', h.esc(site.phone))}</a>` : ''}</div>` : '';
+  if (!out.length && !name) return edit ? `<p class="cms-ph">${t('No contact details yet. Fill them in under Settings → Contact details.')}</p>` : '';
   return `${name}<ul class="b-contact__list">${out.join('')}</ul>${btns}`;
 }
 
@@ -105,7 +105,7 @@ const BLOCKS = {
       ...blocks.COLLECTION_FIELDS(),
     ],
     defaults: { title: 'What we do', items: [{ title: 'First', text: 'Short description.' }, { title: 'Second', text: 'Short description.' }, { title: 'Third', text: 'Short description.' }] },
-    render(d, { f, h }) {
+    render(d, { f, h, t }) {
       const items = (d.items || []).map((it, i) => `<article class="card">
       <h3${f(`items.${i}.title`)}>${h.esc(it.title)}</h3>
       <p${f(`items.${i}.text`, 'textarea')}>${h.esc(it.text)}</p>
@@ -114,7 +114,7 @@ const BLOCKS = {
       return `<section class="sec b-cards${d.tone === 'slab' ? ' sec-slab' : ''}"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
-  ${h.collection(items, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || 'Cards' })}
+  ${h.collection(items, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Cards'), t })}
 </div></section>`;
     },
   },
@@ -135,7 +135,7 @@ const BLOCKS = {
       return `<section class="sec b-contact b-contact--${h.esc(d.layout || 'list')}"><div class="wrap${d.layout === 'compact' ? '' : ' wrap-narrow'}">
   ${d.title || f('title') ? `<h2 class="${d.layout === 'compact' ? 'b-contact__name' : 'sec-title'}"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.text || f('text') ? `<p class="sec-lead"${f('text', 'textarea')}>${h.esc(d.text)}</p>` : ''}
-  ${contactDetails(site || {}, d, h, ctx.edit)}
+  ${contactDetails(site || {}, d, h, ctx.edit, ctx.t)}
 </div></section>`;
     },
   },
@@ -156,7 +156,7 @@ const BLOCKS = {
     ],
     defaults: { title: '', provider: 'google', zoom: '16', height: 'md', consent: 'click', details: true },
     render(d, ctx) {
-      const { f, h, site = {} } = ctx;
+      const { f, h, site = {}, t } = ctx;
       const q = String(d.query || site.address || '').trim();
       const lat = parseFloat(d.lat), lng = parseFloat(d.lng), z = Math.max(3, Math.min(19, +d.zoom || 16));
       const osm = d.provider === 'osm' && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -172,13 +172,13 @@ const BLOCKS = {
       }
       const service = osm ? 'OpenStreetMap' : 'Google Maps';
       const frame = src ? (d.consent === 'auto' && !ctx.edit
-        ? `<iframe src="${h.esc(src)}" title="Map: ${h.esc(q || service)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>`
-        : `<div class="b-map__gate" data-map-src="${h.esc(src)}" data-map-title="Map: ${h.esc(q || service)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.5" r="2.6" fill="currentColor"/></svg><p>${h.esc(q)}</p><button type="button" class="btn btn-red btn-sm" data-map-load>Show the map</button><small>The map is loaded from ${service}, which can place cookies.</small></div>`)
-        : `<div class="b-map__gate"><p>${ctx.edit ? 'Enter an address in the panel, or fill in the address under Settings.' : ''}</p></div>`;
+        ? `<iframe src="${h.esc(src)}" title="${h.esc(t('Map: {}', q || service))}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>`
+        : `<div class="b-map__gate" data-map-src="${h.esc(src)}" data-map-title="${h.esc(t('Map: {}', q || service))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9.5" r="2.6" fill="currentColor"/></svg><p>${h.esc(q)}</p><button type="button" class="btn btn-red btn-sm" data-map-load>${t('Show the map')}</button><small>${t('The map is loaded from {}, which can place cookies.', service)}</small></div>`)
+        : `<div class="b-map__gate"><p>${ctx.edit ? t('Enter an address in the panel, or fill in the address under Settings.') : ''}</p></div>`;
       return `<section class="sec b-map b-map--${h.esc(d.height || 'md')}"><div class="wrap${d.wide ? ' wrap-wide' : ''}">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   <div class="b-map__box">${frame}
-    ${d.details ? `<aside class="b-map__card card">${contactDetails(site, { show: ['name', 'address', 'phone', 'email'] }, h, false)}${route ? `<a class="btn btn-ghost-dark btn-sm" href="${h.esc(route)}" target="_blank" rel="noopener">Plan a route</a>` : ''}</aside>` : ''}
+    ${d.details ? `<aside class="b-map__card card">${contactDetails(site, { show: ['name', 'address', 'phone', 'email'] }, h, false, t)}${route ? `<a class="btn btn-ghost-dark btn-sm" href="${h.esc(route)}" target="_blank" rel="noopener">${t('Plan a route')}</a>` : ''}</aside>` : ''}
   </div>
 </div></section>`;
     },
@@ -208,11 +208,11 @@ const BLOCKS = {
       { name: 'Business', badge: 'Most chosen', price: '€ 59', period: '/ month', text: 'For growing companies.', features: 'Hosting and SSL\nDaily backups\nWebshop', button: { label: 'Choose Business', url: '/contact' }, highlight: true },
       { name: 'Pro', price: '€ 119', period: '/ month', text: 'For web applications.', features: 'Own server\nDaily backups\nWebshop\nPriority support', button: { label: 'Choose Pro', url: '/contact' } },
     ] },
-    render(d, { f, h }) {
+    render(d, { f, h, t }) {
       const items = (d.items || []).map((it, i) => {
         const feats = String(it.features || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => {
           const no = /^[-–]/.test(x);
-          return `<li class="${no ? 'is-no' : 'is-yes'}"><svg viewBox="0 0 24 24" aria-hidden="true">${no ? '<path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' : '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'}</svg><span>${no ? '<span class="sr">Not included: </span>' : ''}${h.esc(x.replace(/^[-–]\s*/, ''))}</span></li>`;
+          return `<li class="${no ? 'is-no' : 'is-yes'}"><svg viewBox="0 0 24 24" aria-hidden="true">${no ? '<path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' : '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'}</svg><span>${no ? `<span class="sr">${t('Not included:')} </span>` : ''}${h.esc(x.replace(/^[-–]\s*/, ''))}</span></li>`;
         }).join('');
         return `<article class="card package${it.highlight ? ' is-featured' : ''}">
       ${it.badge || f(`items.${i}.badge`) ? `<span class="package__badge"${f(`items.${i}.badge`)}>${h.esc(it.badge)}</span>` : ''}
@@ -226,7 +226,7 @@ const BLOCKS = {
       return `<section class="sec b-packages${d.tone === 'slab' ? ' sec-slab' : ''}"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
-  ${h.collection(items, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, cls: 'cards packages', label: d.title || 'Packages' })}
+  ${h.collection(items, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, cls: 'cards packages', label: d.title || t('Packages'), t })}
   ${d.note || f('note') ? `<p class="package__note"${f('note')}>${h.esc(d.note)}</p>` : ''}
 </div></section>`;
     },

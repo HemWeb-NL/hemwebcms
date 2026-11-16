@@ -37,7 +37,7 @@ async function prepare({ log = console.log, seed = true } = {}) {
 
 function cspHeader(req) {
   // Modules may need extra sources (Firebase popup on /admin, Google Analytics on the site)
-  const extra = { script: [], connect: [], frame: [] };
+  const extra = { script: [], connect: [], frame: [], form: [] };
   for (const m of modules.list()) {
     if (!m.cspExtras || !modules.isEnabled(m.id)) continue;
     let x = null; try { x = m.cspExtras(req); } catch {}
@@ -53,7 +53,7 @@ function cspHeader(req) {
     `connect-src 'self'${j(extra?.connect)}`,
     `frame-src 'self'${j(extra?.frame)}`,
     "frame-ancestors 'self'",
-    "form-action 'self'",
+    `form-action 'self'${j(extra?.form)}`,
     "base-uri 'self'",
     "object-src 'none'",
   ].join('; ');
@@ -98,6 +98,9 @@ function createApp() {
     const src = path.join(__dirname, 'core', 'ops.js');   // source install; the built dist serves public/admin/ops.js
     res.type('js').sendFile(fs.existsSync(src) ? src : path.join(pub, 'admin', 'ops.js'));
   });
+  // the Dutch interface texts for the admin (window.HEMWEB_I18N), from the same dictionary the server uses
+  const i18nJs = 'window.HEMWEB_I18N=' + JSON.stringify({ nl: require('./core/ui-i18n').ui() }).replace(/</g, '\\u003c') + ';';
+  app.get('/admin/i18n.js', (_req, res) => res.type('js').set('Cache-Control', 'public, max-age=3600').send(i18nJs));
   app.use('/admin/assets', express.static(path.join(pub, 'admin'), longCache));
   app.use('/shop-assets', express.static(path.join(pub, 'shop'), longCache));
   app.use('/site-assets', express.static(path.join(pub, 'site'), longCache));
@@ -124,7 +127,7 @@ function createApp() {
     const sections = modules.info().filter(m => m.enabled).flatMap(m => m.admin.map(a => ({ ...a, module: m.id })))
       .filter(a => !a.perm || rbac.can(req.user, a.perm)).sort((a, b) => a.order - b.order);
     const site = db.getSetting('site', {}) || {};
-    res.json({ user: req.user, csrf: req.session.csrf, version: config.CMS_VERSION, sections, site: { name: site.name, home_page_id: site.home_page_id },
+    res.json({ user: req.user, csrf: req.session.csrf, version: config.CMS_VERSION, sections, site: { name: site.name, home_page_id: site.home_page_id, language: site.language || 'en' },
       theme: { id: themes.active().id, templates: themes.active().templates, regions: themes.active().regions, menus: themes.active().menus },
       modules: modules.info().map(m => ({ id: m.id, enabled: m.enabled })) });
   });
@@ -141,6 +144,8 @@ async function start({ port = config.PORT, log = console.log } = {}) {
   const io = live.attach(server, { allowedOrigins: [config.SITE_URL, (db.getSetting('site', {}) || {}).public_url].filter(Boolean), trust: app.get('trust proxy fn') });
   ctx.io = io;
   modules.setupAll(ctx);
+  // modules added while the CMS runs (written by the setup tools) are routed here, before the pages
+  modules.attachRuntime(app, ctx);
 
   // Site pages (after module routes such as /cart and /product/:slug)
   app.use(render.handler);
@@ -161,6 +166,7 @@ async function start({ port = config.PORT, log = console.log } = {}) {
   setInterval(() => { try { security.purgeSessions(); } catch {} }, 3600e3).unref();
 
   await new Promise((resolve) => server.listen(port, resolve));
+  require('./core/internal').setPort(server.address().port);
   log(`Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
 
   const shutdown = async () => {

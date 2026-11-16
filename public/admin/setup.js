@@ -8,6 +8,7 @@
     site: { name: '', tagline: '', language: 'en', public_url: location.origin.indexOf('localhost') >= 0 ? '' : location.origin, email: '', phone: '', address: '', hours: '' },
     theme_preset: '', content: 'example', modules: {}, mail: { transport: 'log', host: '', port: 587, security: 'starttls', user: '', pass: '', from_email: '', from_name: '' },
     shop: { test_key: '', live_key: '' }, analytics: { builtin: true, ga_id: '' },
+    mode: '',   // HemWeb sites: 'manual' (this wizard) or 'ai' (an account, then Claude builds the site)
   };
   var info, open = 0, done = {}, filter = 'All';
 
@@ -28,6 +29,9 @@
   // Installed by HemWeb: the setup code comes from the welcome link, the mail server is already there,
   // and after installing, the owner can set the site up together with Claude.
   var managed = function () { return !!(info && info.hemweb && info.hemweb.managed); };
+  var aiOffered = function () { return managed() && !!info.hemweb.chat; };
+  var ai = function () { return aiOffered() && S.mode === 'ai'; };
+  var manualOnly = function () { return !ai(); };
 
   var STEPS = [
     { id: 'code', title: 'Welcome', body: function () {
@@ -37,9 +41,22 @@
       },
       check: function () { if (!managed() && !/^[0-9A-F]{5}-?[0-9A-F]{5}$/i.test(S.code.trim())) return Promise.reject(new Error('Enter the 10-character setup code')); return App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }); },
       sum: function () { return 'Setup code accepted'; } },
+    { id: 'mode', title: 'How do you want to set up?', when: aiOffered, body: function () {
+        var nl = S.site.language === 'nl';
+        var opt = function (id, title, text) {
+          return '<button type="button" class="mode-card' + (S.mode === id ? ' is-on' : '') + '" data-mode="' + id + '" aria-pressed="' + (S.mode === id) + '"><b>' + esc(title) + '</b><span>' + esc(text) + '</span></button>';
+        };
+        return '<div class="mode-grid">' +
+          opt('ai', nl ? 'Met AI' : 'With AI', nl ? 'Je maakt een account aan en vertelt de AI wat je wilt, bijvoorbeeld “een bakkerij met online bestellen en bezorgen”. De AI bouwt de site: pagina’s, huisstijl, een logo, producten, formulieren en functies die nog niet bestaan. Logo, foto’s en documenten kun je meesturen.'
+            : 'You create an account and tell the AI what you want, for example “a bakery with online ordering and delivery”. The AI builds the site: pages, branding, a logo, products, forms and features that don’t exist yet. You can attach your logo, photos and documents.') +
+          opt('manual', nl ? 'Zelf instellen' : 'Set up yourself', nl ? 'Je loopt de stappen zelf door: je website, een thema, voorbeeldinhoud, functies, e-mail en betalingen. Daarna richt je alles in de CMS in.'
+            : 'You go through the steps yourself: your website, a theme, example content, features, email and payments. Then you set everything up in the CMS.') + '</div>';
+      },
+      check: function () { return S.mode ? Promise.resolve() : Promise.reject(new Error(S.site.language === 'nl' ? 'Kies hoe je wilt beginnen' : 'Choose how you want to start')); },
+      sum: function () { return S.mode === 'ai' ? 'AI' : 'Manual'; } },
     { id: 'account', title: 'Your account', body: function () {
         return '<div class="form-grid">' + field('Your name', 'admin.name', S.admin.name, { auto: 'name' }) + field('Email address', 'admin.email', S.admin.email, { type: 'email', req: true, auto: 'username' }) +
-          field('Password', 'admin.password', S.admin.password, { type: 'password', req: true, auto: 'new-password', hint: 'At least 10 characters. It is hashed in this browser before it is sent.' }) +
+          field('Password', 'admin.password', S.admin.password, { type: 'password', req: true, auto: 'new-password', hint: 'At least 10 characters.' }) +
           field('Repeat password', 'admin.again', S.admin.again, { type: 'password', req: true, auto: 'new-password' }) +
           '<div class="full"><div class="meter-bar"><i data-strength style="width:' + strength(S.admin.password) * 25 + '%"></i></div></div></div>';
       },
@@ -52,7 +69,7 @@
         return Promise.resolve();
       },
       sum: function () { return esc(S.admin.name || S.admin.email) + ' · administrator'; } },
-    { id: 'site', title: 'Your website', body: function () {
+    { id: 'site', when: manualOnly, title: 'Your website', body: function () {
         return '<div class="form-grid">' + field('Website name', 'site.name', S.site.name, { req: true, ph: 'Bakery de Vries' }) + field('Tagline', 'site.tagline', S.site.tagline, { ph: 'Fresh bread every morning' }) +
           '<label class="field"><span>Language of the website</span><select data-s="site.language">' + [['en', 'English'], ['nl', 'Dutch'], ['de', 'German']].map(function (l) { return '<option value="' + l[0] + '"' + (S.site.language === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label>' +
           field('Public address', 'site.public_url', S.site.public_url, { type: 'url', ph: 'https://www.example.com', hint: 'Leave empty while testing locally.' }) +
@@ -64,7 +81,7 @@
         return Promise.resolve();
       },
       sum: function () { return esc(S.site.name) + (S.site.public_url ? ' · ' + esc(S.site.public_url) : ''); } },
-    { id: 'theme', title: 'Choose a theme', body: function () {
+    { id: 'theme', when: manualOnly, title: 'Choose a theme', body: function () {
         var styles = ['All', 'Light', 'Cool', 'Warm', 'Dark'];
         var list = info.presets.filter(function (p) { return filter === 'All' || p.traits.mode === filter.toLowerCase(); });
         return '<p class="muted small" style="margin-top:0">50 themes in the same family. You can switch at any time under Themes, with a live preview of your own pages.</p><div class="tabs">' + styles.map(function (s) { return '<button type="button" class="' + (s === filter ? 'on' : '') + '" data-filter="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>' +
@@ -72,19 +89,19 @@
       },
       check: function () { return Promise.resolve(); },
       sum: function () { var p = info.presets.find(function (x) { return x.id === S.theme_preset; }); return p ? esc(p.name) : ''; } },
-    { id: 'content', title: 'Start with', body: function () {
+    { id: 'content', when: manualOnly, title: 'Start with', body: function () {
         return '<div class="choices">' + choice('content', 'example', S.content, 'Example website', 'Pages with subpages, a menu, a footer, a shop with three products and FAQ. Replace the text with your own.') +
           choice('content', 'empty', S.content, 'Empty website', 'Only a home page, a menu and a footer. Build the rest yourself.') + '</div>';
       },
       check: function () { return Promise.resolve(); }, sum: function () { return S.content === 'example' ? 'Example website' : 'Empty website'; } },
-    { id: 'features', title: 'Features', body: function () {
+    { id: 'features', when: manualOnly, title: 'Features', body: function () {
         return '<div class="stack">' + info.modules.map(function (m) {
           return '<label class="switch-row"><span class="grow"><b>' + esc(m.name) + '</b><small>' + esc(m.description) + '</small></span><span class="switch"><input type="checkbox" data-mod="' + esc(m.id) + '"' + (S.modules[m.id] !== false ? ' checked' : '') + '></span></label>';
         }).join('') + '<p class="muted small">Pages, navigation, fixed blocks, media, users and roles, sign-in with Google, Microsoft, Apple or Firebase, and live collaboration are always included.</p></div>';
       },
       check: function () { return Promise.resolve(); },
       sum: function () { var on = info.modules.filter(function (m) { return S.modules[m.id] !== false; }).map(function (m) { return m.name; }); return on.length ? esc(on.join(', ')) : 'Core features only'; } },
-    { id: 'mail', title: 'Email', optional: true, when: function () { return !(managed() && info.hemweb.mail); }, body: function () {
+    { id: 'mail', title: 'Email', optional: true, when: function () { return !ai() && !(managed() && info.hemweb.mail); }, body: function () {
         return '<div class="choices">' + choice('mail.transport', 'log', S.mail.transport, 'Set up later', 'Emails are kept in the mail log until you add SMTP settings.') + choice('mail.transport', 'smtp', S.mail.transport, 'Send with SMTP', 'Order confirmations and notifications are sent right away.') + '</div>' +
           (S.mail.transport === 'smtp' ? '<div class="form-grid" style="margin-top:1rem">' + field('SMTP server', 'mail.host', S.mail.host, { ph: 'smtp.example.com', req: true }) + field('Port', 'mail.port', S.mail.port, { type: 'number' }) +
             '<label class="field"><span>Encryption</span><select data-s="mail.security">' + [['starttls', 'STARTTLS (587)'], ['tls', 'TLS (465)'], ['none', 'None']].map(function (o) { return '<option value="' + o[0] + '"' + (S.mail.security === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
@@ -92,7 +109,7 @@
       },
       check: function () { if (S.mail.transport === 'smtp' && !/^[a-z0-9.-]+$/i.test(S.mail.host)) return Promise.reject(new Error('Enter the SMTP server name')); return Promise.resolve(); },
       sum: function () { return S.mail.transport === 'smtp' ? 'SMTP via ' + esc(S.mail.host) : 'Later'; } },
-    { id: 'payments', title: 'Payments with Mollie', optional: true, when: shopOn, body: function () {
+    { id: 'payments', title: 'Payments with Mollie', optional: true, when: function () { return !ai() && shopOn(); }, body: function () {
         return '<p class="muted small" style="margin-top:0">Find your API keys in the Mollie dashboard under Developers → API keys. Start with the test key; customers are not charged in test mode.</p><div class="form-grid">' +
           field('Test API key', 'shop.test_key', S.shop.test_key, { ph: 'test_…', auto: 'off' }) + field('Live API key (optional)', 'shop.live_key', S.shop.live_key, { ph: 'live_…', auto: 'off' }) + '</div>';
       },
@@ -102,7 +119,7 @@
         return Promise.resolve();
       },
       sum: function () { return S.shop.test_key || S.shop.live_key ? 'Mollie connected (' + (S.shop.live_key ? 'test + live' : 'test') + ')' : 'Later'; } },
-    { id: 'analytics', title: 'Statistics', optional: true, when: function () { return S.modules.analytics !== false; }, body: function () {
+    { id: 'analytics', title: 'Statistics', optional: true, when: function () { return !ai() && S.modules.analytics !== false; }, body: function () {
         return '<label class="switch-row"><span class="grow"><b>Built-in statistics</b><small>Cookieless and privacy friendly: no consent banner needed.</small></span><span class="switch"><input type="checkbox" data-s="analytics.builtin"' + (S.analytics.builtin ? ' checked' : '') + '></span></label>' +
           '<div class="form-grid" style="margin-top:1rem">' + field('Google Analytics 4 measurement ID (optional)', 'analytics.ga_id', S.analytics.ga_id, { ph: 'G-XXXXXXXXXX', full: true, hint: 'Google Analytics only loads after a visitor accepts it in the cookie banner.' }) + '</div>';
       },
@@ -119,7 +136,7 @@
   function draw() {
     var list = steps(), cur = list[open];
     var pct = Math.round(open / (list.length - 1) * 100);
-    $('#app').innerHTML = '<div class="setup"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>Hemweb CMS</b><small>Setup · version ' + esc(info.version) + '</small></div></div>' +
+    $('#app').innerHTML = '<div class="setup"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>Hemweb CMS</b><small>Setup · version ' + esc(info.version) + '</small></div>' + App.langSwitch() + '</div>' +
       '<h1>Let’s set up your website</h1><p>About five minutes. Optional steps can be skipped and filled in later from the CMS.</p>' +
       '<ol class="setup-mini">' + list.map(function (s, i) { return '<li class="' + (i === open ? 'on' : done[s.id] ? 'done' : '') + '">' + esc(s.title) + '</li>'; }).join('') + '</ol></aside>' +
       '<main class="setup-main"><div class="setup-progress" aria-hidden="true"><span>Step ' + (open + 1) + ' of ' + list.length + ' · ' + esc(cur.title) + '</span><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
@@ -152,13 +169,16 @@
   }
   function install() {
     var btn = $('[data-next]'); btn.textContent = 'Installing…';
+    if (ai()) { S.content = 'empty'; S.site.name = S.site.name || location.hostname.replace(/^www\./, ''); }
     return App.api('GET', '/auth/params', undefined, { quiet: true }).then(function (params) { return HemwebHash(S.admin.password, params); }).then(function (hash) {
       var mods = {}; info.modules.forEach(function (m) { mods[m.id] = S.modules[m.id] !== false; });
       return App.api('POST', '/setup/finish', { code: S.code, admin: { name: S.admin.name, email: S.admin.email, hash: hash }, site: S.site, theme_preset: S.theme_preset, content: S.content, modules: mods, mail: S.mail, shop: S.shop, analytics: S.analytics }, { quiet: true });
     }).then(function (r) {
       S.admin.password = S.admin.again = S.mail.pass = '';
       App.csrf = r.csrf;
-      if (managed() && info.hemweb.chat) return showChat();
+      if (ai()) return showChat();
+      // set up by hand: Claude's setup tools are locked
+      if (managed()) return App.api('POST', '/hemweb/done', {}, { quiet: true }).catch(function () {}).then(ready);
       ready();
     });
   }
@@ -178,35 +198,93 @@
       return '<p>' + lines.join('<br>') + '</p>';
     }).join('');
   }
-  function showChat() {
-    var nl = S.site.language === 'nl';
-    var L = nl ? { title: 'Richt je site in met Claude', lead: 'Vertel wat voor website je wilt: je bedrijf, je pagina’s, je teksten, de sfeer. Claude past je site meteen aan; je ziet het resultaat in het voorbeeld.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Maak een homepage, een pagina Over ons en een contactpagina.', send: 'Versturen', view: 'Bekijk je website', finish: 'Klaar, naar de CMS', thinking: 'Claude is bezig…', offline: 'Claude is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij' }
-      : { title: 'Set up your site with Claude', lead: 'Tell Claude what kind of website you want: your business, your pages, your copy, the look. Claude changes your site right away; you see the result in the preview.', ph: 'For example: I run a bakery in Delft. Make a home page, an About page and a contact page.', send: 'Send', view: 'View your website', finish: 'Done, open the CMS', thinking: 'Claude is working…', offline: 'Claude can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You' };
-    $('#app').innerHTML = '<div class="setup hw-chat"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>' + esc(S.site.name) + '</b><small>Hemweb CMS</small></div></div>' +
+  // the setup chat (full screen) or, with a target, the CMS's Claude section for later updates
+  function showChat(target, opts) {
+    opts = opts || {};
+    var nl = opts.lang ? opts.lang === 'nl' : S.site.language === 'nl';
+    var L = nl ? { title: 'Richt je site in met AI', lead: 'Vertel wat je wilt: je bedrijf, wat bezoekers moeten kunnen (bestellen, reserveren, bezorgen) en je huisstijl. De AI bouwt het: pagina’s, producten, formulieren en nieuwe functies. Stuur je logo, foto’s en documenten mee.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Klanten bestellen online en wij bezorgen in postcodes 2611 tot 2629, met live tracking. Mijn menukaart en logo stuur ik mee.', send: 'Versturen', view: 'Bekijk je website', finish: 'Klaar, naar de CMS', thinking: 'De AI is bezig…', building: 'De AI is aan het bouwen', attach: 'Bestanden toevoegen', files: 'Bijlagen', image: 'afbeelding', doc: 'document', uploading: 'Bestanden uploaden…', offline: 'De AI is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij' }
+      : { title: 'Set up your site with AI', lead: 'Tell the AI what you want: your business, what visitors should be able to do (order, book, delivery) and your branding. The AI builds it: pages, products, forms and new features. Attach your logo, photos and documents.', ph: 'For example: I run a bakery in Delft. Customers order online and we deliver in postal codes 2611 to 2629, with live tracking. I’m attaching my menu and logo.', send: 'Send', view: 'View your website', finish: 'Done, open the CMS', thinking: 'The AI is working…', building: 'The AI is building', attach: 'Add files', files: 'Attachments', image: 'image', doc: 'document', uploading: 'Uploading files…', offline: 'The AI can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You' };
+    var html = '<div class="setup hw-chat"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>' + esc(S.site.name) + '</b><small>Hemweb CMS</small></div></div>' +
       '<h1>' + esc(L.title) + '</h1><p>' + esc(L.lead) + '</p><p><a class="btn" href="/" target="hw-preview" rel="noopener">' + esc(L.view) + '</a></p></aside>' +
       '<main class="setup-main"><div class="hw-log" data-log aria-live="polite"></div>' +
       '<form class="hw-form" data-form><label class="field"><span class="sr-only">' + esc(L.send) + '</span><textarea rows="3" maxlength="4000" data-msg placeholder="' + esc(L.ph) + '"></textarea></label>' +
-      '<div class="acc-actions"><button type="button" class="btn" data-finish>' + esc(L.finish) + '</button><span class="grow"></span><button type="submit" class="btn btn-red" data-send>' + esc(L.send) + '</button></div>' +
+      '<input type="file" multiple hidden data-files accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.json,.html"><p class="hw-picked muted small" data-picked hidden></p>' +
+      '<div class="acc-actions"><button type="button" class="btn" data-finish>' + esc(L.finish) + '</button><span class="grow"></span><button type="button" class="btn" data-attach>' + esc(L.attach) + '</button><button type="submit" class="btn btn-red" data-send>' + esc(L.send) + '</button></div>' +
       '<p class="form-error" data-err hidden></p></form></main></div>';
+    if (target) target.innerHTML = '<div class="hw-chat hw-assistant"><p class="lead-sm">' + esc(opts.lead) + '</p>' + html.slice(html.indexOf('<div class="hw-log"'), html.indexOf('</main>')) + '</div>';
+    else $('#app').innerHTML = html;
+    if (target) { var fb = $('[data-finish]'); if (fb) fb.remove(); }
+    // the Claude section keeps the conversation while you move around the CMS
+    var LOGKEY = 'hw-assistant-log';
+    var saveLog = function () { if (target) try { sessionStorage.setItem(LOGKEY, $('[data-log]').innerHTML); } catch (e) {} };
     var log = $('[data-log]'), msg = $('[data-msg]'), err = $('[data-err]'), send = $('[data-send]');
-    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); return d; };
+    if (target) try { log.innerHTML = sessionStorage.getItem(LOGKEY) || ''; } catch (e) {}
+    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); if (!/wait/.test(cls || '')) saveLog(); return d; };
+    var input = $('[data-files]'), picked = $('[data-picked]');
+    $('[data-attach]').addEventListener('click', function () { input.click(); });
+    input.addEventListener('change', function () {
+      var names = Array.prototype.map.call(input.files, function (f) { return f.name; });
+      picked.textContent = names.length ? L.files + ': ' + names.join(', ') : ''; picked.hidden = !names.length;
+    });
+    // files go to the CMS first (images into the media library); the message tells Claude their ids
+    var uploadFiles = function () {
+      if (!input.files.length) return Promise.resolve('');
+      var fd = new FormData(); Array.prototype.forEach.call(input.files, function (f) { fd.append('files', f); });
+      return fetch('/admin/api/hemweb/files', { method: 'POST', body: fd, headers: { 'X-CSRF-Token': App.csrf }, credentials: 'same-origin' })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error((j.files && j.files[0] && j.files[0].reason) || j.error || 'Upload failed'); return j; }); })
+        .then(function (j) {
+          input.value = ''; picked.hidden = true;
+          var ok = j.files.filter(function (f) { return !f.rejected; });
+          return ok.length ? '\n\n[' + L.files + ': ' + ok.map(function (f) { return f.name + ' (' + (f.kind === 'image' ? L.image : L.doc) + ' ' + f.id + ')'; }).join(', ') + ']' : '';
+        });
+    };
+    // a reply can take minutes when Claude builds a feature: the chat is a job we ask about
+    var waitFor = function (job, wait, started) {
+      return new Promise(function (resolve, reject) {
+        var tick = function () {
+          var secs = Math.round((Date.now() - started) / 1000);
+          wait.querySelector('p').textContent = L.building + '… ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+          App.api('GET', '/hemweb/chat/' + encodeURIComponent(job), undefined, { quiet: true }).then(function (r) {
+            if (r.pending) return setTimeout(tick, 3000);
+            resolve(r);
+          }, reject);
+        };
+        setTimeout(tick, 2500);
+      });
+    };
     $('[data-form]').addEventListener('submit', function (e) {
       e.preventDefault();
-      var text = msg.value.trim(); if (!text) return;
-      err.hidden = true; msg.value = ''; send.disabled = true;
-      add(L.you, '<p>' + esc(text) + '</p>', 'me');
-      var wait = add('Claude', '<p class="muted">' + esc(L.thinking) + '</p>', 'wait');
-      App.api('POST', '/hemweb/chat', { message: text }, { quiet: true }).then(function (r) {
-        wait.remove(); add('Claude', md(r.reply || ''));
-      }).catch(function (x) { wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; })
+      var text = msg.value.trim(); if (!text && !input.files.length) return;
+      err.hidden = true; send.disabled = true;
+      var wait;
+      uploadFiles().then(function (attached) {
+        var full = (text || L.files) + attached;
+        msg.value = '';
+        add(L.you, '<p>' + esc(full).replace(/\n/g, '<br>') + '</p>', 'me');
+        wait = add('AI', '<p class="muted">' + esc(L.thinking) + '</p>', 'wait');
+        var started = Date.now();
+        return App.api('POST', '/hemweb/chat', { message: full }, { quiet: true }).then(function (r) { return r.pending ? waitFor(r.job, wait, started) : r; });
+      }).then(function (r) {
+        wait.remove(); add('AI', md(r.reply || '')); saveLog();
+      }).catch(function (x) { if (wait) wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; })
         .finally(function () { send.disabled = false; msg.focus(); });
     });
     msg.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('[data-form]').requestSubmit(); } });
-    $('[data-finish]').addEventListener('click', function (e) {
+    var fin = $('[data-finish]');
+    if (fin) fin.addEventListener('click', function (e) {
       App.busy(e.currentTarget, App.api('POST', '/hemweb/done', {}, { quiet: true }).catch(function () {}).then(function () { history.replaceState(null, '', '#/'); App.start(); }));
     });
     msg.focus();
   }
+
+  // the Claude section in the CMS (HemWeb-hosted sites, after the setup)
+  App.views = App.views || {};
+  App.views.assistant = { title: 'AI assistant', render: function (c) {
+    var nl = /^nl/i.test(document.documentElement.lang || navigator.language || '');
+    showChat(c, { lang: nl ? 'nl' : 'en', lead: nl
+      ? 'Vraag de AI om je site bij te werken: nieuwe pagina’s, teksten, producten, acties of complete functies zoals bezorgen of reserveren. Stuur foto’s en documenten mee. Wijzigingen staan direct live.'
+      : 'Ask the AI to update your site: new pages, copy, products, offers or complete features such as delivery or bookings. Attach photos and documents. Changes go live right away.' });
+  } };
 
   App.showSetup = function (status) {
     info = status;
@@ -235,6 +313,7 @@
       if (t.closest('[data-skip]')) return next(true);
       if (t.closest('[data-back]')) return go(Math.max(0, open - 1));
       var head = t.closest('.acc-head'); if (head && !head.disabled) { var i = +head.parentNode.getAttribute('data-i'); if (i !== open) go(i); return; }
+      var mc = t.closest('[data-mode]'); if (mc) { S.mode = mc.getAttribute('data-mode'); draw(); return; }
       var fl = t.closest('[data-filter]'); if (fl) { filter = fl.getAttribute('data-filter'); draw(); return; }
       var card = t.closest('.theme-card'); if (card) { S.theme_preset = card.getAttribute('data-id'); $$('.theme-card').forEach(function (c) { c.classList.toggle('on', c === card); }); }
     };

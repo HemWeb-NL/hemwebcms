@@ -1,10 +1,14 @@
 // Consent banner + Google Analytics 4 (Consent Mode v2). gtag.js is only loaded after the visitor accepts.
 (function () {
   'use strict';
+  // Dutch for the texts of this script (the page language decides)
+  var NL = /^nl/i.test(document.documentElement.lang || ''), D = {"We use analytics cookies. Is that okay?": "We gebruiken analytische cookies. Is dat goed?", "Cookie settings": "Cookie-instellingen", "Accept": "Accepteren", "Decline": "Weigeren", "Privacy statement": "Privacyverklaring"};
+  var T = function (x) { return (NL && D[x]) || x; };
+
   var me = document.currentScript;
   if (!me) return;
   var GA = me.getAttribute('data-ga'), needConsent = me.getAttribute('data-consent') !== '0';
-  var text = me.getAttribute('data-text') || 'We use analytics cookies. Is that okay?', privacy = me.getAttribute('data-privacy');
+  var text = me.getAttribute('data-text') || T('We use analytics cookies. Is that okay?'), privacy = me.getAttribute('data-privacy');
   var KEY = 'hw_consent_v1';
   var read = function () { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
   var write = function (v) { try { localStorage.setItem(KEY, JSON.stringify({ analytics: v, at: Date.now() })); } catch (e) {} };
@@ -39,13 +43,13 @@
     if (banner) return;
     banner = document.createElement('div');
     banner.className = 'hw-consent';
-    banner.setAttribute('role', 'dialog'); banner.setAttribute('aria-label', 'Cookie settings');
+    banner.setAttribute('role', 'dialog'); banner.setAttribute('aria-label', T('Cookie settings'));
     banner.innerHTML = '<style>.hw-consent{position:fixed;z-index:95;left:1rem;right:1rem;bottom:1rem;max-width:34rem;margin-left:auto;background:#17191E;color:#e6e8ec;border-radius:14px;padding:1.1rem 1.2rem;box-shadow:0 20px 50px -12px rgba(0,0,0,.5);font:15px/1.5 Figtree,system-ui,sans-serif;border-left:4px solid #E10600}' +
       '.hw-consent p{margin:0 0 .8rem}.hw-consent a{color:#FF3B2F}.hw-consent .b{display:flex;gap:.5rem;flex-wrap:wrap}.hw-consent button{font:700 14px/1 Figtree,system-ui,sans-serif;padding:.65rem 1rem;border-radius:9px;border:1.5px solid #3a3f48;background:transparent;color:#fff;cursor:pointer}' +
       '.hw-consent button.y{background:#E10600;border-color:#E10600}.hw-consent button:focus-visible{outline:2px solid #FF3B2F;outline-offset:2px}</style>' +
-      '<p></p><div class="b"><button type="button" class="y">Accept</button><button type="button" class="n">Decline</button></div>';
+      '<p></p><div class="b"><button type="button" class="y">' + T('Accept') + '</button><button type="button" class="n">' + T('Decline') + '</button></div>';
     banner.querySelector('p').textContent = text + ' ';
-    if (privacy) { var a = document.createElement('a'); a.href = privacy; a.textContent = 'Privacy statement'; banner.querySelector('p').appendChild(a); }
+    if (privacy) { var a = document.createElement('a'); a.href = privacy; a.textContent = T('Privacy statement'); banner.querySelector('p').appendChild(a); }
     banner.querySelector('.y').addEventListener('click', function () { write(true); close(); load(); });
     banner.querySelector('.n').addEventListener('click', function () { write(false); close(); revoke(); });
     document.body.appendChild(banner);

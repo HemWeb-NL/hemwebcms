@@ -2,15 +2,25 @@
 // Example website, installed once on an empty site. Everything here is editable in /admin.
 const db = require('./core/db');
 const blocks = require('./core/blocks');
+const ui = require('./core/ui-i18n');
 
-function run(log = console.log) {
+// Dutch example site: Dutch addresses too
+const SLUG_NL = { about: 'over-ons', approach: 'werkwijze', services: 'diensten', 'web-applications': 'webapplicaties', shop: 'winkel' };
+
+function run(log = console.log, lang = 'en') {
   const d = db.get();
-  const N = (list) => JSON.stringify(blocks.normalize(list));
+  const nl = ui.norm(lang) === 'nl';
+  const slug = (x) => (nl && SLUG_NL[x]) || x;
+  const path = (u) => typeof u === 'string' && u.startsWith('/') && !u.startsWith('/product/') && !u.startsWith('/admin') ? u.split('/').map(slug).join('/') : u;
+  const urls = (v) => Array.isArray(v) ? v.map(urls) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'url' ? path(x) : urls(x)])) : v;
+  const L = (v) => urls(ui.deep(lang, v));
+  const T = (x) => ui.tr(lang, x);
+  const N = (list) => JSON.stringify(L(blocks.normalize(list)));   // defaults filled in first, then translated
   const tx = d.transaction(() => {
-    const page = (parent, slug, title, list, extra = {}) => {
+    const page = (parent, pslug, title, list, extra = {}) => {
       const content = N(list);
       const r = d.prepare(`INSERT INTO pages (parent_id, slug, title, status, sort, draft, published, published_at, meta_description, template)
-        VALUES (?,?,?,?,?,?,?,datetime('now'),?,?)`).run(parent, slug, title, 'published', extra.sort || 0, content, content, extra.description || '', extra.template || 'default');
+        VALUES (?,?,?,?,?,?,?,datetime('now'),?,?)`).run(parent, slug(pslug), T(title), 'published', extra.sort || 0, content, content, T(extra.description || ''), extra.template || 'default');
       return r.lastInsertRowid;
     };
     const closing = { type: 'fixed', data: { key: 'closing' } };
@@ -83,7 +93,7 @@ function run(log = console.log) {
     ], { sort: 4 });
 
     // Fixed blocks
-    const fixed = (key, name, description, list) => d.prepare('INSERT INTO fixed_blocks (key, name, description, draft, published) VALUES (?,?,?,?,?)').run(key, name, description, N(list), N(list));
+    const fixed = (key, name, description, list) => d.prepare('INSERT INTO fixed_blocks (key, name, description, draft, published) VALUES (?,?,?,?,?)').run(key, T(name), T(description), N(list), N(list));
     fixed('announcement', 'Announcement bar', 'Thin bar above the header on every page. Leave the text empty to hide it.', [
       { type: 'richtext', data: { html: '<p>This is a demo of <strong>Hemweb CMS</strong>. Sign in at <a href="/admin">/admin</a> and click any text to edit it.</p>', width: 'wide' } }]);
     fixed('footer', 'Footer', 'Text in the footer of every page.', [
@@ -92,7 +102,8 @@ function run(log = console.log) {
       { type: 'cta', data: { title: 'Have an idea? Let’s build it.', text: 'Tell us what you need and get a quote within two working days.', button: { label: 'Request a quote', url: '/contact' } } }]);
 
     // Navigation
-    const nav = d.prepare('INSERT INTO nav_items (menu, parent_id, label, page_id, url, sort) VALUES (?,?,?,?,?,?)');
+    const navIns = d.prepare('INSERT INTO nav_items (menu, parent_id, label, page_id, url, sort) VALUES (?,?,?,?,?,?)');
+    const nav = { run: (m, p, label, id, url, sort) => navIns.run(m, p, T(label), id, url, sort) };
     nav.run('main', null, 'Home', home, '', 0);
     const a = nav.run('main', null, 'About', about, '', 1).lastInsertRowid;
     const kids = d.prepare("SELECT id, title FROM pages WHERE parent_id = ? ORDER BY sort");
@@ -106,18 +117,33 @@ function run(log = console.log) {
     nav.run('footer', null, 'Contact', contact, '', 2);
 
     // Products
-    const prod = d.prepare('INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, sort) VALUES (?,?,?,?,?,?,?,?)');
+    const prodIns = d.prepare('INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, sort) VALUES (?,?,?,?,?,?,?,?)');
+    const prod = { run: (sl, name, sum, desc, ...rest) => prodIns.run(sl, T(name), T(sum), ui.html(lang, desc), ...rest) };
     const prod2 = d.prepare('UPDATE products SET category = ?, featured = ?, compare_cents = ? WHERE slug = ?');
     prod.run('network-h-mug', 'Network H mug', 'Ceramic mug with the red hub.', '<p>350 ml ceramic mug, dishwasher safe.</p>', 1495, 21, 25, 0);
     prod.run('hemweb-hoodie', 'HemWeb hoodie', 'Charcoal hoodie, soft organic cotton.', '<p>Organic cotton, charcoal with a small red logo.</p>', 5995, 21, 10, 1);
     prod.run('strippenkaart-10', 'Hours card, 10 hours', 'Ten development hours, valid for 12 months.', '<p>Use the hours for changes, new features or support.</p>', 29000, 21, null, 2);
-    prod2.run('Merchandise', 1, 1995, 'network-h-mug'); prod2.run('Merchandise', 0, null, 'hemweb-hoodie'); prod2.run('Services', 1, null, 'strippenkaart-10');
+    prod2.run(T('Merchandise'), 1, 1995, 'network-h-mug'); prod2.run(T('Merchandise'), 0, null, 'hemweb-hoodie'); prod2.run(T('Services'), 1, null, 'strippenkaart-10');
 
-    db.setSetting('site', { name: 'Hemweb Demo', tagline: 'Custom web applications and hosting', email: 'hello@example.com', phone: '+31 20 000 0000',
-      address: 'Example street 1, 1234 AB Amsterdam', theme: 'hemweb', home_page_id: home, language: 'en', public_url: '' });
+    db.setSetting('site', { name: 'Hemweb Demo', tagline: T('Custom web applications and hosting'), email: 'hello@example.com', phone: '+31 20 000 0000',
+      address: T('Example street 1, 1234 AB Amsterdam'), theme: 'hemweb', home_page_id: home, language: nl ? 'nl' : 'en', public_url: '' });
   });
   tx();
   log('[seed] Example website installed (pages, subpages, navigation, fixed blocks and a demo shop).');
 }
 
-module.exports = { run };
+// A Dutch site: the system emails and the ready-made contact form in Dutch (they stay editable)
+function localize(lang) {
+  if (ui.norm(lang) !== 'nl') return;
+  const d = db.get();
+  if (d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mail_templates'").get())
+    for (const t of d.prepare('SELECT id, subject, preheader, design FROM mail_templates WHERE system = 1').all())
+      d.prepare('UPDATE mail_templates SET subject = ?, preheader = ?, design = ? WHERE id = ?').run(ui.tr(lang, t.subject), ui.tr(lang, t.preheader || ''), JSON.stringify(ui.deep(lang, JSON.parse(t.design || '{}'))), t.id);
+  if (d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='forms'").get())
+    for (const f of d.prepare('SELECT id, name, fields, settings FROM forms').all()) {
+      const fields = JSON.parse(f.fields || '[]').map(x => ({ ...x, label: ui.tr(lang, x.label), placeholder: ui.tr(lang, x.placeholder), help: ui.tr(lang, x.help), options: String(x.options || '').split('\n').map(o => ui.tr(lang, o)).join('\n') }));
+      d.prepare('UPDATE forms SET name = ?, fields = ?, settings = ? WHERE id = ?').run(ui.tr(lang, f.name), JSON.stringify(fields), JSON.stringify(ui.deep(lang, JSON.parse(f.settings || '{}'))), f.id);
+    }
+}
+
+module.exports = { run, localize };

@@ -6,6 +6,8 @@
   if (!ed) return;
   var D = document;
   D.documentElement.classList.add('cms-frame');
+  // the editor's interface language for the toolbar and labels in this frame
+  var T = function (x) { var L = window.parent.HemwebLang; return L ? L.tr(x) : x; };
   var locked = {};           // owner -> true when the user may not edit it
   var selected = null, active = null, sendTimer = null;
   var TEXT_KINDS = { text: 1, textarea: 1, richtext: 1 };
@@ -140,7 +142,7 @@
     bar.className = 'cms-rt';
     bar.innerHTML = [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['h2', 'H2', 'Heading'], ['h3', 'H3', 'Subheading'], ['p', '¶', 'Paragraph'],
       ['insertUnorderedList', '•', 'Bullet list'], ['insertOrderedList', '1.', 'Numbered list'], ['blockquote', '❝', 'Quote'], ['link', '🔗', 'Link'], ['unlink', '⛓', 'Remove link'], ['removeFormat', '⌫', 'Clear formatting']]
-      .map(function (b) { return '<button type="button" data-c="' + b[0] + '" title="' + b[2] + '">' + b[1] + '</button>'; }).join('');
+      .map(function (b) { return '<button type="button" data-c="' + b[0] + '" title="' + T(b[2]) + '">' + b[1] + '</button>'; }).join('');
     bar.addEventListener('mousedown', function (e) { e.preventDefault(); var b = e.target.closest('button'); if (b) cmd(b.getAttribute('data-c')); });
     D.body.appendChild(bar);
     var place = function () { var r = el.getBoundingClientRect(); bar.style.top = Math.max(4, r.top + scrollY - 44) + 'px'; bar.style.left = Math.max(4, r.left + scrollX) + 'px'; };
@@ -157,9 +159,9 @@
     if (!selected) { tb.hidden = true; return; }
     var owner = selected.getAttribute('data-cms-owner');
     var isFixed = owner.indexOf('fixed:') === 0, isMail = owner.indexOf('mail:') === 0;
-    tb.innerHTML = '<span class="cms-tb-label">' + (isFixed ? '📌 ' : '') + selected.getAttribute('data-cms-label') + (isFixed ? ' · fixed block' : '') + '</span>' +
+    tb.innerHTML = '<span class="cms-tb-label">' + (isFixed ? '📌 ' : '') + T(selected.getAttribute('data-cms-label')) + (isFixed ? T(' · fixed block') : '') + '</span>' +
       ['up:↑:Move up', 'down:↓:Move down', 'duplicate:⧉:Duplicate', isMail ? '' : 'hide:◐:Show/hide', 'settings:⚙:Settings', 'delete:✕:Delete'].filter(Boolean)
-        .map(function (s) { var p = s.split(':'); return '<button type="button" data-a="' + p[0] + '" title="' + p[2] + '">' + p[1] + '</button>'; }).join('');
+        .map(function (s) { var p = s.split(':'); return '<button type="button" data-a="' + p[0] + '" title="' + T(p[2]) + '">' + p[1] + '</button>'; }).join('');
     var r = selected.getBoundingClientRect();
     tb.style.top = Math.max(0, r.top + scrollY) + 'px';
     tb.style.left = Math.max(0, r.left + scrollX) + 'px';
@@ -176,7 +178,7 @@
   D.querySelectorAll('[data-cms-fixed]').forEach(function (f) {
     var tag = D.createElement('div');
     tag.className = 'cms-fixed-tag';
-    tag.textContent = '📌 ' + f.getAttribute('data-cms-fixed-name') + ' · shared on every page';
+    tag.textContent = '📌 ' + f.getAttribute('data-cms-fixed-name') + T(' · shared on every page');
     f.insertBefore(tag, f.firstChild);
   });
 

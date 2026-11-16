@@ -77,6 +77,13 @@ module.exports = {
       res.json({ user: req.user, csrf: req.session.csrf });
     });
 
+    // The language of the CMS for this user ('' = automatic)
+    api.put('/auth/language', rbac.requireAuth, (req, res) => {
+      const lang = ['en', 'nl'].includes(req.body.lang) ? req.body.lang : '';
+      d().prepare('UPDATE users SET ui_lang = ? WHERE id = ?').run(lang, req.user.id);
+      res.json({ ok: true, lang });
+    });
+
     // Change own password: requires the current one.
     api.post('/auth/password', rbac.requireAuth, async (req, res, next) => {
       try {

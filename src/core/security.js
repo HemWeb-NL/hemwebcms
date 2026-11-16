@@ -133,7 +133,7 @@ function parseCookies(header) {
   return out;
 }
 
-const SESSION_SQL = `SELECT s.rowid AS rid, s.*, u.email, u.name, u.role_id, u.active, r.permissions, r.name AS role_name
+const SESSION_SQL = `SELECT s.rowid AS rid, s.*, u.email, u.name, u.role_id, u.active, u.ui_lang, r.permissions, r.name AS role_name
   FROM sessions s JOIN users u ON u.id = s.user_id JOIN roles r ON r.id = u.role_id`;
 
 /** Validates a session row against the client. Returns the row or null (and destroys it when hijacking is suspected). */
@@ -152,7 +152,7 @@ function check(s, { ip, ua }, via) {
 }
 function shape(s) {
   let perms; try { perms = JSON.parse(s.permissions); } catch { perms = []; }
-  return { rid: s.rid, sid: s.id, csrf: s.csrf, method: s.method, user: { id: s.user_id, email: s.email, name: s.name, roleId: s.role_id, role: s.role_name, permissions: perms } };
+  return { rid: s.rid, sid: s.id, csrf: s.csrf, method: s.method, user: { id: s.user_id, email: s.email, name: s.name, roleId: s.role_id, role: s.role_name, permissions: perms, ui_lang: s.ui_lang || '' } };
 }
 
 /**

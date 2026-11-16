@@ -182,6 +182,10 @@ module.exports = [
   },
 
   {
+    id: 'core_008_ui_language', version: '1.5.0', order: 40, description: 'Every CMS user chooses the language of the CMS (English or Dutch)',
+    up(db) { db.exec("ALTER TABLE users ADD COLUMN ui_lang TEXT NOT NULL DEFAULT ''"); },
+  },
+  {
     id: 'core_007_contact_details', version: '1.5.0', order: 30,
     description: 'Footer and contact page show the contact details from the settings; the contact page gets the contact form and a map',
     up(db) {
