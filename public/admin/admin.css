@@ -66,7 +66,17 @@ h2 > .pv-icon { width: 22px; height: 22px; vertical-align: -4px; margin-right: .
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 1rem; padding: .85rem 2rem; background: rgba(245,246,248,.9); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
 .top h1 { font-size: 1.35rem; margin: 0; }
 .content { padding: 1.75rem 2rem 4rem; max-width: 80rem; }
-.menu-btn { display: none; }
+.menu-btn { display: inline-grid; }
+/* wide screens: the menu button slides the menu away (and back) */
+@media (min-width: 64.0625rem) {
+  .shell { transition: grid-template-columns .22s ease; }
+  .side { width: var(--side); transition: transform .22s ease, visibility .22s; }
+  .shell.side-closed { grid-template-columns: 0 1fr; }
+  .shell.side-closed .side { transform: translateX(-100%); visibility: hidden; }
+}
+.side-scrim { position: fixed; inset: 0; z-index: 55; background: rgba(23, 25, 30, .45); }
+.side-scrim[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .shell, .side { transition: none !important; } }
 
 /* ---------- cards & panels ---------- */
 .card { position: relative; background: #fff; border: 1px solid rgba(224,227,232,.9); border-radius: 12px; padding: 1.35rem; box-shadow: var(--shadow); }

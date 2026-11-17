@@ -360,8 +360,28 @@
   function shell(active) {
     var app = $('#app');
     if (!$('#content', app)) {
-      app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="main"><header class="top"><button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">' + App.icon('menu') + '</button><h1 id="title"></h1><div class="row right" id="top-actions"></div><div class="top-tools" id="top-tools"></div><span class="dot" data-conn title="Live"></span></header><div class="content" id="content"></div></div></div>';
-      $('#menu-btn').addEventListener('click', function () { $('#side').classList.toggle('open'); });
+      app.innerHTML = '<div class="shell"><aside class="side" id="side"></aside><div class="side-scrim" id="side-scrim" hidden></div><div class="main"><header class="top"><button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu">' + App.icon('menu') + '</button><h1 id="title"></h1><div class="row right" id="top-actions"></div><div class="top-tools" id="top-tools"></div><span class="dot" data-conn title="Live"></span></header><div class="content" id="content"></div></div></div>';
+      // the menu: on a wide screen the button slides it away and back (remembered); on a small one it opens over the
+      // page and closes with the button, a tap next to it, Escape or a choice in it
+      var wide = window.matchMedia('(min-width: 64.0625rem)'), KEY = 'hemweb.side.closed';
+      var shellEl = $('.shell', app), side = $('#side'), scrim = $('#side-scrim'), btn = $('#menu-btn');
+      var setOpen = function (on) { side.classList.toggle('open', on); scrim.hidden = !on; btn.setAttribute('aria-expanded', on ? 'true' : 'false'); };
+      App.closeMenu = function () { setOpen(false); };
+      var closed = false; try { closed = localStorage.getItem(KEY) === '1'; } catch (e) {}
+      shellEl.classList.toggle('side-closed', closed);
+      btn.setAttribute('aria-controls', 'side');
+      btn.addEventListener('click', function () {
+        if (wide.matches) {
+          closed = !shellEl.classList.contains('side-closed');
+          shellEl.classList.toggle('side-closed', closed);
+          btn.setAttribute('aria-expanded', closed ? 'false' : 'true');
+          try { localStorage.setItem(KEY, closed ? '1' : '0'); } catch (e) {}
+        } else setOpen(!side.classList.contains('open'));
+      });
+      scrim.addEventListener('click', App.closeMenu);
+      side.addEventListener('click', function (e) { if (e.target.closest('a[href]') && !wide.matches) App.closeMenu(); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && side.classList.contains('open')) App.closeMenu(); });
+      (wide.addEventListener ? wide.addEventListener.bind(wide, 'change') : wide.addListener.bind(wide))(function () { App.closeMenu(); });
       setConn(App.conn || 'ok');
       topTools();
     }
@@ -406,7 +426,7 @@
     html += pinned + core + rest;
     html += '</nav>';
     $('#side').innerHTML = html;
-    $('#side').classList.remove('open');
+    if (App.closeMenu) App.closeMenu(); else $('#side').classList.remove('open');
     var who = $('#user-btn .who'); if (who) who.textContent = App.user.name || App.user.email;
   }
 
