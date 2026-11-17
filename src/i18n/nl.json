@@ -2062,6 +2062,26 @@
 "Packages and security": "Pakketten en beveiliging",
 "Known security problems in the packages of the CMS, the website and its modules (npm audit), checked every day.": "Bekende beveiligingsproblemen in de pakketten van het CMS, de website en de modules (npm audit), elke dag gecontroleerd.",
 "{} vulnerable package(s)": "{} kwetsbare pakket(ten)",
-"{} not checked": "{} niet gecontroleerd"
+"{} not checked": "{} niet gecontroleerd",
+"Tests passed": "Tests geslaagd",
+"Tests failed": "Tests mislukt",
+"Not tested yet": "Nog niet getest",
+"Newest: {}": "Nieuwste: {}",
+"Tested: {}": "Getest: {}",
+"Installed by CI: {}": "Geïnstalleerd door CI: {}",
+"Continuous integration": "Continue integratie",
+"Testing {}…": "{} wordt getest…",
+"Watches the main branch of the CMS and of the website. Every new commit is downloaded into its own folder and tested there (the website’s tests, and for the CMS also its own); only a commit whose tests pass is installed, after which the server restarts and all tests run again on the live site. A failed commit is not installed and you get a notification.": "Houdt de hoofdbranch van het CMS en van de website in de gaten. Elke nieuwe commit wordt in een eigen map gedownload en daar getest (de tests van de website, en bij het CMS ook die van het CMS zelf); alleen een commit waarvan de tests slagen wordt geïnstalleerd, waarna de server opnieuw start en alle tests nog eens op de live site draaien. Een mislukte commit wordt niet geïnstalleerd en je krijgt een melding.",
+"Watch the branches": "De branches in de gaten houden",
+"Install commits whose tests pass": "Commits installeren waarvan de tests slagen",
+"Every": "Elke",
+"Check now": "Nu controleren",
+"Test the newest commits again": "De nieuwste commits opnieuw testen",
+"CI: a new commit of {} failed its tests ({})": "CI: een nieuwe commit van {} is gezakt voor de tests ({})",
+"CI: {} is updated to {} (its tests passed)": "CI: {} is bijgewerkt naar {} (de tests zijn geslaagd)",
+"the website": "de website",
+"the CMS": "het CMS",
+"CI: the website": "CI: de website",
+"CI: the CMS": "CI: het CMS"
 }
 }

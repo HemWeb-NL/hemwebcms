@@ -56,6 +56,9 @@ const codeGit = () => !!CODE_DIR && fs.existsSync(path.join(CODE_DIR, '.git'));
 const externalError = () => `This CMS runs from the files in ${CODE_DIR || 'its own folder'}, not from the site folder: update those files there (for example with git pull) and restart the site`;
 
 const installed = () => {
+  // a CMS that runs from a git checkout: the commit it runs
+  const gitDir = mode() === 'git' ? config.ROOT : mode() === 'external' && codeGit() ? CODE_DIR : null;
+  if (gitDir) { const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: gitDir, encoding: 'utf8', windowsHide: true }); if (r.status === 0) return { version: config.CMS_VERSION, sha: r.stdout.trim() }; }
   const h = (updater.read(updater.paths().history) || []).find((x) => x.state === 'done');
   return { version: config.CMS_VERSION, sha: h && h.to === config.CMS_VERSION ? h.sha : (db.getSetting('cms_installed_sha', '') || '') };
 };
@@ -143,7 +146,8 @@ async function trial(dist) {
   } finally { child.kill(); setTimeout(() => fs.rmSync(tmp, { recursive: true, force: true }), 2000).unref(); }
 }
 
-function update({ by, restart = true, allowOlder = false } = {}) {
+// sha (from git only): exactly this commit of the branch (the one continuous integration tested), else the newest
+function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
   if (mode() === 'external' && !codeGit()) throw err(400, externalError());
   newJob(by);
   (async () => {
@@ -153,8 +157,10 @@ function update({ by, restart = true, allowOlder = false } = {}) {
       const cwd = m === 'git' ? config.ROOT : CODE_DIR;
       step('Updating the source (git pull)');
       const before = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
-      const p = await git(['pull', '--ff-only', 'origin', s.branch], { cwd, token: s.token, log: add });
+      const exact = sha && /^[0-9a-f]{7,40}$/.test(sha);
+      const p = exact ? await git(['fetch', 'origin', s.branch], { cwd, token: s.token, log: add }) : await git(['pull', '--ff-only', 'origin', s.branch], { cwd, token: s.token, log: add });
       if (p.code !== 0) throw new Error('git pull failed');
+      if (exact && (await git(['merge', '--ff-only', sha], { cwd, log: add })).code !== 0) throw new Error('git could not move to ' + sha.slice(0, 10));
       const after = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
       // the packages: only when they changed, and at the next start (a running server keeps them open on Windows)
       const changed = before !== after && /(^|\n)(package\.json|package-lock\.json)\s*(\n|$)/.test((await git(['diff', '--name-only', before, after], { cwd })).out);
@@ -209,13 +215,20 @@ module.exports = {
   id: 'updates', name: 'CMS updates', core: true,
   description: 'Updates the base CMS to the newest version of its repository: build, trial start on a copy, install on restart, automatic way back.',
   permissions: {},
-  check, update, settings: publicSettings,
+  check, update, settings: publicSettings, fullSettings: settings,
+  status: () => ({ mode: mode(), code_git: mode() === 'external' && codeGit() }),
 
   setup(ctx) {
     io = ctx.io;
     const { api } = ctx;
     const site = require('./site');
     site.attach(ctx.io);
+    // continuous integration: watch the branches, test new commits, deploy the ones that pass (ci.js)
+    const ci = require('./ci');
+    ci.start();
+    api.get('/updates/ci', rbac.requirePerm(PERM), (_req, res) => res.json(ci.status()));
+    api.put('/updates/ci', rbac.requirePerm(PERM), (req, res) => res.json({ settings: ci.saveSettings(req.body || {}) }));
+    api.post('/updates/ci/run', rbac.requirePerm(PERM), (req, res) => { ci.poll({ by: req.user.name || req.user.email, force: !!req.body?.force }).catch(() => {}); res.status(202).json(ci.status()); });
     // daily check (and, when switched on, install at night between 04:00 and 05:00)
     if (process.env.NODE_ENV !== 'test' && process.env.HEMWEB_UPDATE_CHECK !== 'off') {
       setInterval(async () => {

@@ -808,6 +808,7 @@
       return App.api('GET', '/system').then(function (s) {
         App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button><button class="btn" id="bk">' + I('server') + 'Create backup</button>' + (s.pending.length ? '<button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button>' : ''));
         c.innerHTML = '<div class="grid"><div class="card wedge stat"><b>' + esc(s.codeVersion) + '</b><span>CMS version (code)</span></div><div class="card wedge stat"><b>' + esc(s.siteVersion) + '</b><span>site database version</span></div><div class="card wedge stat"><b>' + esc(s.createdWith || '–') + '</b><span>site created with</span></div><div class="card wedge stat"><b>' + esc(s.node) + '</b><span>Node.js</span></div></div>' +
+          '<div class="card" style="margin-top:1rem" id="ci-card" hidden></div>' +
           '<div class="card" style="margin-top:1rem" id="site-upd" hidden></div>' +
           '<div class="card" style="margin-top:1rem" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
           '<div class="card" style="margin-top:1rem"><h2>Updating</h2><p class="muted">Replace the CMS files with a newer version and restart. On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
@@ -818,6 +819,7 @@
         var mig = $('#mig'); if (mig) mig.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/migrate').then(function (r) { App.toast(r.applied.length + ' migration(s) applied'); load(); }).catch(App.fail)); });
         App.updatesCard($('#cms-upd', c));
         App.updatesCard($('#site-upd', c), 'site');
+        App.ciCard($('#ci-card', c));
         $('#restart').addEventListener('click', function (e) {
           App.confirm('Restart the server? The site is offline for a moment.', 'Restart server', true).then(function (ok) {
             if (ok) App.busy(e.target.closest('button'), App.api('POST', '/security/maintenance/restart', {}).then(function () { App.waitForRestart(); }).catch(App.fail));
@@ -1194,7 +1196,7 @@
               '<div class="row"><button class="btn btn-sm btn-dark" data-run="' + s.id + '"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run</button>' + (s.last && !run ? '<a class="btn btn-sm" href="#/tests/' + s.last.id + '">Results</a>' : '') + '</div></div>';
           }).join('') + pkgCard(sec, r.running) + '</div>' +
           '<div class="grid-2" style="margin-top:1rem"><div class="card"><h2>History</h2>' + (r.runs.length ? '<table class="table"><thead><tr><th>When</th><th>Test</th><th>Result</th><th>By</th></tr></thead><tbody>' + r.runs.map(function (x) {
-            return '<tr><td class="small"><a href="#/tests/' + x.id + '">' + esc(App.date(x.started_at)) + '</a></td><td>' + esc((r.suites.find(function (s) { return s.id === x.suite; }) || {}).name || x.suite) + '</td><td>' + stChip(x.status) + '<div class="small muted">' + esc(sumText(x)) + '</div></td><td class="small">' + esc(x.by === 'schedule' ? 'Nightly' : x.by) + '</td></tr>';
+            return '<tr><td class="small"><a href="#/tests/' + x.id + '">' + esc(App.date(x.started_at)) + '</a></td><td>' + esc((r.suites.find(function (s) { return s.id === x.suite; }) || {}).name || x.suite_name || x.suite) + '</td><td>' + stChip(x.status) + '<div class="small muted">' + esc(sumText(x)) + '</div></td><td class="small">' + esc(x.by === 'schedule' ? 'Nightly' : x.by) + '</td></tr>';
           }).join('') + '</tbody></table>' : '<p class="muted">No tests run yet.</p>') + '</div>' +
           '<div class="card"><h2>Automatic</h2><label class="check"><input type="checkbox" id="t-nightly"' + (r.settings.nightly ? ' checked' : '') + '><span>Run all tests every night (around 03:00) and notify me when something fails</span></label>' +
           '<label class="check" style="margin-top:.7rem"><input type="checkbox" id="t-ext"' + (r.settings.external ? ' checked' : '') + '><span>The crawler also checks links to other websites</span></label></div></div>';
@@ -1280,6 +1282,40 @@
       }).catch(function () { down = true; var st = $('#rs-status', m.el); if (st) st.textContent = App.t('The server is starting… ({} s)', Math.round((Date.now() - t0) / 1000)); setTimeout(poll, 1500); });
     })();
   };
+  // ---- continuous integration (modules/updates/ci.js): watch the branches, test new commits, deploy what passes ----
+  App.ciCard = function (box) {
+    if (!box) return;
+    var tm = null;
+    App.onLeave(function () { clearTimeout(tm); });
+    App.api('GET', '/updates/ci').then(function (r) {
+      if (!document.body.contains(box)) return;
+      if (!r.targets.length) { box.hidden = true; return; }
+      box.hidden = false;
+      var st = r.settings, short = function (x) { return x ? String(x).slice(0, 7) : '–'; };
+      var row = function (t) {
+        var x = r.state[t] || {}, name = t === 'site' ? App.t('Website') : 'Hemweb CMS';
+        var res = x.status ? '<a href="#/tests/' + esc(x.run) + '">' + chip(x.status === 'pass' ? App.t('Tests passed') : x.status === 'warn' ? App.t('Passed with warnings') : App.t('Tests failed'), x.status === 'fail' ? 'red' : x.status === 'warn' ? 'warn' : 'ok') + '</a>' : chip(App.t('Not tested yet'));
+        return '<div class="maint-ver"><span>' + esc(name) + '</span><b translate="no">' + esc(App.t('Newest: {}', short(x.latest))) + '</b>' +
+          '<span class="small">' + esc(App.t('Tested: {}', short(x.tested))) + ' ' + res + '</span>' +
+          (x.deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', short(x.deployed))) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
+          (x.error ? '<span class="small" style="color:var(--red-text)">' + esc(x.error) + '</span>' : x.checked_at ? '<span class="small muted">' + esc(App.t('Checked {}', App.date(x.checked_at))) + '</span>' : '') + '</div>';
+      };
+      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Continuous integration')) + '</h2>' + (r.busy ? chip(App.t('Testing {}…', short(r.busy.sha)), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
+        '<p class="muted small">' + esc(App.t('Watches the main branch of the CMS and of the website. Every new commit is downloaded into its own folder and tested there (the website’s tests, and for the CMS also its own); only a commit whose tests pass is installed, after which the server restarts and all tests run again on the live site. A failed commit is not installed and you get a notification.')) + '</p>' +
+        '<div class="maint-vers">' + r.targets.map(row).join('') + '</div>' +
+        '<div class="row" style="flex-wrap:wrap;gap:1rem">' +
+          '<label class="check"><input type="checkbox" id="ci-on"' + (st.enabled ? ' checked' : '') + '><span>' + esc(App.t('Watch the branches')) + '</span></label>' +
+          '<label class="check"><input type="checkbox" id="ci-deploy"' + (st.deploy ? ' checked' : '') + '><span>' + esc(App.t('Install commits whose tests pass')) + '</span></label>' +
+          '<label class="row small">' + esc(App.t('Every')) + ' <select id="ci-int">' + [2, 5, 15, 60].map(function (n) { return '<option value="' + n + '"' + (st.interval === n ? ' selected' : '') + '>' + n + ' min</option>'; }).join('') + '</select></label>' +
+          '<span class="right row"><button class="btn" id="ci-now"' + (r.busy ? ' disabled' : '') + '>' + I('refresh') + esc(App.t('Check now')) + '</button><button class="btn btn-ghost" id="ci-again"' + (r.busy ? ' disabled' : '') + '>' + esc(App.t('Test the newest commits again')) + '</button></span></div>';
+      var save = function () { App.api('PUT', '/updates/ci', { enabled: $('#ci-on', box).checked, deploy: $('#ci-deploy', box).checked, interval: +$('#ci-int', box).value }).then(function () { App.toast('Saved'); App.ciCard(box); }).catch(App.fail); };
+      ['#ci-on', '#ci-deploy', '#ci-int'].forEach(function (q) { $(q, box).addEventListener('change', save); });
+      var go = function (force) { return function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/ci/run', { force: force }).then(function () { setTimeout(function () { App.ciCard(box); }, 1500); }).catch(App.fail)); }; };
+      $('#ci-now', box).addEventListener('click', go(false)); $('#ci-again', box).addEventListener('click', go(true));
+      if (r.busy) tm = setTimeout(function () { App.ciCard(box); }, 3000);
+    }).catch(function () { box.hidden = true; });
+  };
+
   App.updatesCard = function (box, kind) {
     // kind 'site': the website itself, when it is a project of its own in git (modules/updates/site.js)
     var site = kind === 'site', base = site ? '/updates/site' : '/updates', again = function () { App.updatesCard(box, kind); };

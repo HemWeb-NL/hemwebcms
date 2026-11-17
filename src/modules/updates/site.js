@@ -102,7 +102,8 @@ const depsChanged = (a, b) => (gitSync(['diff', '--name-only', a, b]) || '').spl
 const queueInstall = (by, reason) => require('../../core/preflight').queue({ dir: ROOT(), args: ['install', '--no-audit', '--no-fund'], by, reason });
 const restartLater = (by) => { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); };
 
-function update({ by, restart = true } = {}) {
+// sha: exactly this commit of the branch (the one continuous integration tested), else the newest
+function update({ by, restart = true, sha = null } = {}) {
   if (!applies()) throw err(400, 'This website is not a git checkout of its own');
   newJob(by);
   (async () => {
@@ -113,7 +114,7 @@ function update({ by, restart = true } = {}) {
     const f = await git(['fetch', '--no-tags', s.repo, s.branch], { cwd: ROOT(), token: s.token, log: add });
     if (f.code !== 0) throw new Error(f.missing ? 'git is not installed on this server' : 'Downloading failed: ' + f.out.trim().split('\n').slice(-2).join(' '));
     step('Updating the files (fast-forward only)');
-    const m = await git(['merge', '--ff-only', 'FETCH_HEAD'], { cwd: ROOT(), log: add });
+    const m = await git(['merge', '--ff-only', sha && /^[0-9a-f]{7,40}$/.test(sha) ? sha : 'FETCH_HEAD'], { cwd: ROOT(), log: add });
     if (m.code !== 0) throw new Error(`The server has commits that are not in ${s.branch}: not updated (push them first)`);
     const next = gitSync(['rev-parse', 'HEAD']);
     if (next === prev) { step('Already up to date'); finish('done', { from: prev, to: next, nothing: true }); return; }
@@ -186,4 +187,4 @@ function status() {
     can_restore: history.some((h) => h.state === 'done' && h.from) };
 }
 
-module.exports = { applies, settings: publicSettings, saveSettings, check, update, restore, applyPending, confirm, status, installed, attach: (x) => { io = x; } };
+module.exports = { applies, settings: publicSettings, fullSettings: settings, saveSettings, check, update, restore, applyPending, confirm, status, installed, attach: (x) => { io = x; } };

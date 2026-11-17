@@ -30,8 +30,10 @@ function suites() {
 const ANSI = /\x1b\[[0-9;]*m/g;
 // the variables of the running site that a module's tests must not see (its data folders, its port)
 const SITE_ENV = ['HEMWEB_ROOT', 'DATA_DIR', 'PUBLIC_DIR', 'PORT', 'HOST', 'HEMWEB_NO_SEED', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT'];
-function runModuleTests(m, onProgress) {
-  const t = m.tests;
+function runModuleTests(m, onProgress) { return runNodeTests({ ...m.tests, name: m.name }, onProgress); }
+// node --test in a separate process: { dir, files, env, concurrency, timeout, name } → { summary, results }
+function runNodeTests(t, onProgress = () => {}) {
+  const m = { name: t.name || 'Tests' };
   const dir = path.resolve(t.dir);
   const files = [].concat(t.files || ['test']).flatMap((f) => {
     const p = path.resolve(dir, f);
@@ -109,6 +111,27 @@ function client() {
   };
 }
 
+/** A run the CMS did not start from a suite (continuous integration): recorded like one, shown in the history. */
+async function record(suite, by, fn) {
+  while (running) await new Promise((r) => setTimeout(r, 2000));
+  const id = d().prepare("INSERT INTO test_runs (suite, status, by) VALUES (?, 'running', ?)").run(suite, String(by).slice(0, 100)).lastInsertRowid;
+  running = { id, suite, progress: { done: 0 } };
+  const t0 = Date.now();
+  let out;
+  try { out = await fn((p) => { if (running) running.progress = p; }); } catch (e) { out = { summary: { failed: 1 }, error: e.message, results: [] }; }
+  const s = out.summary || {};
+  const status = (s.failed || out.error) ? 'fail' : (s.warnings ? 'warn' : 'pass');
+  d().prepare("UPDATE test_runs SET status = ?, summary = ?, results = ?, ms = ?, finished_at = datetime('now') WHERE id = ?").run(status, JSON.stringify(s), JSON.stringify(out), Date.now() - t0, id);
+  d().prepare('DELETE FROM test_runs WHERE id NOT IN (SELECT id FROM test_runs ORDER BY id DESC LIMIT 50)').run();
+  running = null;
+  if (io) io.to('admins').emit('tests:done', { id, suite, status });
+  return { id, status, summary: s, error: out.error };
+}
+const isRunning = () => !!running;
+// names of runs that are no suite of their own
+const NAMES = { 'ci:site': 'CI: the website', 'ci:cms': 'CI: the CMS' };
+const nameOf = (suite) => (suites()[suite] || {}).name || NAMES[suite] || suite;
+
 function run(suite, { by = 'schedule', external = false } = {}) {
   if (running) throw Object.assign(new Error('Tests are already running'), { status: 409 });
   const all = suites();
@@ -149,7 +172,7 @@ async function runAll(by, { external = false } = {}) {
   }
 }
 
-const row = (r, full) => r && ({ id: r.id, suite: r.suite, status: r.status, by: r.by, started_at: r.started_at, finished_at: r.finished_at, ms: r.ms,
+const row = (r, full) => r && ({ id: r.id, suite: r.suite, suite_name: nameOf(r.suite), status: r.status, by: r.by, started_at: r.started_at, finished_at: r.finished_at, ms: r.ms,
   summary: (() => { try { return JSON.parse(r.summary || '{}'); } catch { return {}; } })(), ...(full ? { results: (() => { try { return JSON.parse(r.results || '{}'); } catch { return {}; } })() } : {}) });
 const settings = () => ({ nightly: true, external: false, ...(db.getSetting('tests', {}) || {}) });
 
@@ -159,7 +182,7 @@ module.exports = {
   permissions: { [PERM]: 'Run the automated tests and the website crawler' },
   // with the packages and security as a second tab (the security module's report)
   admin: [{ id: 'tests', label: 'Tests and security', icon: 'check', perm: [PERM, 'security.view'], order: 94, group: 'Admin' }],
-  SUITES, run, runAll, AFTER_UPDATE,
+  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, record, isRunning,
   migrations: [{
     id: 'tests_001', version: '1.7.0', description: 'Tests in the CMS: results of unit tests, functional tests and the crawler',
     up(d1) {
@@ -200,7 +223,7 @@ module.exports = {
     api.get('/tests/runs/:id', rbac.requirePerm(PERM), (req, res) => {
       const r = row(d().prepare('SELECT * FROM test_runs WHERE id = ?').get(+req.params.id), true);
       if (!r) return res.status(404).json({ error: 'Not found' });
-      res.json({ run: { ...r, suite_name: (suites()[r.suite] || {}).name || r.suite }, progress: running && running.id === r.id ? running.progress : null });
+      res.json({ run: { ...r, suite_name: nameOf(r.suite) }, progress: running && running.id === r.id ? running.progress : null });
     });
     api.get('/tests/runs/:id/download', rbac.requirePerm(PERM), (req, res) => {
       const r = row(d().prepare('SELECT * FROM test_runs WHERE id = ?').get(+req.params.id), true);
