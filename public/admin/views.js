@@ -812,16 +812,13 @@
     function load() {
       return App.api('GET', '/system').then(function (s) {
         App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button>');
-        // a grid of cards: versions on top; updates, continuous integration, Node.js, backups and the database below
-        c.innerHTML = '<div class="grid"><div class="card wedge stat"><b>' + esc(s.codeVersion) + '</b><span>CMS version (code)</span></div><div class="card wedge stat"><b>' + esc(s.siteVersion) + '</b><span>site database version</span></div><div class="card wedge stat"><b>' + esc(s.createdWith || '–') + '</b><span>site created with</span></div><div class="card wedge stat"><b>' + esc(s.node) + '</b><span>Node.js</span></div></div>' +
-          '<div class="sys-grid">' +
-            '<div class="card" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
-            '<div class="card" id="site-upd" hidden></div>' +
-            '<div class="card" id="ci-card" hidden></div>' +
-            '<div class="card" id="rt-card" hidden></div>' +
-            '<div class="card" id="bk-card"></div>' +
-            '<div class="card" id="db-card"></div>' +
-          '</div>';
+        // a table: a row per part of the system (what is installed, the newest, its state, its main actions);
+        // a row opens to show everything about it (logs, history, settings)
+        var rows = [['ci-card', 'Automatic updates'], ['cms-upd', 'Hemweb CMS'], ['site-upd', 'Website'], ['rt-card', 'Node.js and npm'], ['bk-card', 'Backups'], ['db-card', 'Database']];
+        c.innerHTML = '<div class="card sys-table">' +
+          '<div class="sys-row sys-th" aria-hidden="true"><span>' + esc(App.t('Part')) + '</span><span>' + esc(App.t('Installed')) + '</span><span>' + esc(App.t('Newest')) + '</span><span>' + esc(App.t('Status')) + '</span><span></span></div>' +
+          rows.map(function (r) { return App.sysRow(r[0], r[1]); }).join('') + '</div>';
+        App.sysRows(c);
         backups(s);
         database(s);
         App.updatesCard($('#cms-upd', c));
@@ -860,6 +857,9 @@
           if (ok) App.api('DELETE', '/system/full-backups/' + encodeURIComponent(d.getAttribute('data-del'))).then(poll).catch(App.fail);
         });
       };
+      var newest = f.items[0] || null;
+      App.sysHead(box, { installed: newest ? App.t('Full: {}', App.date(newest.created)) : App.t('No full backup yet'), newest: s.backups.length ? App.t('{} database backups', s.backups.length) : '', state: j ? chip(App.t('Backing up…'), 'info') : last && last.state === 'failed' ? chip('Failed', 'red') : newest ? chip('Done', 'ok') : chip(App.t('Not made yet')), pct: j ? (j.pct || 0) : null,
+        actions: [{ proxy: '#full-bk', label: 'Full backup', icon: 'download', red: !newest }] });
       clearTimeout(btimer);
       if (j) btimer = setTimeout(poll, 1000);
       function poll() { return App.api('GET', '/system/full-backup').then(function (x) { if (!document.body.contains(box)) return; s.full = Object.assign({}, s.full, x); backups(s); if (x.job && x.job.finished && x.job.state === 'done' && j) App.toast(App.t('The full backup is ready ({})', size(x.job.size))); }); }
@@ -871,6 +871,8 @@
         '<p class="muted small">On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
         (s.pending.length ? '<p class="unsaved-note">Pending: ' + s.pending.map(function (p) { return esc(p.id + ' (' + p.version + ')'); }).join(', ') + '</p><div class="row"><button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button></div>' : '') +
         '<h3 class="sys-sub">Migration history</h3><div class="sys-scroll"><table class="table"><thead><tr><th>Migration</th><th>Version</th><th>Applied</th></tr></thead><tbody>' + s.history.slice().reverse().map(function (h) { return '<tr><td><span class="mono small">' + esc(h.id) + '</span><div class="small muted">' + esc(h.description) + '</div></td><td>' + esc(h.version) + '</td><td class="small">' + esc(App.date(h.applied_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      App.sysHead(box, { installed: s.siteVersion, newest: s.codeVersion, note: App.t('site created with {}', s.createdWith || '–'), state: s.pending.length ? chip(App.t('{} migration(s) waiting', s.pending.length), 'warn') : chip('Database is up to date', 'ok'),
+        actions: s.pending.length ? [{ proxy: '#mig', label: 'Run migrations', red: true }] : [] });
       var mig = $('#mig', box); if (mig) mig.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/migrate').then(function (r) { App.toast(r.applied.length + ' migration(s) applied'); load(); }).catch(App.fail)); });
     }
     return load();
@@ -1358,6 +1360,49 @@
     })();
   };
   // ---- Node.js and npm (security/maintenance.js), on System: the versions, updating them, the progress and the log ----
+  // ---- the System page as a table: App.sysRow (a row with its details below), App.sysHead (fills in the row) ----
+  App.sysRow = function (id, name) {
+    return '<div class="sys-item" data-sys="' + id + '" hidden>' +
+      '<div class="sys-row" role="button" tabindex="0" aria-expanded="false" aria-controls="sb-' + id + '">' +
+        '<span class="sys-name">' + I('down') + '<b>' + esc(App.t(name)) + '</b></span>' +
+        '<span class="sys-c" data-c="installed" data-label="' + esc(App.t('Installed')) + '"></span><span class="sys-c" data-c="newest" data-label="' + esc(App.t('Newest')) + '"></span>' +
+        '<span class="sys-c" data-c="state"></span><span class="sys-act" data-c="actions"></span></div>' +
+      '<div class="sys-body" id="sb-' + id + '" hidden><div id="' + id + '"></div></div></div>';
+  };
+  var SYS_OPEN = 'hemweb.system.open';
+  App.sysRows = function (c) {
+    var open = []; try { open = JSON.parse(localStorage.getItem(SYS_OPEN) || '[]'); } catch (e) {}
+    var set = function (item, on) {
+      $('.sys-body', item).hidden = !on; $('.sys-row', item).setAttribute('aria-expanded', on ? 'true' : 'false');
+      var id = item.getAttribute('data-sys'); open = open.filter(function (x) { return x !== id; }); if (on) open.push(id);
+      try { localStorage.setItem(SYS_OPEN, JSON.stringify(open)); } catch (e) {}
+    };
+    Array.prototype.forEach.call(c.querySelectorAll('.sys-item'), function (item) {
+      if (open.indexOf(item.getAttribute('data-sys')) >= 0) set(item, true);
+      var row = $('.sys-row', item);
+      row.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-proxy]');
+        // a button in the row works like the same button in the details
+        if (b) { e.stopPropagation(); var t = $(b.getAttribute('data-proxy'), item); if (t && !t.disabled) t.click(); return; }
+        set(item, $('.sys-body', item).hidden);
+      });
+      row.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === row) { e.preventDefault(); row.click(); } });
+    });
+  };
+  // d: { installed, newest, note, state (html), pct, actions: [{ proxy (a button in the details), label, icon, red }] }
+  App.sysHead = function (box, d) {
+    var item = box && box.closest('.sys-item'); if (!item) return;
+    item.hidden = false;
+    var cell = function (k) { return $('[data-c="' + k + '"]', item); };
+    cell('installed').innerHTML = '<b translate="no">' + esc(d.installed || '–') + '</b>';
+    cell('newest').innerHTML = (d.newest ? '<b translate="no">' + esc(d.newest) + '</b>' : '') + (d.note ? '<span class="small muted" translate="no">' + esc(d.note) + '</span>' : '');
+    cell('state').innerHTML = (d.state || '') + (d.pct !== null && d.pct !== undefined ? '<span class="sys-bar"><i style="width:' + Math.round(Math.max(0.02, Math.min(1, d.pct)) * 100) + '%"></i></span>' : '');
+    cell('actions').innerHTML = (d.actions || []).map(function (a) {
+      var t = $(a.proxy, box);
+      return t ? '<button class="btn btn-sm' + (a.red ? ' btn-red' : '') + '" data-proxy="' + esc(a.proxy) + '"' + (t.disabled ? ' disabled' : '') + ' title="' + esc(t.title || t.textContent.trim()) + '">' + (a.icon ? I(a.icon) : '') + esc(App.t(a.label)) + '</button>' : '';
+    }).join('');
+  };
+
   App.runtimeCard = function (box) {
     if (!box) return;
     var tm = null;
@@ -1370,13 +1415,16 @@
       var ver = function (label, x, extra) { return '<div class="maint-ver"><span>' + label + '</span><b translate="no">' + esc(x.current || '–') + '</b>' + (x.latest ? (x.update ? chip(App.t('Update: {}', x.latest), 'warn') : chip('Up to date', 'ok')) : '<span class="small muted">' + esc(App.t('latest version unknown')) + '</span>') + (extra || '') + '</div>'; };
       var KIND = { npm: 'Updating npm', node: 'Updating Node.js' };
       box.innerHTML = '<div class="row"><h2 style="margin:0">Node.js and npm</h2>' + (j ? chip('Updating…', 'info') : (m.node.update || m.npm.update) ? chip('Update available', 'warn') : chip('Up to date', 'ok')) + '</div>' +
-        '<p class="muted small">' + esc(App.t('The software the CMS and the website run on. Node.js: the newest LTS version, checked against its SHA-256, installed by a one-time Windows task (the service stops, Node.js is installed, the packages are rebuilt and the service starts again, a few minutes). With continuous integration on, a new Node.js is tested with the CMS and the website first, and npm is checked after its update.')) + '</p>' +
+        '<p class="muted small">' + esc(App.t('The software the CMS and the website run on. Node.js: the newest LTS version, checked against its SHA-256, installed by a one-time Windows task (the service stops, Node.js is installed, the packages are rebuilt and the service starts again, a few minutes). With automatic updates on, a new Node.js is tested with the CMS and the website first, and a new npm on the installed packages.')) + '</p>' +
         '<div class="maint-vers">' + ver('Node.js', m.node, m.node.latest_name ? ' <span class="small muted">LTS ' + esc(m.node.latest_name) + '</span>' : '') + ver('npm', m.npm) + '</div>' +
         (j ? App.bar(j.pct, j.step === 'starting' ? App.t('Starting…') : j.step, '', 'rt-' + j.kind) : '') +
         '<div class="row"><button class="btn' + (m.npm.update ? ' btn-red' : '') + '" data-rt="npm"' + (j || other ? ' disabled' : '') + '>' + I('download') + 'Update npm</button>' +
         '<button class="btn' + (m.node.update ? ' btn-red' : '') + '" data-rt="node"' + (j || other || !m.can_update_node ? ' disabled' : '') + (m.can_update_node ? '' : ' title="' + esc(App.t('Automatic Node.js updates are available on Windows servers')) + '"') + '>' + I('download') + 'Update Node.js</button></div>' +
         (last ? '<div class="maint-job"><div class="row"><b>' + esc(KIND[last.kind]) + '</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + ' · ' + esc(last.by || '') + '</span></div>' +
           (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '');
+      App.sysHead(box, { installed: (m.node.current || '–') + ' · npm ' + (m.npm.current || '–'), newest: (m.node.latest || '–') + ' · npm ' + (m.npm.latest || '–'),
+        state: j ? chip('Updating…', 'info') : last && last.finished && last.state === 'failed' ? chip(App.t('Last update failed'), 'red') : (m.node.update || m.npm.update) ? chip('Update available', 'warn') : chip('Up to date', 'ok'), pct: j ? (j.pct || 0) : null,
+        actions: [{ proxy: '[data-rt="npm"]', label: 'npm', icon: 'download', red: !!m.npm.update }, { proxy: '[data-rt="node"]', label: 'Node.js', icon: 'download', red: !!m.node.update }] });
       var pre = $('.maint-log', box); if (pre) pre.scrollTop = pre.scrollHeight;
       box.onclick = function (e) {
         var b = e.target.closest('[data-rt]'); if (!b || b.disabled) return;
@@ -1391,7 +1439,7 @@
     }).catch(function () { box.hidden = true; });
   };
 
-  // ---- continuous integration (modules/updates/ci.js): watch the branches, test new commits, deploy what passes ----
+  // ---- automatic updates (modules/updates/ci.js): watch the CMS, the website, Node.js and npm; test together, install together ----
   App.ciCard = function (box) {
     if (!box) return;
     var tm = null;
@@ -1407,40 +1455,85 @@
         var res = x.status ? '<a href="#/tests/' + esc(x.run) + '">' + chip(x.status === 'pass' ? App.t('Tests passed') : x.status === 'warn' ? App.t('Passed with warnings') : App.t('Tests failed'), x.status === 'fail' ? 'red' : x.status === 'warn' ? 'warn' : 'ok') + '</a>' : chip(App.t('Not tested yet'));
         return '<div class="maint-ver"><span>' + esc(name) + '</span><b translate="no">' + esc(App.t('Newest: {}', short(x.latest))) + '</b>' +
           '<span class="small">' + esc(App.t('Tested: {}', short(x.tested))) + ' ' + res + '</span>' +
-          (x.deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', short(x.deployed))) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
+          (x.deployed ? '<span class="small muted">' + esc(App.t('Installed automatically: {}', short(x.deployed))) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
           (x.error ? '<span class="small" style="color:var(--red-text)">' + esc(x.error) + '</span>' : x.checked_at ? '<span class="small muted">' + esc(App.t('Checked {}', App.date(x.checked_at))) + '</span>' : '') + '</div>';
       };
-      // Node.js and npm: the newest versions, the tested Node.js and what CI installed
+      // Node.js and npm: the newest versions, the tested Node.js and what was installed automatically
       function runtimeRow(x) {
         var res = x.status ? '<a href="#/tests/' + esc(x.run) + '">' + chip(x.status === 'pass' ? App.t('Tests passed') : x.status === 'warn' ? App.t('Passed with warnings') : App.t('Tests failed'), x.status === 'fail' ? 'red' : x.status === 'warn' ? 'warn' : 'ok') + '</a>' : '';
         return '<div class="maint-ver"><span>Node.js / npm</span><b translate="no">' + esc((x.node_current || '–') + ' · npm ' + (x.npm_current || '–')) + '</b>' +
           '<span class="small">' + esc(App.t('Newest: {}', (x.node_latest || '–') + ' · npm ' + (x.npm_latest || '–'))) + '</span>' +
           (x.tested ? '<span class="small">' + esc(App.t('Tested: {}', x.tested)) + ' ' + res + '</span>' : '') +
-          (x.deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', 'Node.js ' + x.deployed)) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
-          (x.npm_deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', 'npm ' + x.npm_deployed)) + ' · ' + esc(App.date(x.npm_at)) + '</span>' : '') +
+          (x.deployed ? '<span class="small muted">' + esc(App.t('Installed automatically: {}', 'Node.js ' + x.deployed)) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
+          (x.npm_deployed ? '<span class="small muted">' + esc(App.t('Installed automatically: {}', 'npm ' + x.npm_deployed)) + ' · ' + esc(App.date(x.npm_at)) + '</span>' : '') +
           (x.npm_status === 'fail' && x.npm_error ? '<span class="small" style="color:var(--red-text)">' + esc(x.npm_error) + '</span>' : '') +
           (x.error ? '<span class="small" style="color:var(--red-text)">' + esc(x.error) + '</span>' : x.checked_at ? '<span class="small muted">' + esc(App.t('Checked {}', App.date(x.checked_at))) + '</span>' : '') + '</div>';
       }
       var busyLabel = function (b) {
-        if (b.target === 'runtime') return App.t({ download: 'Downloading: {}', packages: 'Preparing the tests: {}', tests: 'Testing: {}', install: 'Installing: {}', npm: 'Installing: {}' }[b.step] || 'Testing: {}', b.sha);
-        return App.t({ download: 'Downloading: {} ({})', packages: 'Installing packages: {} ({})', tests: 'Testing: {} ({})' }[b.step] || 'Testing: {} ({})', b.target === 'site' ? App.t('Website') : 'Hemweb CMS', short(b.sha));
+        return App.t({ check: 'Looking for updates', download: 'Downloading: {}', packages: 'Preparing the tests: {}', npm: 'Trying npm: {}', tests: 'Testing: {}', install: 'Installing: {}' }[b.step] || 'Testing: {}', b.sha || '');
       };
-      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Continuous integration')) + '</h2>' + (r.busy ? chip(App.t('Testing {}…', r.busy.target === 'runtime' ? r.busy.sha : short(r.busy.sha)), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
-        '<p class="muted small">' + esc(App.t('Watches the main branch of the CMS and of the website. Every new commit is downloaded into its own folder and tested there (the website’s tests, and for the CMS also its own); only a commit whose tests pass is installed, after which the server restarts and all tests run again on the live site. A failed commit is not installed and you get a notification.')) + '</p>' +
+      // the console keeps what is open and where it was scrolled while the card is drawn again
+      var keep = $('.ci-console', box); if (keep) keep.remove();
+      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Automatic updates')) + '</h2>' + (r.busy ? chip(busyLabel(r.busy), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
+        '<p class="muted small">' + esc(App.t('Watches the CMS, the website, Node.js and npm. Everything that has an update is downloaded into its own folder and tested there together: the CMS’s tests and the website’s tests, with the new Node.js when there is one, and a new npm on the installed packages. Only when all of it passes is it installed, together, with one restart; then all tests run again on the live site. When something fails, nothing is installed and you get a notification.')) + '</p>' +
         (r.busy ? App.bar(r.busy.pct, busyLabel(r.busy), '', 'ci') : '') +
         '<div class="maint-vers">' + r.targets.map(row).join('') + '</div>' +
         '<div class="row" style="flex-wrap:wrap;gap:1rem">' +
-          '<label class="check"><input type="checkbox" id="ci-on"' + (st.enabled ? ' checked' : '') + '><span>' + esc(App.t('Watch the branches')) + '</span></label>' +
-          '<label class="check"><input type="checkbox" id="ci-deploy"' + (st.deploy ? ' checked' : '') + '><span>' + esc(App.t('Install commits whose tests pass')) + '</span></label>' +
-          '<label class="check"><input type="checkbox" id="ci-runtime"' + (st.runtime !== false ? ' checked' : '') + '><span>' + esc(App.t('Also Node.js and npm: test a new Node.js with the CMS and the website first')) + '</span></label>' +
+          '<label class="check"><input type="checkbox" id="ci-on"' + (st.enabled ? ' checked' : '') + '><span>' + esc(App.t('Look for updates automatically')) + '</span></label>' +
+          '<label class="check"><input type="checkbox" id="ci-deploy"' + (st.deploy ? ' checked' : '') + '><span>' + esc(App.t('Install updates whose tests pass')) + '</span></label>' +
+          '<label class="check"><input type="checkbox" id="ci-runtime"' + (st.runtime !== false ? ' checked' : '') + '><span>' + esc(App.t('Also Node.js and npm')) + '</span></label>' +
           '<label class="row small">' + esc(App.t('Every')) + ' <select id="ci-int">' + [2, 5, 15, 60].map(function (n) { return '<option value="' + n + '"' + (st.interval === n ? ' selected' : '') + '>' + n + ' min</option>'; }).join('') + '</select></label>' +
-          '<span class="right row"><button class="btn" id="ci-now"' + (r.busy ? ' disabled' : '') + '>' + I('refresh') + esc(App.t('Check now')) + '</button><button class="btn btn-ghost" id="ci-again"' + (r.busy ? ' disabled' : '') + '>' + esc(App.t('Test the newest commits again')) + '</button></span></div>';
+          '<span class="right row"><button class="btn" id="ci-now"' + (r.busy ? ' disabled' : '') + '>' + I('refresh') + esc(App.t('Check now')) + '</button><button class="btn btn-ghost" id="ci-again"' + (r.busy ? ' disabled' : '') + '>' + esc(App.t('Test again')) + '</button></span></div>' +
+        '<div class="ci-console-slot"></div>';
+      var slot = $('.ci-console-slot', box);
+      if (r.console) { keep = keep || App.ciConsole(); slot.replaceWith(keep); App.ciConsole(keep, r.console); } else slot.remove();
+      App.sysHead(box, { installed: st.enabled ? App.t('On, every {} min', st.interval) : App.t('Off'), newest: '',
+        note: r.targets.map(function (t) { var x = r.state[t] || {}; return x.checked_at ? App.t('Checked {}', App.date(x.checked_at)) : ''; }).filter(Boolean)[0] || '',
+        state: r.busy ? chip(App.t('Running…'), 'info') : r.targets.some(function (t) { return (r.state[t] || {}).status === 'fail'; }) ? chip(App.t('Tests failed'), 'red') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off')),
+        pct: r.busy ? (r.busy.pct || 0) : null, actions: [{ proxy: '#ci-now', label: 'Check', icon: 'refresh' }] });
       var save = function () { App.api('PUT', '/updates/ci', { enabled: $('#ci-on', box).checked, deploy: $('#ci-deploy', box).checked, runtime: $('#ci-runtime', box).checked, interval: +$('#ci-int', box).value }).then(function () { App.toast('Saved'); App.ciCard(box); }).catch(App.fail); };
       ['#ci-on', '#ci-deploy', '#ci-runtime', '#ci-int'].forEach(function (q) { $(q, box).addEventListener('change', save); });
       var go = function (force) { return function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/ci/run', { force: force }).then(function () { setTimeout(function () { App.ciCard(box); }, 1500); }).catch(App.fail)); }; };
       $('#ci-now', box).addEventListener('click', go(false)); $('#ci-again', box).addEventListener('click', go(true));
       if (r.busy) tm = setTimeout(function () { App.ciCard(box); }, 2000);
     }).catch(function () { box.hidden = true; });
+  };
+
+  // The console of automatic updates: a section per step (looking, downloading, packages, tests, installing), each
+  // with its output, folded open while it runs or when it failed. App.ciConsole() makes the element;
+  // App.ciConsole(el, con) brings it up to date without closing what was opened or losing the scroll position.
+  App.ciConsole = function (el, con) {
+    if (!el) { el = document.createElement('details'); el.className = 'ci-console'; el.innerHTML = '<summary></summary><div class="ci-secs"></div>'; return el; }
+    if (el.getAttribute('data-started') !== con.started) { el.setAttribute('data-started', con.started); $('.ci-secs', el).innerHTML = ''; if (con.status === 'running') el.open = true; }
+    var ICON = { running: '◌', ok: '✓', fail: '✗', skip: '–' };
+    var dur = function (ms) { return ms === null || ms === undefined ? '' : ms < 1000 ? ms + ' ms' : ms < 60000 ? (ms / 1000).toFixed(1) + ' s' : Math.floor(ms / 60000) + ' min ' + Math.round(ms % 60000 / 1000) + ' s'; };
+    $('summary', el).innerHTML = '<b>' + esc(App.t('Console')) + '</b> ' + chip(con.status === 'running' ? App.t('Running…') : con.status === 'fail' ? App.t('Failed') : App.t('Done'), con.status === 'running' ? 'info' : con.status === 'fail' ? 'red' : 'ok') +
+      '<span class="small muted">' + esc(App.date(con.started)) + (con.by ? ' · ' + esc(con.by) : '') + '</span>';
+    var list = $('.ci-secs', el);
+    (con.sections || []).forEach(function (x, i) {
+      var d = list.children[i];
+      if (!d) {
+        d = document.createElement('details'); d.className = 'ci-sec';
+        d.innerHTML = '<summary><span class="ci-st"></span><span class="ci-t" translate="no"></span><span class="ci-ms small muted"></span></summary><pre class="maint-log" translate="no"></pre>';
+        d.open = x.status === 'running' || x.status === 'fail';
+        list.appendChild(d);
+      } else if (d.getAttribute('data-status') === 'running' && x.status !== 'running' && x.status !== 'fail' && !d.hasAttribute('data-touched')) d.open = false;
+      if (x.status === 'fail' && d.getAttribute('data-status') !== 'fail') d.open = true;
+      d.setAttribute('data-status', x.status);
+      d.ontoggle = function (e) { if (e.isTrusted !== false) d.setAttribute('data-touched', '1'); };
+      $('.ci-st', d).textContent = ICON[x.status] || '·';
+      $('.ci-t', d).textContent = x.t ? App.t.apply(App, [x.t].concat(x.args || [])) : x.title;
+      $('.ci-ms', d).textContent = dur(x.ms);
+      var pre = $('pre', d), text = x.text || '';
+      if (pre.textContent !== text) {
+        var bottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+        pre.textContent = text;
+        if (bottom) pre.scrollTop = pre.scrollHeight;
+      }
+      pre.hidden = !text;
+    });
+    while (list.children.length > (con.sections || []).length) list.removeChild(list.lastChild);
+    return el;
   };
 
   App.updatesCard = function (box, kind) {
@@ -1479,6 +1572,9 @@
         (last ? '<div class="maint-job"><div class="row"><b>Last update</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + '</span></div>' +
           (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '') +
         (u.history.length ? '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + u.history.map(function (h) { return '<tr><td class="small">' + esc(App.date(h.at)) + '</td><td translate="no">' + esc((h.from || '?') + ' → ' + (h.to || '?')) + '</td><td>' + chip({ done: 'Installed', failed: 'Failed', 'rolled-back': 'Rolled back', restored: 'Previous version back' }[h.state] || h.state, h.state === 'done' ? 'ok' : h.state === 'restored' ? 'info' : 'red') + (h.error ? '<div class="small muted">' + esc(h.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '');
+      App.sysHead(box, { installed: (u.installed.version || '') + (u.installed.sha ? ' · ' + u.installed.sha.slice(0, 7) : ''), newest: latest, note: ck && ck.latest && ck.latest.message || '',
+        state: j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : last && last.finished && last.state === 'failed' ? chip(App.t('Last update failed'), 'red') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet'),
+        pct: j ? (j.pct || 0) : null, actions: [{ proxy: '#upd-check', label: 'Check', icon: 'refresh' }, { proxy: '#upd-go', label: 'Update', icon: 'download', red: !!avail }] });
       var pre = $('.maint-log', box); if (pre) pre.scrollTop = pre.scrollHeight;
       $('#upd-check', box).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', base + '/check').then(again).catch(App.fail)); });
       $('#upd-go', box).addEventListener('click', function () {
@@ -1515,6 +1611,7 @@
     }).catch(function (e) {
       if (box.getAttribute('data-polling')) return App.waitForRestart('Installing the update');
       box.innerHTML = '<h2>' + (site ? esc(App.t('Website updates')) : 'CMS updates') + '</h2><p class="muted">' + esc(e.message) + '</p>';
+      App.sysHead(box, { installed: '–', newest: '–', state: chip(App.t('Error'), 'red'), note: e.message });
     });
   };
 })();

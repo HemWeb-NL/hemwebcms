@@ -62,11 +62,16 @@ function runNodeTests(t, onProgress = () => {}) {
         if (x.file) seenFiles.add(x.file);
         // a whole file (it did not load, or its process stopped) is named by its path: shown relative to the module
         const name = x.name && path.isAbsolute(x.name) ? path.relative(dir, x.name) : x.name;
-        if (x.t === 'start') { current = name; } else results.push({ group: groupOf(x.file), name, status: x.status, ms: x.ms, message: String(x.message || '').replace(ANSI, '') });
+        if (x.t === 'start') { current = name; } else {
+          results.push({ group: groupOf(x.file), name, status: x.status, ms: x.ms, message: String(x.message || '').replace(ANSI, '') });
+          // t.log: a line per test, as it finishes (the console of continuous integration)
+          if (t.log) t.log(`${{ pass: '✓', fail: '✗', skip: '–', warn: '!' }[x.status] || '·'} ${groupOf(x.file)} › ${name} (${x.ms || 0} ms)\n${x.status === 'fail' && x.message ? String(x.message).replace(ANSI, '').split('\n').slice(0, 8).map((l) => '    ' + l).join('\n') + '\n' : ''}`);
+        }
         onProgress({ done: results.length, files: files.length, file: seenFiles.size, current });
       }
     });
     child.stderr.on('data', (c) => { err = (err + c).slice(-4000); });
+    if (t.log) t.log(`node --test ${files.length} file(s) in ${dir}${t.node ? ` with ${t.node}` : ''}\n`);
     const timer = setTimeout(() => child.kill('SIGKILL'), t.timeout || 45 * 60e3);
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -132,7 +137,7 @@ async function record(suite, by, fn) {
 }
 const isRunning = () => !!running;
 // names of runs that are no suite of their own
-const NAMES = { 'ci:site': 'CI: the website', 'ci:cms': 'CI: the CMS', 'ci:runtime': 'CI: Node.js and npm' };
+const NAMES = { 'ci:site': 'Automatic updates: the website', 'ci:cms': 'Automatic updates: the CMS', 'ci:runtime': 'Automatic updates: Node.js and npm', 'ci:all': 'Automatic updates: everything together' };
 const nameOf = (suite) => (suites()[suite] || {}).name || NAMES[suite] || suite;
 
 function run(suite, { by = 'schedule', external = false } = {}) {

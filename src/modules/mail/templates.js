@@ -25,7 +25,19 @@ const SETTINGS_FIELDS = [
   { name: 'accent', type: 'text', label: 'Accent colour (buttons, links)', default: '#E10600' },
   { name: 'text_color', type: 'text', label: 'Text colour', default: '#22262D' },
   { name: 'width', type: 'number', label: 'Width (px)', default: 600 },
+  // a site's own look (e.g. a module's e-mails in the site's house style); empty = the CMS's
+  { name: 'font', type: 'text', label: 'Text font (CSS font-family, optional)', default: '' },
+  { name: 'heading_font', type: 'text', label: 'Heading font (CSS font-family, optional)', default: '' },
+  { name: 'heading_color', type: 'text', label: 'Heading colour (optional)', default: '' },
+  { name: 'button_text', type: 'text', label: 'Button text colour', default: '#FFFFFF' },
+  { name: 'button_radius', type: 'number', label: 'Button corners (px)', default: 6 },
+  { name: 'muted', type: 'text', label: 'Small print colour', default: '#5D636C' },
+  { name: 'link_color', type: 'text', label: 'Link colour in the text (optional; the accent colour when empty)', default: '' },
+  { name: 'radius', type: 'number', label: 'Corners of the e-mail (px)', default: 12 },
+  { name: 'gutter', type: 'number', label: 'Space beside the text (px)', default: 36 },
 ];
+// the fonts and muted colour of a design (with the CMS's own when it has none)
+const F = (s) => s.font || FONT, H = (s) => s.heading_font || HEAD_FONT, M = (s) => s.muted || '#5D636C', L = (s) => s.link_color || s.accent, G = (s) => Math.max(8, Math.min(60, Number(s.gutter) || 36));
 
 const TYPES = {
   header: {
@@ -33,14 +45,22 @@ const TYPES = {
     fields: [
       { name: 'title', type: 'text', label: 'Logo text', default: 'HemWeb' },
       { name: 'logo', type: 'image', label: 'Logo image (optional)' },
+      { name: 'logo_width', type: 'number', label: 'Logo width (px, 0 = 36 px high)', default: 0 },
+      { name: 'link', type: 'text', label: 'Logo links to (optional)' },
       { name: 'bg', type: 'text', label: 'Background', default: '#17191E' },
+      { name: 'edge', type: 'select', label: 'Edge below', options: [['accent', 'Line in the accent colour'], ['image', 'Image (below)'], ['none', 'None']], default: 'accent' },
+      { name: 'edge_image', type: 'image', label: 'Edge image (full width)' },
     ],
-    defaults: { title: 'HemWeb', bg: '#17191E' },
+    defaults: { title: 'HemWeb', bg: '#17191E', edge: 'accent' },
     render(d, { f, s, v, edit }) {
-      return `<td style="background:${esc(d.bg || '#17191E')};padding:28px 36px;border-bottom:4px solid ${esc(s.accent)}">
-  ${d.logo ? `<img${f('logo', 'image')} src="${esc(abs(d.logo, v))}" alt="${esc(d.title)}" height="36" style="display:block;height:36px;border:0">`
-    : `<span${f('title')} style="font-family:${HEAD_FONT};font-size:24px;font-weight:800;color:#FFFFFF;letter-spacing:-0.5px">${fill(d.title, v, { edit })}</span>`}
-</td>`;
+      const w = Math.max(0, Math.min(400, +d.logo_width || 0));
+      const logo = d.logo ? `<img${f('logo', 'image')} src="${esc(abs(d.logo, v))}" alt="${esc(fill(d.title, v))}" ${w ? `width="${w}" style="display:block;width:${w}px;height:auto;border:0"` : 'height="36" style="display:block;height:36px;border:0"'}>`
+        : `<span${f('title')} style="font-family:${H(s)};font-size:24px;font-weight:800;color:#FFFFFF;letter-spacing:-0.5px">${fill(d.title, v, { edit })}</span>`;
+      const href = !edit && d.link ? safeUrl(abs(fill(d.link, v, { raw: true }), v)) : '';
+      const band = `<td style="background:${esc(d.bg || '#17191E')};padding:24px 32px 20px;${d.edge === 'accent' || !d.edge ? `border-bottom:4px solid ${esc(s.accent)}` : ''}">${href ? `<a href="${esc(href)}" style="text-decoration:none">${logo}</a>` : logo}</td>`;
+      if (d.edge !== 'image' || !d.edge_image) return band;
+      return `<td style="padding:0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>${band}</tr>
+<tr><td${f('edge_image', 'image')} style="background:${esc(s.content_bg)};line-height:0;font-size:0"><img src="${esc(abs(d.edge_image, v))}" alt="" width="${s.width}" style="display:block;border:0;width:100%;max-width:${s.width}px;height:auto"></td></tr></table></td>`;
     },
   },
   heading: {
@@ -51,8 +71,8 @@ const TYPES = {
     ],
     defaults: { text: 'Hello {{customer.name}}', align: 'left' },
     render(d, { f, s, v, edit }) {
-      return `<td style="padding:32px 36px 8px;text-align:${d.align === 'center' ? 'center' : 'left'}">
-  <h1${f('text')} style="margin:0;font-family:${HEAD_FONT};font-size:26px;line-height:1.25;color:${esc(s.text_color)}">${fill(d.text, v, { edit })}</h1>
+      return `<td style="padding:32px ${G(s)}px 8px;text-align:${d.align === 'center' ? 'center' : 'left'}">
+  <h1${f('text')} style="margin:0;font-family:${H(s)};font-size:26px;line-height:1.25;font-weight:800;color:${esc(s.heading_color || s.text_color)}">${fill(d.text, v, { edit })}</h1>
 </td>`;
     },
   },
@@ -62,8 +82,9 @@ const TYPES = {
     defaults: { html: '<p>Write your message here.</p>' },
     render(d, { f, s, v, edit }) {
       const html = fill(sanitizeHtml(d.html), v, { edit, html: true })
-        .replace(/<p>/g, `<p style="margin:0 0 14px">`).replace(/<a /g, `<a style="color:${esc(s.accent)}" `);
-      return `<td${f('html', 'richtext')} style="padding:12px 36px;font-family:${FONT};font-size:16px;line-height:1.6;color:${esc(s.text_color)}">${html}</td>`;
+        .replace(/<p>/g, `<p style="margin:0 0 14px">`).replace(/<a /g, `<a style="color:${esc(L(s))}" `)
+        .replace(/<p style="margin:0 0 14px">(?![\s\S]*<p style="margin:0 0 14px">)/, '<p style="margin:0">');   // the last paragraph: the space between blocks is the cell's
+      return `<td${f('html', 'richtext')} style="padding:7px ${G(s)}px;font-family:${F(s)};font-size:16px;line-height:1.6;color:${esc(s.text_color)}">${html}</td>`;
     },
   },
   button: {
@@ -76,9 +97,9 @@ const TYPES = {
     render(d, { f, s, v, edit }) {
       const b = d.button || { label: 'Button', url: '#' };
       const href = edit ? '#' : esc(safeUrl(fill(b.url, v, { raw: true })) || '#');
-      return `<td style="padding:16px 36px 24px" align="${d.align === 'center' ? 'center' : 'left'}">
-  <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td style="background:${esc(s.accent)};border-radius:6px">
-    <a${f('button', 'link')} href="${href}" style="display:inline-block;padding:14px 26px;font-family:${FONT};font-size:16px;font-weight:700;color:#FFFFFF;text-decoration:none">${fill(b.label, v, { edit })}</a>
+      return `<td style="padding:16px ${G(s)}px 24px" align="${d.align === 'center' ? 'center' : 'left'}">
+  <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr><td bgcolor="${esc(s.accent)}" style="background:${esc(s.accent)};border-radius:${s.button_radius}px">
+    <a${f('button', 'link')} href="${href}" style="display:inline-block;padding:14px 26px;font-family:${F(s)};font-size:16px;font-weight:800;line-height:1.2;color:${esc(s.button_text)};text-decoration:none;border-radius:${s.button_radius}px">${fill(b.label, v, { edit })}</a>
   </td></tr></table>
 </td>`;
     },
@@ -93,8 +114,8 @@ const TYPES = {
     defaults: { src: '', alt: '' },
     render(d, { f, s, v }) {
       const img = d.src ? `<img src="${esc(abs(d.src, v))}" alt="${esc(d.alt)}" width="${s.width - 72}" style="display:block;width:100%;max-width:${s.width - 72}px;height:auto;border:0;border-radius:8px">`
-        : `<div style="padding:40px;background:#EDF0F3;border-radius:8px;text-align:center;font-family:${FONT};color:#5D636C">Click to choose an image, or drop one here</div>`;
-      return `<td${f('src', 'image')} style="padding:12px 36px">${d.href ? `<a href="${esc(safeUrl(fill(d.href, v, { raw: true })))}">${img}</a>` : img}</td>`;
+        : `<div style="padding:40px;background:#EDF0F3;border-radius:8px;text-align:center;font-family:${F(s)};color:${M(s)}">Click to choose an image, or drop one here</div>`;
+      return `<td${f('src', 'image')} style="padding:12px ${G(s)}px">${d.href ? `<a href="${esc(safeUrl(fill(d.href, v, { raw: true })))}">${img}</a>` : img}</td>`;
     },
   },
   order: {
@@ -103,14 +124,14 @@ const TYPES = {
     defaults: { title: 'Your order {{order.number}}' },
     render(d, { f, s, v, edit }) {
       const o = v.order || {};
-      const row = (a, b, bold) => `<tr><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${FONT};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${a}</td><td align="right" style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${FONT};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${b}</td></tr>`;
+      const row = (a, b, bold) => `<tr><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${a}</td><td align="right" style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${b}</td></tr>`;
       const lines = (o.items || []).map(l => row(`${esc(l.qty)} × ${esc(l.name)}`, esc(l.total))).join('');
-      return `<td style="padding:12px 36px">
-  <p${f('title')} style="margin:0 0 8px;font-family:${HEAD_FONT};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
+      return `<td style="padding:12px ${G(s)}px">
+  <p${f('title')} style="margin:0 0 8px;font-family:${H(s)};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
     ${lines}${row('Shipping', esc(o.shipping || ''))}${row('Total', esc(o.total || ''), true)}
   </table>
-  <p style="margin:6px 0 0;font-family:${FONT};font-size:13px;color:#5D636C">Including ${esc(o.vat || '')} VAT</p>
+  <p style="margin:6px 0 0;font-family:${F(s)};font-size:13px;color:${M(s)}">Including ${esc(o.vat || '')} VAT</p>
 </td>`;
     },
   },
@@ -120,9 +141,9 @@ const TYPES = {
     defaults: { title: 'The answers' },
     render(d, { f, s, v, edit }) {
       const list = (v.submission && v.submission.fields) || [];
-      const rows = list.map(x => `<tr><td valign="top" style="padding:8px 12px 8px 0;border-bottom:1px solid #E0E3E8;font-family:${FONT};font-size:14px;color:#5D636C;width:34%">${esc(x.label)}</td><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${FONT};font-size:15px;color:${esc(s.text_color)};white-space:pre-wrap">${esc(x.value)}</td></tr>`).join('');
-      return `<td style="padding:12px 36px">
-  <p${f('title')} style="margin:0 0 8px;font-family:${HEAD_FONT};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
+      const rows = list.map(x => `<tr><td valign="top" style="padding:8px 12px 8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:14px;color:${M(s)};width:34%">${esc(x.label)}</td><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};white-space:pre-wrap">${esc(x.value)}</td></tr>`).join('');
+      return `<td style="padding:12px ${G(s)}px">
+  <p${f('title')} style="margin:0 0 8px;font-family:${H(s)};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows}</table>
 </td>`;
     },
@@ -132,10 +153,10 @@ const TYPES = {
     fields: [{ name: 'html', type: 'richtext', label: 'Text' }],
     defaults: { html: '<p>A tip for the reader.</p>' },
     render(d, { f, s, v, edit }) {
-      const html = fill(sanitizeHtml(d.html), v, { edit, html: true }).replace(/<p>/g, '<p style="margin:0 0 8px">').replace(/<a /g, `<a style="color:${esc(s.accent)}" `);
-      return `<td style="padding:12px 36px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
+      const html = fill(sanitizeHtml(d.html), v, { edit, html: true }).replace(/<p>/g, '<p style="margin:0 0 8px">').replace(/<a /g, `<a style="color:${esc(L(s))}" `);
+      return `<td style="padding:12px ${G(s)}px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
   <td width="5" style="width:5px;background:${esc(s.accent)};border-radius:3px"></td>
-  <td${f('html', 'richtext')} style="padding:4px 0 4px 16px;font-family:${FONT};font-size:15px;line-height:1.55;color:${esc(s.text_color)}">${html}</td>
+  <td${f('html', 'richtext')} style="padding:4px 0 4px 16px;font-family:${F(s)};font-size:15px;line-height:1.55;color:${esc(s.text_color)}">${html}</td>
 </tr></table></td>`;
     },
   },
@@ -151,9 +172,9 @@ const TYPES = {
       let rows = lookup(v, d.source);
       if (!Array.isArray(rows) || !rows.length) rows = edit ? [['…', esc(`{{${d.source}}}`)]] : [];
       if (!rows.length) return '<td style="height:0;line-height:0;font-size:0"></td>';
-      const body = rows.filter(Array.isArray).map(([k, val, strong], i) => `<tr><td valign="top" style="padding:9px 12px 9px 20px;width:38%;font-family:${FONT};font-size:14px;line-height:1.45;color:#5D636C;${i ? 'border-top:1px solid #DDE3EC;' : ''}">${esc(k)}</td><td valign="top" style="padding:9px 20px 9px 0;font-family:${FONT};font-size:${strong ? 17 : 15}px;line-height:1.45;font-weight:${strong ? 800 : 600};color:${esc(s.text_color)};${i ? 'border-top:1px solid #DDE3EC;' : ''}">${String(val ?? '')}</td></tr>`).join('');
-      return `<td style="padding:12px 36px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F5;border-radius:12px">
-  ${d.title || edit ? `<tr><td colspan="2"${f('title')} style="padding:14px 20px 2px;font-family:${FONT};font-size:13px;font-weight:800;color:#5D636C">${fill(d.title, v, { edit })}</td></tr>` : ''}${body}
+      const body = rows.filter(Array.isArray).map(([k, val, strong], i) => `<tr><td valign="top" style="padding:9px 12px 9px 20px;width:38%;font-family:${F(s)};font-size:14px;line-height:1.45;color:${M(s)};${i ? 'border-top:1px solid #DDE3EC;' : ''}">${esc(k)}</td><td valign="top" style="padding:9px 20px 9px 0;font-family:${F(s)};font-size:${strong ? 17 : 15}px;line-height:1.45;font-weight:${strong ? 800 : 600};color:${esc(s.text_color)};${i ? 'border-top:1px solid #DDE3EC;' : ''}">${String(val ?? '')}</td></tr>`).join('');
+      return `<td style="padding:12px ${G(s)}px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F5;border-radius:12px">
+  ${d.title || edit ? `<tr><td colspan="2"${f('title')} style="padding:14px 20px 2px;font-family:${F(s)};font-size:13px;font-weight:800;color:${M(s)}">${fill(d.title, v, { edit })}</td></tr>` : ''}${body}
 </table></td>`;
     },
   },
@@ -161,16 +182,16 @@ const TYPES = {
     label: 'Content from the system', icon: 'grid', description: 'A part the system writes when it sends the mail (a schedule, an overview)',
     fields: [{ name: 'source', type: 'text', label: 'Data from the system (variable)', default: 'content' }],
     defaults: { source: 'content' },
-    render(d, { v, edit }) {
+    render(d, { s, v, edit }) {
       const html = lookup(v, d.source);
-      if (typeof html === 'string' && html.trim()) return `<td style="padding:8px 36px;font-family:${FONT};font-size:16px;line-height:1.6">${html}</td>`;
-      return edit ? `<td style="padding:8px 36px"><div style="padding:14px;border:1px dashed #C9CED6;border-radius:8px;font-family:${FONT};font-size:13px;color:#5D636C">Filled in by the system: ${esc(d.source)}</div></td>` : '<td style="height:0;line-height:0;font-size:0"></td>';
+      if (typeof html === 'string' && html.trim()) return `<td style="padding:8px ${G(s)}px;font-family:${F(s)};font-size:16px;line-height:1.6">${html}</td>`;
+      return edit ? `<td style="padding:8px ${G(s)}px"><div style="padding:14px;border:1px dashed #C9CED6;border-radius:8px;font-family:${F(s)};font-size:13px;color:${M(s)}">Filled in by the system: ${esc(d.source)}</div></td>` : '<td style="height:0;line-height:0;font-size:0"></td>';
     },
   },
   divider: {
     label: 'Divider', icon: 'menu', description: 'Thin line',
     fields: [], defaults: {},
-    render() { return `<td style="padding:12px 36px"><div style="height:1px;line-height:1px;background:#E0E3E8">&nbsp;</div></td>`; },
+    render(d, { s }) { return `<td style="padding:12px ${G(s)}px"><div style="height:1px;line-height:1px;background:#E0E3E8">&nbsp;</div></td>`; },
   },
   spacer: {
     label: 'Spacer', icon: 'menu', description: 'Empty space',
@@ -180,10 +201,29 @@ const TYPES = {
   },
   footer: {
     label: 'Footer', icon: 'pin', description: 'Small print with company details',
-    fields: [{ name: 'text', type: 'textarea', label: 'Text' }],
-    defaults: { text: '{{site.name}} · {{site.address}}\nYou receive this email because of your order or account.' },
-    render(d, { f, v, edit }) {
-      return `<td${f('text', 'textarea')} style="padding:24px 36px 32px;background:#EDF0F3;font-family:${FONT};font-size:13px;line-height:1.5;color:#5D636C;white-space:pre-line">${fill(d.text, v, { edit })}</td>`;
+    fields: [
+      { name: 'title', type: 'text', label: 'Name in bold (optional)' },
+      { name: 'text', type: 'textarea', label: 'Text' },
+      { name: 'links', type: 'textarea', label: 'Links (one per line: text | address)' },
+      { name: 'bg', type: 'text', label: 'Background', default: '#EDF0F3' },
+      { name: 'color', type: 'text', label: 'Text colour', default: '#5D636C' },
+      { name: 'link_color', type: 'text', label: 'Link colour (optional)' },
+      { name: 'edge_image', type: 'image', label: 'Edge image above (optional, full width)' },
+      { name: 'below', type: 'text', label: 'Line below the e-mail (optional)' },
+    ],
+    defaults: { text: '{{site.name}} · {{site.address}}\nYou receive this email because of your order or account.', bg: '#EDF0F3', color: '#5D636C' },
+    render(d, { f, s, v, edit }) {
+      const col = (x, def) => (/^#[0-9a-f]{3,8}$/i.test(x || '') ? x : def);
+      const bg = col(d.bg, '#EDF0F3'), fg = col(d.color, '#5D636C'), lc = col(d.link_color, s.accent);
+      const links = String(d.links || '').split(/\r?\n/).map((l) => l.split('|').map((x) => x.trim())).filter((x) => x[0] && x[1])
+        .map(([t, u]) => `<a href="${esc(edit ? '#' : safeUrl(abs(fill(u, v, { raw: true }), v)) || '#')}" style="color:${esc(lc)};font-weight:700;text-decoration:none">${fill(t, v, { edit })}</a>`).join('&nbsp;&nbsp;&nbsp;');
+      const band = `<td style="padding:18px 32px 26px;background:${esc(bg)};font-family:${F(s)};font-size:13px;line-height:1.6;color:${esc(fg)}">
+  ${d.title || edit ? `<p${f('title')} style="margin:0 0 4px;font-size:15px;font-weight:800;color:${bg.toLowerCase() === '#edf0f3' ? esc(s.text_color) : '#FFFFFF'}">${fill(d.title, v, { edit })}</p>` : ''}
+  <p${f('text', 'textarea')} style="margin:0${links ? ' 0 12px' : ''};white-space:pre-line">${fill(d.text, v, { edit })}</p>
+  ${links ? `<p${f('links', 'textarea')} style="margin:0">${links}</p>` : ''}
+</td>`;
+      if (!d.edge_image) return band;
+      return `<td style="padding:0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td${f('edge_image', 'image')} style="background:${esc(s.content_bg)};line-height:0;font-size:0"><img src="${esc(abs(d.edge_image, v))}" alt="" width="${s.width}" style="display:block;border:0;width:100%;max-width:${s.width}px;height:auto"></td></tr><tr>${band}</tr></table></td>`;
     },
   },
 };
@@ -204,6 +244,12 @@ function normalizeDesign(design) {
   const settings = normData(SETTINGS_FIELDS, design?.settings || {});
   for (const k of ['background', 'content_bg', 'accent', 'text_color']) if (!/^#[0-9a-f]{3,8}$/i.test(settings[k])) settings[k] = SETTINGS_FIELDS.find(f => f.name === k).default;
   settings.width = Math.max(480, Math.min(720, settings.width || 600));
+  for (const k of ['heading_color', 'muted', 'button_text', 'link_color']) if (settings[k] && !/^#[0-9a-f]{3,8}$/i.test(settings[k])) settings[k] = SETTINGS_FIELDS.find(f => f.name === k).default;
+  if (!settings.button_text) settings.button_text = '#FFFFFF';
+  // a font is a CSS font-family list: names, quotes, commas and spaces only
+  for (const k of ['font', 'heading_font']) settings[k] = String(settings[k] || '').replace(/[^\w\s,'-]/g, '').slice(0, 200).trim();
+  settings.button_radius = Math.max(0, Math.min(40, Number.isFinite(+settings.button_radius) ? +settings.button_radius : 6));
+  settings.radius = Math.max(0, Math.min(40, Number.isFinite(+settings.radius) ? +settings.radius : 12));
   const blocks = (Array.isArray(design?.blocks) ? design.blocks : []).slice(0, 60).map(b => {
     const def = TYPES[b?.type];
     if (!def) return null;
@@ -241,7 +287,15 @@ function render(design, vars, { edit = false, subject = '', preheader = '', owne
   const { settings: s, blocks } = normalizeDesign(design);
   const ins = (i) => edit ? `<tr data-cms-unit><td><div class="cms-insert" data-cms-insert="${esc(owner)}" data-cms-index="${i}" hidden><button type="button" aria-label="Add block">+</button></div></td></tr>` : '';
   const rows = [ins(0)];
-  blocks.forEach((b, i) => { if (edit || !b.when || lookup(vars, b.when)) rows.push(row(b, s, vars, edit, owner)); rows.push(ins(i + 1)); });
+  let last = null;
+  blocks.forEach((b, i) => {
+    if (edit || !b.when || lookup(vars, b.when)) {
+      // room between the text and the footer, as below the header
+      if (b.type === 'footer' && last && !['header', 'spacer', 'footer'].includes(last)) rows.push('<tr><td style="height:20px;line-height:20px;font-size:1px">&nbsp;</td></tr>');
+      rows.push(row(b, s, vars, edit, owner)); last = b.type;
+    }
+    rows.push(ins(i + 1));
+  });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light only"><meta name="x-apple-disable-message-reformatting">
@@ -252,11 +306,23 @@ ${edit ? '<link rel="stylesheet" href="/admin/assets/frame.css"><script src="/ad
 <body style="margin:0;padding:0;background:${esc(s.background)}">
 <span style="display:none!important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;max-height:0;overflow:hidden">${esc(fill(preheader, vars).replace(/&amp;/g, '&'))}</span>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:${esc(s.background)}"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" class="container" width="${s.width}" cellspacing="0" cellpadding="0" border="0" style="width:${s.width}px;max-width:${s.width}px;background:${esc(s.content_bg)};border-radius:12px;overflow:hidden;box-shadow:0 1px 2px rgba(23,25,30,.06)">
+<table role="presentation" class="container" width="${s.width}" cellspacing="0" cellpadding="0" border="0" style="width:${s.width}px;max-width:${s.width}px;background:${esc(s.content_bg)};border-radius:${s.radius}px;overflow:hidden;box-shadow:0 1px 2px rgba(23,25,30,.06)">
 ${rows.join('\n')}
 </table>
+${below(blocks, s, vars, edit)}
 </td></tr></table>
 </body></html>`;
+}
+
+// the footer's line below the e-mail (e.g. the site's address)
+function below(blocks, s, vars, edit) {
+  const ft = blocks.find(b => b.type === 'footer' && b.data.below && (edit || !b.when || lookup(vars, b.when)));
+  if (!ft) return '';
+  const t = fill(ft.data.below, vars, { raw: true });
+  // the site's own address (as "www.example.com"), another web address, or plain text
+  const site = String(vars.site?.url || '').replace(/\/$/, '');
+  const u = /^https?:\/\//.test(t) ? t : site && site.replace(/^https?:\/\//, '') === t ? site + '/' : /^[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(t) ? `https://${t}` : '';
+  return `<p style="margin:14px 0 0;font-family:${F(s)};font-size:12px;color:${esc(M(s))}">${u ? `<a href="${esc(safeUrl(u))}" style="color:${esc(M(s))};text-decoration:none">${esc(t)}</a>` : esc(t)}</p>`;
 }
 
 function toText(html) {

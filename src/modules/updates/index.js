@@ -233,6 +233,7 @@ module.exports = {
   permissions: {},
   check, update, settings: publicSettings, fullSettings: settings, deployKeyChange, saveDeployKey: (repo, key, branch) => { const cur = db.getSetting('cms_update', {}) || {}; db.setSetting('cms_update', { ...cur, ...(repo ? { repo } : {}), ...(branch ? { branch } : {}), key: security.encrypt(key) }); db.setSetting('cms_update_check', null); return publicSettings(); },
   status: () => ({ mode: mode(), code_git: mode() === 'external' && codeGit() }),
+  job: () => view(),   // the update that runs now (continuous integration waits for it)
 
   setup(ctx) {
     io = ctx.io;

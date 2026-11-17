@@ -630,8 +630,54 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .pbar > span { transition: none; } .pbar.ind > span { animation: none; left: 0; width: 100% !important; opacity: .35; } }
 
 /* System: the cards in a grid (two columns on a wide screen, one on a narrow one) */
-.sys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: 1rem; align-items: start; margin-top: 1rem; }
-.sys-grid > .card { margin: 0; min-width: 0; }
+/* System: a table, a row per part; a row opens to show its details */
+.sys-table { padding: 0; overflow: hidden; container-type: inline-size; }
+.sys-row { display: grid; grid-template-columns: minmax(10rem, 1.1fr) minmax(8rem, 1fr) minmax(8rem, 1fr) 11.5rem 15rem; gap: .9rem; align-items: center; padding: .85rem 1.25rem; }
+.sys-item { border-top: 1px solid var(--line); }
+.sys-th { padding-top: .6rem; padding-bottom: .6rem; background: var(--slab-2); font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.sys-item > .sys-row { cursor: pointer; }
+.sys-item > .sys-row:hover { background: #FAFBFC; }
+.sys-item > .sys-row:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.sys-name { display: flex; align-items: center; gap: .55rem; }
+.sys-name svg { width: 16px; height: 16px; flex: none; color: var(--muted); transform: rotate(-90deg); transition: transform .15s; }
+.sys-row[aria-expanded="true"] .sys-name svg { transform: none; }
+.sys-c { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.sys-c .small { line-height: 1.35; }
+.sys-act { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
+.sys-act .btn { white-space: nowrap; }
+.sys-bar { display: block; height: 4px; border-radius: 2px; background: var(--slab-2); overflow: hidden; margin-top: .35rem; max-width: 9rem; }
+.sys-bar i { display: block; height: 100%; background: var(--red); transition: width .4s; }
+.sys-body { padding: .25rem 1.25rem 1.25rem 2.9rem; background: #FCFCFD; border-top: 1px dashed var(--line); }
+/* the details: the row already shows the name and state */
+.sys-body > div > .row:first-child:has(> h2) { display: none; }
+.sys-body > div > h2:first-child { display: none; }
+@container (max-width: 880px) {
+  .sys-row { grid-template-columns: 1fr 1fr; gap: .5rem 1rem; }
+  .sys-th { display: none; }
+  .sys-name, .sys-c[data-c="state"], .sys-act { grid-column: 1 / -1; }
+  .sys-c[data-label]::before { content: attr(data-label); font-size: .75rem; color: var(--muted); }
+  .sys-c[data-label]:empty { display: none; }
+  .sys-act { justify-content: flex-start; }
+  .sys-body { padding-left: 1.25rem; }
+}
 .sys-sub { margin: 1.25rem 0 .35rem; font-size: 1rem; }
 .sys-scroll { max-height: 22rem; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: .5rem; }
 .sys-scroll .table { margin: 0; }
+
+/* Automatic updates: the console, a fold per step with its output */
+.ci-console { margin-top: 1rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.ci-console > summary { display: flex; align-items: center; gap: .6rem; padding: .7rem .9rem; cursor: pointer; }
+.ci-console > summary .small { margin-left: auto; }
+.ci-secs { border-top: 1px solid var(--line); }
+.ci-sec { border-top: 1px solid var(--line); }
+.ci-sec:first-child { border-top: 0; }
+.ci-sec > summary { display: flex; align-items: center; gap: .6rem; padding: .5rem .9rem; cursor: pointer; font-size: .9rem; }
+.ci-sec > summary .ci-ms { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ci-st { width: 1.1rem; text-align: center; font-weight: 800; }
+.ci-sec[data-status="ok"] .ci-st { color: var(--green-text, #1A7F45); }
+.ci-sec[data-status="fail"] .ci-st, .ci-sec[data-status="fail"] .ci-t { color: var(--red-text); }
+.ci-sec[data-status="skip"] .ci-st { color: var(--muted); }
+.ci-sec[data-status="running"] .ci-st { color: var(--red); animation: ci-spin 1.2s linear infinite; display: inline-block; }
+@keyframes ci-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ci-sec[data-status="running"] .ci-st { animation: none; } }
+.ci-sec > .maint-log { margin: 0 .9rem .8rem; max-height: 22rem; }

@@ -44,8 +44,22 @@ test('CI: a new Node.js is tested first, a new npm is installed and checked', as
     assert.equal(st.state.runtime.status, 'fail');
     assert.equal(st.state.runtime.deployed, undefined, 'a failing Node.js is not installed');
     const run = (await admin.get(`/admin/api/tests/runs/${st.state.runtime.run}`)).json.run;
-    assert.equal(run.suite_name, 'CI: Node.js and npm');
-    assert.deepEqual(run.results.results.map((x) => [x.group, x.status]), [['CMS · Node', 'fail']]);
+    assert.equal(run.suite_name, 'Automatic updates: Node.js and npm');
+    // the new npm was tried on the packages too (with the new Node.js), and worked
+    assert.deepEqual(run.results.results.map((x) => [x.group, x.status]), [['npm', 'pass'], ['CMS · Node', 'fail']]);
+    assert.equal(st.state.runtime.npm_tried, undefined, 'npm is not blamed for the failure of Node.js');
+    // the console: every step, with its output; the tests' step failed and shows which test
+    const secs = st.console.sections;
+    assert.equal(st.console.status, 'fail');
+    assert.deepEqual(secs.map((x) => x.title).slice(0, 4), ['Looking for updates', 'Node.js v99.0.0: downloading', 'Hemweb CMS: a copy of the installed version', 'Hemweb CMS: packages for Node.js v99.0.0']);
+    assert.match(secs[0].text, /To test and install together: Node\.js v99\.0\.0, npm 11\.6\.2/);
+    const npmSec = secs.find((x) => /^npm 11\.6\.2: trying it/.test(x.title));
+    assert.equal(npmSec.status, 'ok');
+    const testSec = secs.find((x) => /^Tests: Hemweb CMS on Node\.js v99\.0\.0/.test(x.title));
+    assert.equal(testSec.status, 'fail');
+    assert.match(testSec.text, /✗ Node › runs with the new Node\.js/);
+    assert.match(testSec.text, /0 passed, 1 failed/);
+    assert.equal(secs[secs.length - 1].title, 'Result');
     assert.ok(((await admin.get('/admin/api/notifications')).json.items || []).some((n) => /Node\.js .* failed the tests/.test(n.title)));
     assert.equal((await admin.get('/admin/api/security/maintenance')).json.job, null, 'nothing installed');
 
@@ -63,6 +77,6 @@ test('CI: a new Node.js is tested first, a new npm is installed and checked', as
     assert.equal(st.state.runtime.npm_status, 'pass', JSON.stringify(st.state.runtime));
     assert.equal(st.state.runtime.npm_deployed, '11.6.2');
     assert.equal(fs.readFileSync(state, 'utf8'), '11.6.2');
-    assert.ok(((await admin.get('/admin/api/notifications')).json.items || []).some((n) => /npm is updated to/.test(n.title) && JSON.stringify(n).includes("11.6.2")));
+    assert.ok(((await admin.get('/admin/api/notifications')).json.items || []).some((n) => /installed \{\}/.test(n.title) && JSON.stringify(n).includes('npm 11.6.2')));
   } finally { await srv.stop(); }
 });

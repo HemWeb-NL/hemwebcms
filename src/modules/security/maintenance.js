@@ -8,8 +8,9 @@
  *           are built again (npm run build) and reloaded. The CMS itself needs a restart to use the new packages.
  *  npm      npm install -g npm@latest (the newest npm that supports this Node.js).
  *  node     Windows: downloads the newest Node.js LTS installer from nodejs.org, checks its SHA-256, and hands over to
- *           a one-time scheduled task (as SYSTEM) that stops the service, installs Node.js, rebuilds the packages for
- *           it (npm rebuild) and starts the service again. Elsewhere: shows what to run.
+ *           a one-time scheduled task (as SYSTEM) that stops the service, installs Node.js, rebuilds the packages of
+ *           the site and the CMS for it (npm rebuild) and starts the service again, also when a step failed (see
+ *           nodeScript). After the restart the CMS reports whether the new Node.js runs. Elsewhere: shows what to run.
  *  rebuild  npm rebuild (native packages such as the database driver) and the build step of every custom module.
  *  restart  Saves open documents and stops; the Windows service (or systemd, pm2, NSSM …) starts the CMS again.
  *           Without a service manager the CMS starts a new copy of itself first (HEMWEB_SELF_RESTART=1 or when
@@ -25,6 +26,7 @@ const db = require('../../core/db');
 const { npm } = require('./npm');
 
 const MOD_DIR = () => path.join(config.ROOT, 'modules');
+const CODE_DIR = path.resolve(__dirname, '..', '..', '..');   // the CMS's own folder (next to the site's, or the same)
 const BACKUPS = () => path.join(config.DATA_DIR, 'package-backups');
 const WIN = process.platform === 'win32';
 let job = null;
@@ -66,8 +68,22 @@ async function versions() {
     node: { current: process.version, latest: latestCache.node && latestCache.node.version, latest_name: latestCache.node && latestCache.node.lts, update: !!(latestCache.node && newer(latestCache.node.version, process.version)) },
     npm: { current: npmVersion || null, latest: latestCache.npm, update: !!(latestCache.npm && npmVersion && newer(latestCache.npm, npmVersion)) },
     platform: process.platform, can_update_node: WIN, service: supervised(),
-    last: db.getSetting('maintenance_last', null), job: view(),
+    last: checkNodeUpdate(), job: view(),
   };
+}
+// after the restart of a Node.js update: did the new Node.js start? (the task's log is added to the last task)
+function checkNodeUpdate() {
+  const last = db.getSetting('maintenance_last', null);
+  if (!last || last.kind !== 'node' || !last.result || !last.result.restarting || last.result.checked) return last;
+  if (job && job.kind === 'node') return last;   // still the process that started it: the task has not run yet
+  let log = '';
+  try { log = fs.readFileSync(last.result.log || path.join(config.DATA_DIR, 'node-update', 'update.log'), 'utf8').replace(/\r/g, '').slice(-8000); } catch {}
+  const ok = process.version === last.result.node;
+  const out = { ...last, state: ok ? 'done' : 'failed', step: ok ? `Node.js ${process.version} runs` : 'Node.js was not updated',
+    error: ok ? null : `Node.js ${last.result.node} was not installed: the CMS runs on ${process.version}. The log of the installation is below.`,
+    result: { ...last.result, checked: new Date().toISOString(), running: process.version }, log: (last.log || '') + (log ? `\n▸ The installation (data/node-update/update.log)\n${log}` : '') };
+  db.setSetting('maintenance_last', out);
+  return out;
 }
 function supervised() {
   if (process.env.HEMWEB_SELF_RESTART === '1') return null;
@@ -227,6 +243,64 @@ async function updateNpm({ by } = {}) {
   return view();
 }
 
+/*
+ * The script of the one-time task that installs Node.js. The CMS often does not run as the service's own process:
+ * node-windows runs  service exe (WinSW) → node wrapper.js → node hemweb.js,  so the service is found by walking up
+ * from the CMS's process to every parent (or by HEMWEB_SERVICE_NAME, or a service whose command names the site's
+ * folder). The service is stopped with every Node.js process of the site (the installer cannot replace node.exe while
+ * one runs), and started again whatever happens (finally), checked, and started once more when it does not run.
+ */
+const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
+// PowerShell that sets $root (the site's folder, ending in \) and $svc (the service that runs this site, or $null)
+function findService({ pid, root, service }) {
+  return `$root = ${q(String(root).replace(/[\\/]+$/, '') + '\\')}
+$svc = $null
+${service ? `$svc = Get-Service -Name ${q(service)} -ErrorAction SilentlyContinue` : ''}
+if (-not $svc) {
+  # the CMS's process and all its parents
+  $chain = @(); $id = ${Number(pid)}
+  for ($i = 0; $i -lt 12 -and $id; $i++) { $chain += $id; $pr = Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue; if (-not $pr) { break }; $id = $pr.ParentProcessId }
+  $w = Get-CimInstance Win32_Service | Where-Object { $_.ProcessId -and ($chain -contains $_.ProcessId) } | Select-Object -First 1
+  if (-not $w) { $w = Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName.ToLower().Contains($root.ToLower()) } | Select-Object -First 1 }
+  if ($w) { $svc = Get-Service -Name $w.Name }
+}`;
+}
+function nodeScript({ pid, root, code = root, msi, version, npmCmd, modDir, log, service }) {
+  return `$ErrorActionPreference = 'Continue'
+Start-Transcript -Path ${q(log)} -Force
+${findService({ pid, root, service })}
+if (-not $svc) { Write-Output 'No Windows service runs this site: Node.js is not installed now (the site would stay stopped). Install the site as a service, or update Node.js by hand.'; schtasks /Delete /TN HemwebNodeUpdate /F | Out-Null; Stop-Transcript; exit 1 }
+Write-Output "Service: $($svc.Name)"
+try {
+  Write-Output "Stopping service $($svc.Name)"
+  Stop-Service -Name $svc.Name -Force -ErrorAction Continue
+  try { $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60)) } catch { Write-Output 'The service did not stop within a minute' }
+  $code = ${q(String(code).replace(/[\\/]+$/, '') + '\\')}
+  # Node.js processes of the site and the CMS that are still there (the wrapper, the CMS, tests)
+  Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ProcessId -eq ${Number(pid)} -or ($_.CommandLine -and ($_.CommandLine.ToLower().Contains($root.ToLower()) -or $_.CommandLine.ToLower().Contains($code.ToLower()))) } | ForEach-Object { Write-Output "Stopping node.exe $($_.ProcessId)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 3
+  Write-Output 'Installing Node.js ${version}'
+  $p = Start-Process msiexec.exe -ArgumentList '/i', ${q(msi)}, '/qn', '/norestart' -Wait -PassThru
+  Write-Output "msiexec exit code $($p.ExitCode)"
+  # native packages (the database driver) for the new Node.js: the site's, the CMS's (when it is a folder of its own) and the modules'
+${[...new Set([root, code].map((d) => String(d).replace(/[\\/]+$/, '')))].map((d) => `  Write-Output ${q('npm rebuild in ' + d)}; Set-Location ${q(d)}; & ${q(npmCmd)} rebuild 2>&1 | Write-Output`).join('\n')}
+  Get-ChildItem -Path ${q(modDir)} -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'package.json') } | ForEach-Object { Set-Location $_.FullName; & ${q(npmCmd)} rebuild 2>&1 | Write-Output }
+} finally {
+  # the site is started again, also when something above failed
+  for ($i = 1; $i -le 5; $i++) {
+    Write-Output "Starting service $($svc.Name) (attempt $i)"
+    Start-Service -Name $svc.Name -ErrorAction Continue
+    try { $svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch {}
+    $svc.Refresh()
+    if ($svc.Status -eq 'Running') { Write-Output 'Service is running'; break }
+    Start-Sleep -Seconds 5
+  }
+  schtasks /Delete /TN HemwebNodeUpdate /F | Out-Null
+  Stop-Transcript
+}
+`;
+}
+
 // Windows: installer from nodejs.org, checked, installed by a one-time SYSTEM task outside the service
 async function updateNode({ by } = {}) {
   newJob('node', by);
@@ -252,26 +326,14 @@ async function updateNode({ by } = {}) {
     add(`SHA-256 ok (${got})\n`);
     const work = path.join(config.DATA_DIR, 'node-update'); fs.mkdirSync(work, { recursive: true });
     const msi = path.join(work, file); fs.writeFileSync(msi, buf);
+    step('Finding the Windows service of this site', 0.7);
+    const found = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `${findService({ pid: process.pid, root: config.ROOT, service: process.env.HEMWEB_SERVICE_NAME })}\nif ($svc) { $svc.Name }`], { encoding: 'utf8', windowsHide: true, timeout: 60e3 });
+    const name = String(found.stdout || '').trim().split(/\r?\n/).pop();
+    if (!name) throw new Error('No Windows service runs this site, so nothing would start it again after the installation. Install the site as a Windows service (or set HEMWEB_SERVICE_NAME), or update Node.js by hand.');
+    add(`Service: ${name}\n`);
     const npmCmd = path.join(path.dirname(process.execPath), 'npm.cmd');
     const log = path.join(work, 'update.log');
-    const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
-    const ps = `$ErrorActionPreference = 'Continue'
-Start-Transcript -Path ${q(log)} -Force
-$pids = @(${process.pid}, ${process.ppid})
-$svc = $null
-${process.env.HEMWEB_SERVICE_NAME ? `$svc = Get-Service -Name ${q(process.env.HEMWEB_SERVICE_NAME)} -ErrorAction SilentlyContinue` : ''}
-if (-not $svc) { $w = Get-CimInstance Win32_Service | Where-Object { $pids -contains $_.ProcessId } | Select-Object -First 1; if ($w) { $svc = Get-Service -Name $w.Name } }
-if ($svc) { Write-Output "Stopping service $($svc.Name)"; Stop-Service -Name $svc.Name -Force; Start-Sleep -Seconds 3 } else { Write-Output 'No service found: stopping the CMS process'; Stop-Process -Id ${process.pid} -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
-Write-Output 'Installing Node.js ${lts.version}'
-$p = Start-Process msiexec.exe -ArgumentList '/i', ${q(msi)}, '/qn', '/norestart' -Wait -PassThru
-Write-Output "msiexec exit code $($p.ExitCode)"
-Set-Location ${q(config.ROOT)}
-& ${q(npmCmd)} rebuild 2>&1 | Write-Output
-${''}Get-ChildItem -Path ${q(MOD_DIR())} -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'package.json') } | ForEach-Object { Set-Location $_.FullName; & ${q(npmCmd)} rebuild 2>&1 | Write-Output }
-if ($svc) { Write-Output "Starting service $($svc.Name)"; Start-Service -Name $svc.Name }
-schtasks /Delete /TN HemwebNodeUpdate /F | Out-Null
-Stop-Transcript
-`;
+    const ps = nodeScript({ pid: process.pid, root: config.ROOT, code: CODE_DIR, msi, version: lts.version, npmCmd, modDir: MOD_DIR(), log, service: name });
     const script = path.join(work, 'update-node.ps1'); fs.writeFileSync(script, ps);
     step('Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)', 0.8);
     const tr = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}"`;
@@ -303,4 +365,4 @@ function restartServer(by) {
   return { restarting: true, by: supervised() || 'a new copy of the CMS' };
 }
 
-module.exports = { versions, fixPackages, rebuild, updateNpm, updateNode, restartServer, view, verifyCms };
+module.exports = { versions, fixPackages, rebuild, updateNpm, updateNode, restartServer, view, verifyCms, nodeScript, findService };

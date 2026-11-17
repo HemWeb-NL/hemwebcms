@@ -1,15 +1,13 @@
 'use strict';
 /*
- * Node.js and npm in continuous integration (modules/updates/ci.js, the target "runtime"):
+ * Node.js and npm in continuous integration (modules/updates/ci.js tests them together with the other updates):
  *
- *   Node.js   a newer LTS is tested before it is installed: its official build (nodejs.org, SHA-256 checked) is
- *             unpacked into data/ci/node/, the CMS and the website are copied into data/ci/runtime/ as they run now
- *             (their git commit, or their files), their packages are copied too and rebuilt for the new Node.js
- *             (native packages such as better-sqlite3 get the ready-made build for that version), and all their
- *             tests run with the new Node.js. Only when they pass is it installed (Security → maintenance: the
- *             Windows installer, the service stops and starts again).
- *   npm       a newer npm is installed when Node.js is up to date (or its update did not pass), and checked
- *             afterwards: when npm no longer works for the installed packages, the previous npm is put back.
+ *   Node.js   a newer LTS: its official build (nodejs.org, SHA-256 checked) is unpacked into data/ci/node/; the CMS
+ *             and the website are tested in copies with their packages rebuilt for it (native packages such as
+ *             better-sqlite3 get the ready-made build for that version). Only when they pass is it installed
+ *             (Security → maintenance: the Windows installer, the service stops and starts again).
+ *   npm       a newer npm is tried on the installed packages first, then installed and checked afterwards: when npm
+ *             no longer works for the installed packages, the previous npm is put back.
  *
  * Tests: HEMWEB_CI_NODE_BIN stands in for the downloaded Node.js; the newest versions come from
  * HEMWEB_TEST_NODE_LATEST / HEMWEB_TEST_NPM_LATEST (security/maintenance.js).
@@ -94,60 +92,18 @@ async function packagesFor(node, src, dest, log) {
   if (!fs.existsSync(mods)) return;
   log(`Copying the packages of ${src}\n`);
   fs.cpSync(mods, path.join(dest, 'node_modules'), { recursive: true, verbatimSymlinks: true });
+  await rebuild(node, dest, log);
+}
+// npm rebuild with the new Node.js: native packages (the database driver) get the build for that version
+async function rebuild(node, dir, log) {
   log('Rebuilding the native packages for the new Node.js (npm rebuild)\n');
-  const r = node.cli ? await run(node.bin, [node.cli, 'rebuild', '--no-audit', '--no-fund'], { cwd: dest, env: envFor(node), log })
-    : await require('../security/npm').npm(['rebuild'], dest, 20 * 60e3, log);
+  const r = node.cli ? await run(node.bin, [node.cli, 'rebuild', '--no-audit', '--no-fund'], { cwd: dir, env: envFor(node), log })
+    : await require('../security/npm').npm(['rebuild'], dir, 20 * 60e3, log);
   if (r.code !== 0) throw new Error('The packages could not be rebuilt for the new Node.js:\n' + r.out.slice(-1500));
 }
 function clean(dir) {
   try { for (const x of fs.readdirSync(dir)) { const nm = path.join(dir, x, 'node_modules'); try { if (fs.lstatSync(nm).isSymbolicLink()) fs.unlinkSync(nm); } catch {} } } catch {}
   fs.rmSync(dir, { recursive: true, force: true });
-}
-
-/**
- * Tests a Node.js version: { status, id, version }. step(name, pct) reports how far it is (for the progress bar).
- */
-async function test(version, { by = 'CI', step = () => {}, siteTests, siteApplies } = {}) {
-  const tests = require('../tests');
-  const dir = path.join(WORK(), 'runtime');
-  clean(dir); fs.mkdirSync(dir, { recursive: true });
-  let log = '';
-  const add = (x) => { log = (log + x).slice(-20000); };
-  try {
-    return await tests.record('ci:runtime', `${by} · Node.js ${version}`, async (progress) => {
-      try {
-        step('download', 0.03);
-        const node = await fetchNode(version, add);
-        step('packages', 0.12);
-        const cmsDir = path.join(dir, 'cms');
-        // (tests: HEMWEB_CI_CMS_SOURCE, a small stand-in for the CMS)
-        const cmsSrc = process.env.HEMWEB_CI_CMS_SOURCE || CODE_DIR;
-        await copyCode(cmsSrc, cmsDir, add);
-        await packagesFor(node, cmsSrc, cmsDir, add);
-        let siteDir = null;
-        if (siteApplies) {
-          siteDir = path.join(dir, 'site');
-          await copyCode(path.resolve(config.ROOT), siteDir, add);
-          await packagesFor(node, path.resolve(config.ROOT), siteDir, add);
-        }
-        const parts = siteDir ? 2 : 1, runs = [];
-        const part = (i, est) => (p) => { progress(p); step('tests', 0.2 + 0.78 * ((i + tests.fraction(p, est)) / parts)); };
-        const env = { PATH: envFor(node).PATH };
-        step('tests', 0.2);
-        runs.push(['CMS · ', await tests.runNodeTests({ dir: cmsDir, files: ['test'], name: 'Hemweb CMS', node: node.bin, env }, part(0, 0))]);
-        if (siteDir) {
-          const st = siteTests();
-          runs.push(['Website · ', await tests.runNodeTests({ ...st, dir: siteDir, node: node.bin, env: { ...(st.env || {}), ...env, HEMWEB_CMS: cmsDir } }, part(1, tests.estimate(st.id ? 'module:' + st.id : 'ci:site')))]);
-        }
-        const results = runs.flatMap(([prefix, o]) => (o.results || []).map((x) => ({ ...x, group: prefix + x.group })));
-        const errors = runs.map(([, o]) => o.error).filter(Boolean);
-        const n = (s) => results.filter((x) => x.status === s).length;
-        return { summary: { total: results.length, passed: n('pass'), failed: n('fail') + errors.length, warnings: n('warn'), skipped: n('skip') }, results, node: version, ...(errors.length ? { error: errors.join('\n') } : {}) };
-      } catch (e) {
-        return { summary: { failed: 1 }, error: e.message + (log ? '\n\n' + log.slice(-3000) : ''), results: [], node: version };
-      }
-    }).then((r) => ({ ...r, version }));
-  } finally { clean(dir); }
 }
 
 /** Installs npm's newest version and checks it; puts the previous one back when npm no longer works here. */
@@ -171,4 +127,4 @@ async function updateNpm(latest, { by = 'CI', log = () => {} } = {}) {
   return { status: 'pass', before, after };
 }
 
-module.exports = { check, test, updateNpm, dist, fetchNode, WIN };
+module.exports = { check, updateNpm, dist, fetchNode, copyCode, packagesFor, rebuild, run, envFor, clean, WIN };

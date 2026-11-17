@@ -50,7 +50,7 @@ test('CI: a new commit is tested first; only a passing one is installed', async 
     assert.ok(pcts.every((x) => typeof x === 'number' && x >= 0 && x <= 1), pcts.join());
     assert.equal(g(['rev-parse', 'HEAD'], root), v1, 'a failed commit is not installed');
     const run = (await admin.get(`/admin/api/tests/runs/${st.state.site.run}`)).json.run;
-    assert.equal(run.suite_name, 'CI: the website');
+    assert.equal(run.suite_name, 'Automatic updates: the website');
     assert.deepEqual(run.results.results.map((x) => [x.name, x.status]), [['the site works', 'fail']]);
     const notes = (await admin.get('/admin/api/notifications')).json.items || [];
     assert.ok(notes.some((n) => /failed its tests/.test(n.title)), 'a notification');
@@ -65,7 +65,7 @@ test('CI: a new commit is tested first; only a passing one is installed', async 
     await exited;
     assert.equal(g(['rev-parse', 'HEAD'], root), fixed, 'exactly the tested commit is installed');
     assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'ci-marker', 'index.js'), 'utf8'), "module.exports = 'installed';", 'the installed packages are left as they are');
-    assert.ok(!fs.existsSync(path.join(dataDir, 'ci', 'site')), 'the test folder is removed');
+    assert.ok(!fs.existsSync(path.join(dataDir, 'ci', 'run')), 'the test folder is removed');
   } finally { if (srv.child.exitCode === null) await srv.stop(); }
 
   // after the restart: nothing new to test
