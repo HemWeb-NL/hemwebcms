@@ -107,7 +107,10 @@ function createApp() {
   // the Dutch interface texts for the admin (window.HEMWEB_I18N), from the same dictionary the server uses
   const i18nJs = 'window.HEMWEB_I18N=' + JSON.stringify({ nl: require('./core/ui-i18n').ui() }).replace(/</g, '\\u003c') + ';';
   app.get('/admin/i18n.js', (_req, res) => res.type('js').set('Cache-Control', 'public, max-age=3600').send(i18nJs));
-  app.use('/admin/assets', express.static(path.join(pub, 'admin'), longCache));
+  // the admin's files: kept for a week when the address names their version (?v=, the admin page does), so an update
+  // of the files (git pull, also within one CMS version) reaches every browser; without ?v= the browser asks every time
+  const adminStatic = express.static(path.join(pub, 'admin'), longCache), adminFresh = express.static(path.join(pub, 'admin'), { maxAge: 0, index: false });
+  app.use('/admin/assets', (req, res, next) => (req.query.v ? adminStatic : adminFresh)(req, res, next));
   app.use('/shop-assets', express.static(path.join(pub, 'shop'), longCache));
   app.use('/site-assets', express.static(path.join(pub, 'site'), longCache));
   // a module's own files (module.assetsDir): its admin scripts and styles, images, …
@@ -134,7 +137,19 @@ function createApp() {
   });
 
   // ---------- admin ----------
-  const adminShell = () => fs.readFileSync(path.join(pub, 'admin', 'index.html'), 'utf8').replace(/%VERSION%/g, config.CMS_VERSION);
+  // the version in the addresses of the admin's files: the CMS version and what its files are now (size and time of
+  // every file), so a changed file is a new address and no browser keeps an old copy
+  const assetVersion = (() => {
+    try {
+      const h = require('crypto').createHash('sha1');
+      const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else { const st = fs.statSync(p); h.update(`${p}|${st.size}|${st.mtimeMs}\n`); } } };
+      walk(path.join(pub, 'admin'));
+      const ops = path.join(__dirname, 'core', 'ops.js'); if (fs.existsSync(ops)) { const st = fs.statSync(ops); h.update(`${st.size}|${st.mtimeMs}`); }
+      h.update(i18nJs);
+      return `${config.CMS_VERSION}-${h.digest('hex').slice(0, 10)}`;
+    } catch { return config.CMS_VERSION; }
+  })();
+  const adminShell = () => fs.readFileSync(path.join(pub, 'admin', 'index.html'), 'utf8').replace(/%VERSION%/g, assetVersion);
   app.get(['/admin', '/admin/'], (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(adminShell()));
 
   const api = express.Router();

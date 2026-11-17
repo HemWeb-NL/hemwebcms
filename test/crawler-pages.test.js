@@ -12,7 +12,8 @@ test('crawler: redirects to other sites, redirects and canonical addresses', asy
   const srv = http.createServer((req, res) => {
     const html = (s) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(s); };
     const u = req.url;
-    if (u === '/') return html(page('Home') + '<a href="/login/google?lang=nl">Google</a><a href="/aanmelden/auto">a</a><a href="/aanmelden/motor">m</a><a href="/agenda/auto">ag</a><a href="/agenda">ag</a></body></html>');
+    if (u === '/') return html(page('Home') + '<a href="/login/google?lang=nl">Google</a><a href="/aanmelden/auto">a</a><a href="/aanmelden/motor">m</a><a href="/agenda/auto">ag</a><a href="/agenda">ag</a><a href="/quiz/start" rel="nofollow">start</a></body></html>');
+    if (u === '/quiz/start') { res.writeHead(303, { Location: '/quiz/start' }); return res.end(); }
     if (u.startsWith('/login/google')) { res.writeHead(302, { Location: 'https://accounts.example.com/o/oauth2?client=1', 'Content-Type': 'text/html' }); return res.end('<p>Found. Redirecting</p>'); }
     if (u.startsWith('/aanmelden')) return html(page('Aanmelden', '<link rel="canonical" href="https://www.example.nl/aanmelden">') + '</body></html>');
     if (u === '/agenda/auto') { res.writeHead(301, { Location: '/agenda' }); return res.end(); }
@@ -29,6 +30,7 @@ test('crawler: redirects to other sites, redirects and canonical addresses', asy
     assert.deepEqual(g.issues, [], 'another site’s page is not checked');
     assert.equal(g.redirect, 'https://accounts.example.com/o/oauth2');
     for (const p of ['/aanmelden/auto', '/aanmelden/motor', '/agenda', '/agenda/auto']) assert.ok(!at(p).issues.some((i) => /Same title/.test(i.text)), p + ': ' + JSON.stringify(at(p).issues));
+    assert.ok(!at('/quiz/start'), 'a rel="nofollow" link is not followed');
     assert.equal(out.summary.warnings, 0, JSON.stringify(out.pages.map((x) => [x.path, x.issues])));
   } finally { srv.close(); }
 });

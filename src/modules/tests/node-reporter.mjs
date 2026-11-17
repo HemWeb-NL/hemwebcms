@@ -10,10 +10,17 @@ const message = (e) => {
 const TAP = /^\s*(TAP version|#|ok |not ok |1\.\.|---|\.\.\.|duration_ms|type:|location:|failureType:|error:|code:|stack:|\s{2,}\S)/;
 export default async function* reporter(source) {
   const out = new Map();   // file → its last output
+  const subs = new Map();  // file → the failed subtests of the test that runs now (a suite's message is only "n subtests failed")
   const keep = (file, text) => { if (!file || !text) return; out.set(file, ((out.get(file) || '') + text).slice(-6000)); };
   for await (const ev of source) {
     if (ev.type === 'test:stderr') { keep(ev.data.file, String(ev.data.message || '')); continue; }
     if (ev.type === 'test:stdout') { keep(ev.data.file, String(ev.data.message || '').split('\n').filter((l) => l.trim() && !TAP.test(l)).map((l) => l + '\n').join('')); continue; }
+    if (ev.type === 'test:start' && ev.data.nesting === 0) subs.set(ev.data.file || '', []);
+    if (ev.type === 'test:fail' && ev.data.nesting > 0) {
+      const m = message((ev.data.details || {}).error);
+      if (!/^\d+ subtests? failed$/i.test(m)) (subs.get(ev.data.file || '') || subs.set(ev.data.file || '', []).get(ev.data.file || '')).push(`✗ ${ev.data.name}\n${m.split('\n').slice(0, 12).join('\n')}`);
+      continue;
+    }
     if (ev.type === 'test:start' && ev.data.nesting === 0) yield JSON.stringify({ t: 'start', file: ev.data.file || '', name: ev.data.name }) + '\n';
     if ((ev.type !== 'test:pass' && ev.type !== 'test:fail') || ev.data.nesting !== 0) continue;
     const d = ev.data, det = d.details || {};
@@ -25,6 +32,8 @@ export default async function* reporter(source) {
       msg = (msg && !/^test failed$/i.test(msg) ? msg + '\n\n' : '') + text.split('\n').slice(-40).join('\n');
       if (det.error && det.error.exitCode !== undefined) msg += `\n(exit code ${det.error.exitCode})`;
     }
+    const failedSubs = status === 'fail' ? subs.get(d.file || '') || [] : [];
+    if (failedSubs.length && (/subtests? failed/i.test(msg) || !msg)) msg = failedSubs.join('\n\n');
     yield JSON.stringify({ t: 'result', file: d.file || '', name: d.name, status, ms: Math.round(det.duration_ms || 0), message: msg.slice(0, 4000) }) + '\n';
   }
 }

@@ -116,6 +116,8 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (m) => m.replace(/>[\s\S]*<\/script>/i, '></script>'));
     for (const a of tags(body, 'a')) {
       if (!a.href || a.href.startsWith('#')) continue;
+      // rel="nofollow": not to be followed (as by search engines), e.g. a button that starts something new
+      if (/(^|\s)nofollow(\s|$)/i.test(a.rel || '')) continue;
       const l = internal(a.href, base + p); if (!l) continue;
       if (l.path !== undefined) add(l.path.replace(/\/$/, '') || '/', p);
       else if (l.external && external) { if (!externals.has(l.external)) externals.set(l.external, { status: null, from: new Set() }); externals.get(l.external).from.add(p); }

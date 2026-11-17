@@ -1144,9 +1144,9 @@
   var dur = function (ms) { return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + ' s'; };
   function sumText(r) {
     var s = r.summary || {};
-    if (s.interrupted) return 'Interrupted (the CMS restarted)';
-    if (r.suite === 'crawler') return s.pages === undefined ? '' : s.pages + ' pages · ' + s.files + ' files · ' + s.errors + ' errors · ' + s.warnings + ' warnings';
-    return s.total === undefined ? '' : s.passed + ' of ' + s.total + ' passed' + (s.failed ? ' · ' + s.failed + ' failed' : '') + (s.warnings ? ' · ' + s.warnings + ' warnings' : '');
+    if (s.interrupted) return App.t('Interrupted (the CMS restarted)');
+    if (r.suite === 'crawler') return s.pages === undefined ? '' : App.t('{} pages · {} files · {} errors · {} warnings', s.pages, s.files, s.errors, s.warnings);
+    return s.total === undefined ? '' : App.t('{} of {} passed', s.passed, s.total) + (s.failed ? ' · ' + App.t('{} failed', s.failed) : '') + (s.warnings ? ' · ' + App.t('{} warnings', s.warnings) : '');
   }
   function progText(p) {
     if (!p) return 'Running…';
@@ -1187,16 +1187,26 @@
     if (id) return detail();
     return list();
 
-    // the packages of the CMS and its modules (the security module's check) as one more card
-    function pkgCard(sec, busy) {
+    // one row of the overview: the test, its result, what it found (or how far it is), when, and its results
+    function testRow(o) {
+      return '<div class="suite-row' + (o.running ? ' is-running' : '') + '" role="row">' +
+        '<div class="tr-name" role="cell"><b>' + esc(o.name) + '</b><span class="small muted" title="' + esc(o.description) + '">' + esc(o.description) + '</span></div>' +
+        '<div class="tr-status" role="cell">' + o.chip + '</div>' +
+        '<div class="tr-sum" role="cell">' + (o.bar || (o.summary ? '<span class="small">' + esc(o.summary) + '</span>' : '<span class="small muted">–</span>')) + '</div>' +
+        '<div class="tr-when small muted" role="cell">' + esc(o.when || '') + '</div>' +
+        '<div class="tr-act" role="cell">' + (o.href ? '<a class="btn btn-sm" href="' + esc(o.href) + '">Results</a>' : '') + '</div></div>';
+    }
+    // the packages of the CMS and its modules (the security module's check) as one more row
+    function pkgRow(sec) {
       if (!sec) return '';
       var a = sec.packages, total = a ? a.scopes.reduce(function (n, x) { return n + (x.total || 0); }, 0) : 0, errs = a ? a.scopes.filter(function (x) { return x.status === 'error'; }).length : 0;
-      var st = sec.running ? stChip('running') : !a ? chip('Not run yet') : total ? stChip('fail') : errs ? stChip('warn') : stChip('pass');
-      return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(App.t('Package vulnerabilities')) + '</h2>' + st + '</div>' +
-        '<p class="small muted">' + esc(App.t('Known security problems in the packages of the CMS, the website and its modules (npm audit), checked every day.')) + '</p>' +
-        (a ? '<p class="small">' + esc(App.t('{} vulnerable package(s)', total)) + (errs ? ' · ' + esc(App.t('{} not checked', errs)) : '') + '<br><span class="muted">' + esc(App.date(a.checked_at)) + '</span></p>' : '') +
-        (sec.running ? App.bar(null, App.t('Checking the packages…')) : '') +
-        '<div class="row"><a class="btn btn-sm" href="#/tests/security">Results</a></div></div>';
+      return testRow({
+        name: App.t('Package vulnerabilities'), description: App.t('Known security problems in the packages of the CMS, the website and its modules (npm audit), checked every day.'),
+        running: sec.running, chip: sec.running ? stChip('running') : !a ? chip('Not run yet') : total ? stChip('fail') : errs ? stChip('warn') : stChip('pass'),
+        bar: sec.running ? App.bar(null, App.t('Checking the packages…')) : '',
+        summary: a ? App.t('{} vulnerable package(s)', total) + (errs ? ' · ' + App.t('{} not checked', errs) : '') : '',
+        when: a ? App.date(a.checked_at) : '', href: '#/tests/security',
+      });
     }
     function list() {
       var canSec = App.can('security.view');
@@ -1210,13 +1220,19 @@
         var top = r.all ? '<div class="card tests-progress">' + App.bar(r.all.pct, App.t('Full test suite: {} of {} · {}', at + 1, r.all.suites.length, App.t(r.all.names[at] || '')), App.t('Started by {} · {}', r.all.by === 'schedule' ? App.t('Nightly') : r.all.by, App.date(r.all.started_at)), 'tests-all') + '</div>'
           : '';
         c.innerHTML = tabs('tests') + top + '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
-          '<div class="grid tests-grid">' + r.suites.map(function (s) {
+          // the overview: one row per test suite (and the packages), in columns
+          '<div class="card suite-rows" role="table" aria-label="' + esc(App.t('Tests')) + '"><div class="suite-row suite-head" role="row"><div role="columnheader">' + esc(App.t('Test')) + '</div><div role="columnheader">' + esc(App.t('Result')) + '</div><div role="columnheader">' + esc(App.t('Summary')) + '</div><div role="columnheader">' + esc(App.t('Last run')) + '</div><div role="columnheader"></div></div>' +
+          r.suites.map(function (s) {
             var run = r.running && r.running.suite === s.id, waits = r.all && r.all.suites.indexOf(s.id) > at;
-            return '<div class="card test-suite' + (run ? ' is-running' : '') + '"><div class="row"><h2 style="margin:0">' + esc(s.name) + '</h2>' + (run ? stChip('running') : waits ? chip('Waiting', 'info') : s.last ? stChip(s.last.status) : chip('Not run yet')) + '</div>' +
-              '<p class="small muted">' + esc(s.description) + '</p>' +
-              (run ? App.bar(r.running.pct, progText(r.running.progress), '', 'tests-' + s.id) : s.last ? '<p class="small">' + esc(sumText(s.last)) + '<br><span class="muted">' + esc(App.date(s.last.started_at)) + ' · ' + esc(dur(s.last.ms || 0)) + '</span></p>' : '') +
-              (s.last && !run ? '<div class="row"><a class="btn btn-sm" href="#/tests/' + s.last.id + '">Results</a></div>' : '') + '</div>';
-          }).join('') + pkgCard(sec, r.running) + '</div>' +
+            return testRow({
+              name: s.name, description: s.description, running: run,
+              chip: run ? stChip('running') : waits ? chip('Waiting', 'info') : s.last ? stChip(s.last.status) : chip('Not run yet'),
+              bar: run ? App.bar(r.running.pct, progText(r.running.progress), '', 'tests-' + s.id) : '',
+              summary: s.last && !run ? sumText(s.last) : '',
+              when: s.last && !run ? App.date(s.last.started_at) + ' · ' + dur(s.last.ms || 0) : '',
+              href: s.last && !run ? '#/tests/' + s.last.id : '',
+            });
+          }).join('') + pkgRow(sec) + '</div>' +
           '<div class="grid-2" style="margin-top:1rem"><div class="card"><h2>History</h2>' + (r.runs.length ? '<table class="table"><thead><tr><th>When</th><th>Test</th><th>Result</th><th>By</th></tr></thead><tbody>' + r.runs.map(function (x) {
             return '<tr><td class="small"><a href="#/tests/' + x.id + '">' + esc(App.date(x.started_at)) + '</a></td><td>' + esc((r.suites.find(function (s) { return s.id === x.suite; }) || {}).name || x.suite_name || x.suite) + '</td><td>' + stChip(x.status) + '<div class="small muted">' + esc(sumText(x)) + '</div></td><td class="small">' + esc(x.by === 'schedule' ? 'Nightly' : x.by) + '</td></tr>';
           }).join('') + '</tbody></table>' : '<p class="muted">No tests run yet.</p>') + '</div>' +

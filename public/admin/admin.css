@@ -563,6 +563,21 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 
 /* ---------- tests ---------- */
 .tests-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+/* the tests overview: one row per suite, in columns (test, result, summary, last run, results) */
+.suite-rows { padding: 0; overflow: hidden; }
+.suite-row { display: grid; grid-template-columns: minmax(11rem, 2fr) 12.5rem minmax(9rem, 2fr) 10.5rem 7.5rem; gap: .9rem; align-items: center; padding: .9rem 1.25rem; border-top: 1px solid var(--line); }
+.suite-row:first-child { border-top: 0; }
+.suite-head { padding-top: .6rem; padding-bottom: .6rem; background: var(--slab-2); font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.suite-row.is-running { background: #FAFBFC; box-shadow: inset 3px 0 0 var(--red); }
+.tr-name { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.tr-name .muted { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tr-sum .pbar-wrap { margin: 0; }
+.tr-act { text-align: right; }
+@media (max-width: 1200px) {
+  .suite-row { grid-template-columns: 1fr auto; grid-template-areas: "name status" "sum sum" "when act"; gap: .5rem 1rem; }
+  .suite-head { display: none; }
+  .tr-name { grid-area: name; } .tr-status { grid-area: status; } .tr-sum { grid-area: sum; } .tr-when { grid-area: when; } .tr-act { grid-area: act; }
+}
 .test-suite { display: flex; flex-direction: column; gap: .6rem; }
 .test-suite .row:last-child { margin-top: auto; }
 .test-list { display: flex; flex-direction: column; gap: .4rem; }

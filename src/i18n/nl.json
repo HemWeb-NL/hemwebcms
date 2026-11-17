@@ -2181,6 +2181,7 @@
 "{} message(s)": "{} bericht(en)",
 "Links in e-mails go to this copy of the site": "Links in e-mails gaan naar deze kopie van de site",
 "No address for the site: set SITE_URL in .env, so links in e-mails (form messages, password resets, orders) work": "Geen adres voor de site: zet SITE_URL in .env, zodat links in e-mails (formulierberichten, wachtwoordherstel, bestellingen) werken",
-"The address in the settings ({}) is not this copy's address ({}, SITE_URL in .env). The database may come from the other copy (test or live): links in some e-mails and on the site can lead there": "Het adres in de instellingen ({}) is niet het adres van deze kopie ({}, SITE_URL in .env). De database komt misschien van de andere kopie (test of live): links in sommige e-mails en op de site kunnen daarheen leiden"
+"The address in the settings ({}) is not this copy's address ({}, SITE_URL in .env). The database may come from the other copy (test or live): links in some e-mails and on the site can lead there": "Het adres in de instellingen ({}) is niet het adres van deze kopie ({}, SITE_URL in .env). De database komt misschien van de andere kopie (test of live): links in sommige e-mails en op de site kunnen daarheen leiden",
+"Last run": "Laatst uitgevoerd"
 }
 }
