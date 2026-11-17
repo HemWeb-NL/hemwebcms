@@ -5,6 +5,7 @@
  * unless they switched that kind off. They arrive live (socket.io room user:<id>) and stay for 90 days.
  *
  *   send({ type: 'orders', title: 'New paid order {}', args: ['HW-1001'], body, link: '#/orders/5', perm: 'shop.orders', exclude: userId })
+ *   send({ ..., users: [3, 7] })   only to these users (who must still have the permission)
  *
  * title is English with {} for the args; the CMS shows it in the user's language (src/i18n/nl.json).
  * args and body are user content and are never translated.
@@ -22,6 +23,7 @@ const TYPES = {
   security: { label: 'Security warnings (vulnerable packages)', perm: 'security.view' },
   tests: { label: 'Nightly tests that find problems', perm: 'tests.run' },
   updates: { label: 'New versions of the CMS', perm: 'system.update' },
+  webmail: { label: 'New email in your mailboxes', perm: 'webmail.use' },
 };
 let io = null;
 const d = () => db.get();
@@ -29,12 +31,13 @@ const offFor = (u) => { try { const v = JSON.parse(u.notify_off || '[]'); return
 const permsOf = (u) => { try { return JSON.parse(u.permissions || '[]'); } catch { return []; } };
 const row = (n) => ({ id: n.id, type: n.type, title: n.title, args: (() => { try { return JSON.parse(n.args || '[]'); } catch { return []; } })(), body: n.body, link: n.link, created_at: n.created_at, read: !!n.read_at });
 
-function send({ type, title, args = [], body = '', link = '', perm, exclude } = {}) {
+// users: only these user ids (e.g. the people who can open a mailbox), still with the permission
+function send({ type, title, args = [], body = '', link = '', perm, exclude, users: only } = {}) {
   try {
     if (!TYPES[type] || !title) return 0;
     const need = perm || TYPES[type].perm;
     const users = d().prepare('SELECT u.id, u.notify_off, r.permissions FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active = 1').all()
-      .filter((u) => u.id !== exclude && rbac.can({ permissions: permsOf(u) }, need) && !offFor(u).includes(type));
+      .filter((u) => u.id !== exclude && (!only || only.includes(u.id)) && rbac.can({ permissions: permsOf(u) }, need) && !offFor(u).includes(type));
     if (!users.length) return 0;
     const ins = d().prepare('INSERT INTO notifications (user_id, type, title, args, body, link) VALUES (?,?,?,?,?,?)');
     const clean = { title: String(title).slice(0, 200), args: JSON.stringify(args.map((a) => String(a).slice(0, 200))), body: String(body || '').slice(0, 500), link: /^#\/[\w\-/?=&%.]*$/.test(link) ? link : '' };

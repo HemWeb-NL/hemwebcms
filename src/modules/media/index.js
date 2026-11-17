@@ -36,7 +36,26 @@ module.exports = {
     },
   }],
 
+  // for modules: the same library (store an upload, take over images they already had, the list)
+  library: {
+    store: (buf, name, userId, alt) => images.store(buf, name, userId).then((r) => { if (alt) { db.get().prepare('UPDATE media SET alt = ? WHERE id = ?').run(String(alt).slice(0, 300), r.id); r.alt = String(alt).slice(0, 300); } return r; }),
+    adopt: images.adopt,
+    list: () => db.get().prepare('SELECT * FROM media ORDER BY id DESC').all().map(images.row),
+    find: (filename) => images.row(db.get().prepare('SELECT * FROM media WHERE filename = ?').get(path.basename(String(filename || '')))) || null,
+    dir: () => config.UPLOAD_DIR,
+  },
+
   setup({ app, api }) {
+    // the library moved to another folder (HEMWEB_UPLOAD_DIR): the images of the old one come along
+    const old = path.join(config.DATA_DIR, 'uploads');
+    if (path.resolve(old) !== path.resolve(config.UPLOAD_DIR)) {
+      let moved = 0;
+      for (const f of fs.existsSync(old) ? fs.readdirSync(old) : []) {
+        const from = path.join(old, f), to = path.join(config.UPLOAD_DIR, f);
+        try { if (fs.statSync(from).isFile() && !fs.existsSync(to)) { fs.copyFileSync(from, to); fs.rmSync(from, { force: true }); moved++; } } catch (e) { console.warn('[media] ' + f + ': ' + e.message); }
+      }
+      if (moved) console.log(`[media] ${moved} image(s) moved to ${config.UPLOAD_DIR}`);
+    }
     // e-mails get a JPEG/PNG copy of a WebP (see mail/templates.js)
     app.get('/uploads/email/:stem', async (req, res, next) => {
       try {
@@ -63,7 +82,8 @@ module.exports = {
     const fail = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.message : 'Something went wrong: ' + e.message });
 
     api.get('/media', rbac.requireAuth, (_req, res) => {
-      res.json({ media: d().prepare('SELECT * FROM media ORDER BY id DESC').all().map(images.row) });
+      // the library: the uploads, and the images that belong to the site's own files (read-only, from its modules)
+      res.json({ media: d().prepare('SELECT * FROM media ORDER BY id DESC').all().map(images.row), site: images.builtIn() });
     });
 
     api.post('/media', rbac.requirePerm('media.manage'), upload.array('files', 10), async (req, res) => {
@@ -103,6 +123,9 @@ module.exports = {
     api.delete('/media/:id', rbac.requirePerm('media.manage'), (req, res) => {
       const m = d().prepare('SELECT * FROM media WHERE id = ?').get(+req.params.id);
       if (!m) return res.status(404).json({ error: 'Not found' });
+      // still used somewhere: only when asked again (force)
+      const used = images.usage(m);
+      if (used.length && req.query.force !== '1') return res.status(409).json({ error: 'This image is still used on the site: ' + used.join(', '), used });
       d().prepare('DELETE FROM media WHERE id = ?').run(m.id);
       fs.rmSync(path.join(config.UPLOAD_DIR, path.basename(m.filename)), { force: true });
       const orig = images.originalPath(m);

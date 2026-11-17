@@ -20,7 +20,11 @@ function loadEnv(file) {
 loadEnv(path.join(ROOT, '.env'));
 
 const DATA_DIR = path.resolve(ROOT, process.env.DATA_DIR || 'data');
+// the media library's folder (/uploads): data/uploads, or one the site already had (HEMWEB_UPLOAD_DIR, e.g. a site
+// that ran on its own before: its images and the CMS's are then one library in one folder)
+const UPLOAD_DIR = process.env.HEMWEB_UPLOAD_DIR ? path.resolve(ROOT, process.env.HEMWEB_UPLOAD_DIR) : path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(path.join(DATA_DIR, 'uploads'), { recursive: true });
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(path.join(DATA_DIR, 'backups'), { recursive: true });
 
 // Secrets: if not provided we generate them once and store them in data/secrets.json
@@ -58,7 +62,7 @@ module.exports = {
   ROOT,
   DATA_DIR,
   DB_FILE: path.join(DATA_DIR, 'cms.sqlite'),
-  UPLOAD_DIR: path.join(DATA_DIR, 'uploads'),
+  UPLOAD_DIR,
   BACKUP_DIR: path.join(DATA_DIR, 'backups'),
   PUBLIC_DIR: path.resolve(ROOT, process.env.PUBLIC_DIR || 'public'),
   PORT: Number(process.env.PORT || 3000),

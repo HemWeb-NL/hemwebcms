@@ -325,12 +325,33 @@
 
   // =========================== Media ===========================
   V.media = { title: 'Media', render: function (c) {
-    c.innerHTML = '<div class="card media-proc" id="proc"></div><div class="drop" id="drop">' + I('image') + '<p>Drop images here or <label class="btn btn-sm">choose files<input type="file" accept="image/*" multiple hidden></label></p><small>JPG, PNG, GIF, WebP or AVIF, up to 20 MB each.</small></div><div class="media-grid" id="grid" style="margin-top:1.25rem"></div>';
-    var grid = $('#grid', c), proc = $('#proc', c), items = [], poll = null;
+    c.innerHTML = '<div class="card media-proc" id="proc"></div><div class="drop" id="drop">' + I('image') + '<p>Drop images here or <label class="btn btn-sm">choose files<input type="file" accept="image/*" multiple hidden></label></p><small>JPG, PNG, GIF, WebP or AVIF, up to 20 MB each.</small></div>' +
+      '<div class="media-filter row" style="margin-top:1.25rem"><input type="search" id="mq" placeholder="' + esc(App.t('Search by name or description')) + '" style="max-width:22rem"><span class="small muted right" id="mcount"></span></div>' +
+      '<div class="media-grid" id="grid" style="margin-top:.75rem"></div>' +
+      // the images of the site's own files (its modules): part of the library, but they cannot be changed here
+      '<details class="card media-site" id="site-imgs" hidden><summary><b>' + esc(App.t('Images of the website')) + '</b> <span class="small muted" id="site-n"></span></summary><p class="small muted">' + esc(App.t('These images belong to the website’s own files (its design and fixed content). Use their address in a page or block; they are changed in the website’s code.')) + '</p><div class="media-grid" id="site-grid"></div></details>';
+    var grid = $('#grid', c), proc = $('#proc', c), items = [], site = [], poll = null, q = '';
     var kb = function (n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
     var fmt = function (mime) { return String(mime || '').replace('image/', '').replace('svg+xml', 'svg').replace('jpeg', 'jpg').toUpperCase(); };
     var dims = function (w, h) { return w && h ? w + ' × ' + h : ''; };
-    function load() { return App.api('GET', '/media').then(function (r) { items = r.media; grid.innerHTML = items.map(function (m) { return '<button class="media-tile" data-id="' + m.id + '"><img src="' + esc(m.url) + '" alt="' + esc(m.alt) + '" loading="lazy"><div class="meta">' + esc(m.original || m.filename) + '<span class="dim" translate="no">' + esc([fmt(m.mime), dims(m.width, m.height)].filter(Boolean).join(' · ')) + '</span></div></button>'; }).join('') || '<p class="muted">No images yet.</p>'; }); }
+    var match = function (m) { return !q || (String(m.original || m.name || '') + ' ' + (m.filename || m.url || '') + ' ' + (m.alt || '')).toLowerCase().indexOf(q) >= 0; };
+    function draw() {
+      var list = items.filter(match);
+      grid.innerHTML = list.map(function (m) { return '<button class="media-tile" data-id="' + m.id + '"><img src="' + esc(m.url) + '" alt="' + esc(m.alt) + '" loading="lazy"><div class="meta">' + esc(m.original || m.filename) + '<span class="dim" translate="no">' + esc([fmt(m.mime), dims(m.width, m.height)].filter(Boolean).join(' · ')) + '</span></div></button>'; }).join('') || '<p class="muted" style="grid-column:1/-1">' + esc(q ? App.t('No images match.') : App.t('No images yet.')) + '</p>';
+      var sl = site.filter(match), box = $('#site-imgs', c);
+      box.hidden = !site.length;
+      $('#site-n', c).textContent = '(' + sl.length + ')';
+      $('#site-grid', c).innerHTML = sl.map(function (m, i) { return '<button class="media-tile" data-site="' + site.indexOf(m) + '"><img src="' + esc(m.url) + '" alt="" loading="lazy"><div class="meta" translate="no">' + esc(m.name) + '<span class="dim">' + esc(m.module || '') + '</span></div></button>'; }).join('');
+      if (q && sl.length) box.open = true;
+      $('#mcount', c).textContent = App.t('{} images', items.length + site.length);
+    }
+    function load() { return App.api('GET', '/media').then(function (r) { items = r.media; site = r.site || []; draw(); }); }
+    $('#mq', c).addEventListener('input', function (e) { q = e.target.value.trim().toLowerCase(); draw(); });
+    $('#site-grid', c).addEventListener('click', function (e) {
+      var t = e.target.closest('[data-site]'); if (!t) return;
+      var m = site[+t.getAttribute('data-site')];
+      App.modal(m.name, '<img src="' + esc(m.url) + '" alt="" style="max-height:50vh;max-width:100%;width:auto;display:block;margin:auto;border-radius:10px"><div class="form" style="margin-top:1rem"><label class="field"><span>Address</span><div class="copy"><input readonly value="' + esc(m.url) + '"></div></label><p class="small muted">' + esc(App.t('Part of the website’s own files ({}): it cannot be changed or deleted here.', m.module || '')) + '</p></div>', { foot: '<span class="grow"></span><button class="btn" data-close>Close</button>' });
+    });
     function drawProc(st) {
       var s = st.settings, j = st.job;
       if (!st.available) { proc.innerHTML = '<p class="small">' + I('alert') + ' <span>Image processing is not available on this server: images are stored as uploaded.</span></p>'; return; }
@@ -376,7 +397,16 @@
       var md = App.modal(m.original || m.filename, '<img src="' + esc(m.url) + '" alt="" style="max-height:50vh;max-width:100%;width:auto;display:block;margin:auto;border-radius:10px"><div class="form" style="margin-top:1rem"><label class="field"><span>Address</span><div class="copy"><input readonly value="' + esc(m.url) + '"></div></label><label class="field"><span>Alternative text</span><input id="alt" value="' + esc(m.alt) + '"></label>' + info + '</div>',
         { foot: '<button class="btn btn-danger" id="m-del">Delete</button>' + (m.has_original ? '<a class="btn btn-ghost" href="/admin/api/media/' + m.id + '/original" download>' + I('download') + 'Download original</a>' : '') + '<span class="grow"></span><button class="btn" data-close>Close</button><button class="btn btn-red" id="m-save">Save</button>' });
       $('#m-save', md.el).addEventListener('click', function () { App.api('PUT', '/media/' + m.id, { alt: $('#alt', md.el).value }).then(function () { md.close(); App.toast('Saved'); load(); }).catch(App.fail); });
-      $('#m-del', md.el).addEventListener('click', function () { App.confirm('Delete this image? Pages that use it will show an empty spot.', 'Delete', true).then(function (ok) { if (ok) App.api('DELETE', '/media/' + m.id).then(function () { md.close(); load(); }).catch(App.fail); }); });
+      // an image that is still used is only deleted when asked again, with where it is used
+      var del = function (force) { return App.api('DELETE', '/media/' + m.id + (force ? '?force=1' : '')).then(function () { md.close(); App.toast('Deleted'); load(); }); };
+      $('#m-del', md.el).addEventListener('click', function () {
+        App.confirm('Delete this image?', 'Delete', true).then(function (ok) {
+          if (ok) del(false).catch(function (e) {
+            if (e.status !== 409 && !(e.data && e.data.used)) return App.fail(e);
+            App.confirm(App.t('This image is still used on the site ({}). Delete it anyway? Those places will show an empty spot.', ((e.data && e.data.used) || []).join(', ')), 'Delete anyway', true).then(function (again) { if (again) del(true).catch(App.fail); });
+          });
+        });
+      });
     });
     refresh();
     return load();

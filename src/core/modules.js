@@ -56,6 +56,7 @@ const builtIn = [
   require('../modules/navigation'),
   require('../modules/media'),
   require('../modules/mail'),
+  require('../modules/webmail'),
   require('../modules/forms'),
   require('../modules/analytics'),
   require('../modules/shop'),

@@ -77,6 +77,17 @@ SMTP, Mollie, Google / Microsoft / Apple / Firebase sign-in and Google Analytics
 - **English and Dutch**: the whole CMS (admin, setup wizard, editor, error messages) in English or Dutch. Every user picks their own language (EN/NL switch in the sidebar and on the sign-in screen). The texts the CMS writes on the website (forms, shop and cart, map, cookie banner, 404) follow the page's language, and a Dutch install gets Dutch system emails, a Dutch contact form and a Dutch example site. One dictionary: `src/i18n/nl.json`.
 - **50 themes**: each one combines its own hero effect, section edges, card, button and header style, scroll animation, backdrop, typography and colours. Every pair differs in at least 5 of 11 style dimensions, and all text meets WCAG AA (tested).
 
+## Webmail (Mail → Webmail)
+
+Read and send email in the CMS (`src/modules/webmail`, IMAP with `imapflow`, reading with `mailparser`, sending with `nodemailer`):
+
+- **Mailboxes** belong to a CMS user and can be shared with other users (`webmail.use`). Users with `webmail.manage` set up and share mailboxes for others, but only read the ones that are theirs or shared with them. The passwords are stored encrypted (AES-256-GCM), never sent back to the browser, and every change is in the security log. "Test the connection" checks incoming and outgoing mail before saving. A new mailbox is filled in from the site's own mail server where possible (`IMAP_HOST`, Mail → SMTP settings).
+- **Reading**: folders (Inbox, Drafts, Sent, Archive, Junk and Trash recognised in English and Dutch, plus your own; create, rename, delete), a list of 50 per page with search (subject, sender, recipients, text) and filters (unread, flagged), drag messages onto a folder, select several, mark as read/unread, flag, move, junk, delete to the trash, empty trash/junk, mark a folder as read. A message is shown in a sandboxed frame with a strict policy (no scripts, no forms, no frames); it is also cleaned on the server. Images from the internet stay hidden until you ask, so senders can't see that you opened it. Attachments are always a download, and the original message can be downloaded (.eml).
+- **Writing**: new, reply, reply all and forward (with the original attachments), rich text, attachments (20 MB per file, 25 MB together, drop them on the window), a signature, suggestions from addresses you used, drafts in the Drafts folder, sending through the mailbox's own SMTP server or the site's, a copy in Sent (Bcc kept only there), the original marked as answered.
+- **Live**: a watcher per mailbox (IMAP IDLE) gives a notification (the bell) and updates the screen when new mail arrives; the menu shows the number of unread messages. Keyboard: `c` write, `r` reply, `a` reply all, `f` forward, `j`/`k` next/previous, `s` flag, `u` unread, `Delete` delete, `/` search, `Ctrl`+`Enter` send.
+- Phones get one pane at a time. `HEMWEB_WEBMAIL_NO_WATCH=1` switches the watchers off; `HEMWEB_IMAP_ALLOW_SELF_SIGNED=1` accepts self-signed certificates for every mailbox (or tick it per mailbox).
+- Tests: `test/webmail.test.js` runs against `test/fixtures/mail-server.js`, a small IMAP + SMTP server in memory (`node test/fixtures/mail-server.js` starts one for trying webmail by hand). The in-CMS tests check every mailbox's connection, the message cleaning and that passwords are encrypted.
+
 ## Security
 
 - **Passwords** are hashed in the browser (PBKDF2-SHA256, 50 000 iterations), then server side with an HMAC pepper, a per-user random salt and scrypt (N=32768). The server rejects plaintext.

@@ -449,6 +449,29 @@ test('Mail', 'Recent emails were delivered', () => {
   if (failed) throw warn(`${failed} of ${rows.length} email(s) failed in the last 7 days (Mail → Mail log)`);
   return `${rows.length} email(s) in 7 days`;
 });
+test('Webmail', 'Every mailbox can be reached (incoming and outgoing mail)', async () => {
+  if (!on('webmail')) throw skip('The webmail module is off');
+  const rows = db().prepare('SELECT * FROM webmail_accounts').all();
+  if (!rows.length) return 'No mailboxes set up';
+  const imap = require('../webmail/imap'), bad = [];
+  for (const a of rows) {
+    try { await Promise.race([imap.check(a), new Promise((_, rej) => setTimeout(() => rej(new Error('no answer within 20 seconds')), 20e3).unref())]); }
+    catch (e) { bad.push(`${a.email}: ${e.message}`); }
+  }
+  if (bad.length) throw warn(bad.join('; '));
+  return `${rows.length} mailbox(es)`;
+});
+test('Webmail', 'A message is shown in a locked-down frame', async (c) => {
+  if (!on('webmail')) throw skip('The webmail module is off');
+  const r = await c.get('/admin/api/webmail/1/messages/1/body?folder=INBOX');
+  assert.ok([401, 403].includes(r.status), 'not without signing in (' + r.status + ')');
+  const M = require('../webmail/message');
+  const page = M.bodyPage({ html: '<p onclick="x()">Hi<script>alert(1)</script><img src="https://t.example/p.gif"><form action="https://e.example"><input></form></p>', attachments: [] });
+  assert.doesNotMatch(page.html, /<script|onclick|<form|<input/i); assert.equal(page.remote, true);
+  const csp = M.bodyCsp(false);
+  assert.match(csp, /default-src 'none'/); assert.match(csp, /sandbox/); assert.doesNotMatch(csp, /script-src|https:/);
+  return 'scripts, forms and remote images blocked';
+});
 test('Statistics', 'The statistics report works', async (c) => {
   if (!on('analytics')) throw skip('The analytics module is off');
   const r = await c.api('GET', '/analytics/summary?days=7');

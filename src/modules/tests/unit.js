@@ -384,6 +384,38 @@ test('Theme', 'The theme files exist', () => {
 });
 
 // ===================== Mail =====================
+test('Webmail', 'Messages are cleaned before they are shown', () => {
+  const M = require('../webmail/message');
+  const clean = M.cleanForDisplay('<html><head><meta http-equiv="refresh" content="0;url=https://e.example"><base href="https://e.example/"><style>p{color:red}</style></head><body onload="x()"><p onmouseover="x()">Hi</p><a href="javascript:alert(1)">a</a><a href=" vbscript:x">b</a><iframe src="https://e.example"></iframe><object data="x"></object><svg onload="x()"><script>alert(1)</script></svg><img src="cid:a1" onerror="x()"></body></html>');
+  assert.doesNotMatch(clean.html, /onload|onmouseover|onerror|javascript:|vbscript:|<iframe|<object|<svg|<script|<meta|<base|<body|<html/i);
+  assert.match(clean.css, /p\{color:red\}/); assert.match(clean.html, /<p>Hi<\/p>/);
+  const plain = M.bodyPage({ text: 'Zie https://example.com/a?b=1 <script>' , attachments: [] }).html;
+  assert.match(plain, /<a href="https:\/\/example\.com\/a\?b=1">/); assert.doesNotMatch(plain, /<script>/);
+  const editable = M.editable({ html: '<table><tr><td>Taart</td><td>€ 12</td></tr></table><p onclick="x()">Groet</p>' });
+  assert.doesNotMatch(editable, /<table|<td|onclick/); assert.match(editable, /Taart/);
+  return 'scripts, frames, forms and event handlers removed';
+});
+test('Webmail', 'Addresses and folders are recognised', () => {
+  const M = require('../webmail/message'), W = require('../webmail')._internals;
+  assert.deepEqual(M.parseList('"de Vries, Sanne" <sanne@klant.nl>; piet@bakkerij.nl, '), [{ name: 'de Vries, Sanne', address: 'sanne@klant.nl' }, { name: '', address: 'piet@bakkerij.nl' }]);
+  assert.equal(M.emailOk('jan@bakkerij.nl'), true); assert.equal(M.emailOk('jan@bakkerij'), false); assert.equal(M.emailOk('a b@c.nl'), false);
+  const role = (name, specialUse) => W.roleOf({ path: name, name, specialUse });
+  assert.equal(role('INBOX'), 'inbox'); assert.equal(role('Verzonden items'), 'sent'); assert.equal(role('Concepten'), 'drafts'); assert.equal(role('Prullenbak'), 'trash');
+  assert.equal(role('Ongewenste e-mail'), 'junk'); assert.equal(role('Mijn map', '\\Archive'), 'archive'); assert.equal(role('Klanten'), '');
+  assert.throws(() => W.clean({ email: 'x', imap_host: 'mail.example.com' }), /email address/);
+  assert.throws(() => W.clean({ email: 'a@b.nl', imap_host: 'mail example' }), /server name/);
+  return 'addresses, special folders and settings';
+});
+test('Webmail', 'Mailbox passwords are stored encrypted', () => {
+  let rows; try { rows = db().get().prepare('SELECT email, imap_pass, smtp_pass FROM webmail_accounts').all(); } catch { throw skip('The webmail module is not installed'); }
+  if (!rows.length) return 'No mailboxes';
+  const security = require('../../core/security');
+  for (const r of rows) for (const v of [r.imap_pass, r.smtp_pass].filter(Boolean)) {
+    let plain = null; try { plain = security.decrypt(v); } catch { /* */ }
+    assert.ok(plain !== null && plain !== v, `the password of ${r.email} can be read and is encrypted`);
+  }
+  return `${rows.length} mailbox(es)`;
+});
 test('Mail', 'Links in e-mails go to this copy of the site', () => {
   const config = require('../../core/config');
   const site = db().getSetting('site', {}) || {};

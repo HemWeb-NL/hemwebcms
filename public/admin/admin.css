@@ -681,3 +681,8 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 @keyframes ci-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ci-sec[data-status="running"] .ci-st { animation: none; } }
 .ci-sec > .maint-log { margin: 0 .9rem .8rem; max-height: 22rem; }
+
+/* Media: the images of the website's own files, below the uploads */
+.media-site { margin-top: 1.5rem; }
+.media-site > summary { cursor: pointer; display: flex; gap: .5rem; align-items: baseline; }
+.media-site .media-grid { margin-top: .75rem; }

@@ -436,7 +436,7 @@
   // notifications of the signed-in user
   App.notif = (function () {
     var items = [], unread = 0, types = [], mode = 'list';
-    var ICON = { orders: 'cart', forms: 'inbox', content: 'file', ai: 'chat', users: 'users', security: 'shield', tests: 'check', updates: 'download' };
+    var ICON = { orders: 'cart', forms: 'inbox', content: 'file', ai: 'chat', users: 'users', security: 'shield', tests: 'check', updates: 'download', webmail: 'mail' };
     var T = function () { return window.HemwebLang.t.apply(null, arguments); };
     function ago(ts) {
       var t = new Date(String(ts).replace(' ', 'T') + (/[zZ+]/.test(ts) ? '' : 'Z')).getTime(), s = Math.max(0, (Date.now() - t) / 1000);

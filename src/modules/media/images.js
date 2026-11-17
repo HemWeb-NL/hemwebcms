@@ -153,7 +153,67 @@ function rewriteReferences(oldName, newName) {
       n += d.prepare(`UPDATE "${t.replace(/"/g, '""')}" SET ${q} = REPLACE(${q}, ?, ?) WHERE instr(${q}, ?) > 0`).run(from, to, from).changes;
     }
   }
+  // and in the content of modules with their own database (module.media.rewrite)
+  for (const m of hooks()) if (typeof m.media.rewrite === 'function') { try { n += Number(m.media.rewrite(from, to)) || 0; } catch (e) { console.warn(`[media] ${m.id}: ${e.message}`); } }
   return n;
+}
+
+// ---------- one library for the whole site: what modules add to it ----------
+// module.media = {
+//   builtIn()         the images that belong to the site's own files (read-only): [{ url, name, width?, height? }]
+//   usedIn(url)       where an image is used in the module's own content: [label, …]
+//   rewrite(from, to) an image got a new address: replace it in the module's content; returns how many places
+// }
+const hooks = () => { try { return require('../../core/modules').list().filter((m) => m.media && typeof m.media === 'object'); } catch { return []; } };
+
+/** The images of the site's own files, from the modules (read-only in the library). */
+function builtIn() {
+  const out = [];
+  for (const m of hooks()) if (typeof m.media.builtIn === 'function') {
+    try { for (const x of m.media.builtIn() || []) if (x && x.url) out.push({ url: x.url, name: x.name || path.basename(x.url), width: x.width || null, height: x.height || null, module: m.name || m.id }); }
+    catch (e) { console.warn(`[media] ${m.id}: ${e.message}`); }
+  }
+  return out;
+}
+
+/** Where an image is used: the CMS's content (every text column) and the modules' (module.media.usedIn). */
+function usage(m) {
+  const d = db.get(), url = '/uploads/' + m.filename, out = [];
+  const tables = d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('media', '_migrations', 'meta', 'revisions', 'audit_log', 'security_log', 'test_runs', 'notifications', 'sessions')").all().map(t => t.name);
+  for (const t of tables) {
+    const cols = d.prepare(`PRAGMA table_info("${t.replace(/"/g, '""')}")`).all().filter(c => !c.type || /TEXT|CHAR|CLOB|JSON/i.test(c.type)).map(c => `instr("${c.name.replace(/"/g, '""')}", ?) > 0`);
+    if (!cols.length) continue;
+    const n = d.prepare(`SELECT COUNT(*) n FROM "${t.replace(/"/g, '""')}" WHERE ${cols.join(' OR ')}`).get(...cols.map(() => url)).n;
+    if (n) out.push(`${t} (${n})`);
+  }
+  for (const h of hooks()) if (typeof h.media.usedIn === 'function') { try { out.push(...[].concat(h.media.usedIn(url) || [])); } catch (e) { console.warn(`[media] ${h.id}: ${e.message}`); } }
+  return out;
+}
+
+/**
+ * An image a module already had (its own library before it ran in the CMS) into the library: the file is copied into
+ * the library's folder when it is not there yet (same name, so its address stays the same), and recorded once.
+ * Returns the row, or null when the file is missing.
+ */
+function adopt(x, fromDir) {
+  const d = db.get(), filename = path.basename(String(x.filename || ''));
+  if (!filename) return null;
+  const have = d.prepare('SELECT * FROM media WHERE filename = ?').get(filename);
+  if (have) return row(have);
+  const target = path.join(config.UPLOAD_DIR, filename);
+  if (!fs.existsSync(target)) {
+    const src = fromDir && path.join(fromDir, filename);
+    if (!src || !fs.existsSync(src)) return null;
+    fs.copyFileSync(src, target);
+  }
+  const ext = path.extname(filename).toLowerCase();
+  const mime = x.mime || { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.avif': 'image/avif', '.svg': 'image/svg+xml' }[ext] || null;
+  const size = x.size || fs.statSync(target).size;
+  // a WebP is as the library makes them; others can be optimised later (their address is rewritten everywhere)
+  const processed = mime === 'image/svg+xml' ? 'vector' : mime === 'image/webp' ? 'kept' : null;
+  d.prepare(`INSERT INTO media (filename, original, mime, size, alt, uploaded_by, width, height, processed, created_at) VALUES (?,?,?,?,?,?,?,?,?,COALESCE(?, datetime('now')))`)
+    .run(filename, String(x.original || filename).slice(0, 200), mime, size, String(x.alt || '').slice(0, 300), null, x.width || null, x.height || null, processed, x.created_at || null);
+  return row(d.prepare('SELECT * FROM media WHERE filename = ?').get(filename));
 }
 
 async function optimiseOne(m, s = settings()) {
@@ -225,4 +285,4 @@ async function emailCopy(stem) {
   return { file: f, type: alpha ? 'image/png' : 'image/jpeg' };
 }
 
-module.exports = { emailCopy, EMAIL_DIR, SIGNATURES, signature, settings, saveSettings, available, process: processImage, store, row, originalPath, pending, rewriteReferences, optimiseOne, optimiseAll, status, plan, ORIGINALS_DIR, MAX_PIXELS, DEFAULTS };
+module.exports = { builtIn, usage, adopt, emailCopy, EMAIL_DIR, SIGNATURES, signature, settings, saveSettings, available, process: processImage, store, row, originalPath, pending, rewriteReferences, optimiseOne, optimiseAll, status, plan, ORIGINALS_DIR, MAX_PIXELS, DEFAULTS };
