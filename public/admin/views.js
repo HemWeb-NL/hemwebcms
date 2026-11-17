@@ -811,6 +811,7 @@
         App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button><button class="btn" id="bk">' + I('server') + 'Create backup</button>' + (s.pending.length ? '<button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button>' : ''));
         c.innerHTML = '<div class="grid"><div class="card wedge stat"><b>' + esc(s.codeVersion) + '</b><span>CMS version (code)</span></div><div class="card wedge stat"><b>' + esc(s.siteVersion) + '</b><span>site database version</span></div><div class="card wedge stat"><b>' + esc(s.createdWith || '–') + '</b><span>site created with</span></div><div class="card wedge stat"><b>' + esc(s.node) + '</b><span>Node.js</span></div></div>' +
           '<div class="card" style="margin-top:1rem" id="ci-card" hidden></div>' +
+          '<div class="card" style="margin-top:1rem" id="rt-card" hidden></div>' +
           '<div class="card" style="margin-top:1rem" id="site-upd" hidden></div>' +
           '<div class="card" style="margin-top:1rem" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
           '<div class="card" style="margin-top:1rem"><h2>Updating</h2><p class="muted">Replace the CMS files with a newer version and restart. On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
@@ -822,6 +823,7 @@
         App.updatesCard($('#cms-upd', c));
         App.updatesCard($('#site-upd', c), 'site');
         App.ciCard($('#ci-card', c));
+        App.runtimeCard($('#rt-card', c));
         $('#restart').addEventListener('click', function (e) {
           App.confirm('Restart the server? The site is offline for a moment.', 'Restart server', true).then(function (ok) {
             if (ok) App.busy(e.target.closest('button'), App.api('POST', '/security/maintenance/restart', {}).then(function () { App.waitForRestart(); }).catch(App.fail));
@@ -1097,14 +1099,13 @@
       return App.api('GET', '/security/maintenance').then(function (m) {
         var box = $('#sec-maint', c); if (!box) return;
         var j = m.job && !m.job.finished ? m.job : null, last = m.job || m.last;
-        var ver = function (label, x, extra) { return '<div class="maint-ver"><span>' + label + '</span><b translate="no">' + esc(x.current || '–') + '</b>' + (x.latest ? (x.update ? chip('Update: ' + x.latest, 'warn') : chip('Up to date', 'ok')) : '<span class="small muted">latest version unknown</span>') + (extra || '') + '</div>'; };
-        box.innerHTML = '<h2>Maintenance</h2><p class="muted small">Update the packages until no known vulnerabilities are left, update npm and Node.js, rebuild and restart the server. Package files are backed up first; if the updated packages do not work, the previous ones are put back.</p>' +
-          '<div class="maint-vers">' + ver('Node.js', m.node, m.node.latest_name ? ' <span class="small muted">LTS ' + esc(m.node.latest_name) + '</span>' : '') + ver('npm', m.npm) + '<div class="maint-ver"><span>Restart</span><b>' + esc(m.service || 'starts a new copy itself') + '</b></div></div>' +
+        // (Node.js and npm are updated under System: App.runtimeCard)
+        box.innerHTML = '<h2>Maintenance</h2><p class="muted small">Update the packages until no known vulnerabilities are left, rebuild and restart the server. Package files are backed up first; if the updated packages do not work, the previous ones are put back. Node.js and npm are updated under <a href="#/system">System</a>.</p>' +
+          '<div class="maint-vers"><div class="maint-ver"><span>Restart</span><b>' + esc(m.service || 'starts a new copy itself') + '</b></div></div>' +
           '<div class="maint-actions"><div class="maint-fix"><button class="btn btn-red" data-m="fix"' + (j ? ' disabled' : '') + '>' + I('shield') + 'Fix vulnerabilities</button>' +
             '<label class="check small"><input type="checkbox" id="m-major"><span>Also allow major updates (newer versions may work differently)</span></label>' +
             '<label class="check small"><input type="checkbox" id="m-restart" checked><span>Restart the server when the CMS packages changed</span></label></div>' +
-          '<div class="row"><button class="btn" data-m="npm"' + (j ? ' disabled' : '') + '>Update npm</button><button class="btn" data-m="node"' + (j || !m.can_update_node ? ' disabled' : '') + (m.can_update_node ? '' : ' title="Automatic Node.js updates are available on Windows servers"') + '>Update Node.js</button>' +
-            '<button class="btn" data-m="rebuild"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Rebuild and restart</button><button class="btn btn-dark" data-m="restart"' + (j ? ' disabled' : '') + '>Restart server</button></div></div>' +
+          '<div class="row"><button class="btn" data-m="rebuild"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Rebuild and restart</button><button class="btn btn-dark" data-m="restart"' + (j ? ' disabled' : '') + '>Restart server</button></div></div>' +
           (last ? '<div class="maint-job"><div class="row"><b>' + esc(KIND[last.kind] || last.kind) + '</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : last.state === 'warn' ? 'Partly done' : 'Failed', last.state === 'done' ? 'ok' : last.state === 'warn' ? 'warn' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + ' · ' + esc(last.by || '') + '</span></div>' +
             (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') +
             (last.result && last.result.scopes ? '<table class="table"><tbody>' + last.result.scopes.map(function (x) { return '<tr><td translate="no">' + esc(x.name) + '</td><td>' + chip({ ok: 'No vulnerabilities', fixed: 'Fixed', partly: 'Partly fixed', restored: 'Previous version back', error: 'Not checked', rebuilt: 'Rebuilt' }[x.status] || x.status, { ok: 'ok', fixed: 'ok', rebuilt: 'ok', partly: 'warn' }[x.status] || 'red') + '</td><td class="small">' + (x.before !== undefined ? esc(x.before + ' → ' + x.after) : '') + (x.remaining && x.remaining.length ? '<div class="muted" translate="no">' + esc(x.remaining.join(', ')) + '</div>' : '') + (x.error ? '<div class="muted">' + esc(x.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '') +
@@ -1314,6 +1315,40 @@
       }).catch(function () { down = true; var st = $('#rs-status', m.el); if (st) st.textContent = App.t('The server is starting… ({} s)', Math.round((Date.now() - t0) / 1000)); setTimeout(poll, 1500); });
     })();
   };
+  // ---- Node.js and npm (security/maintenance.js), on System: the versions, updating them, the progress and the log ----
+  App.runtimeCard = function (box) {
+    if (!box) return;
+    var tm = null;
+    App.onLeave(function () { clearTimeout(tm); });
+    App.api('GET', '/security/maintenance').then(function (m) {
+      if (!document.body.contains(box)) return;
+      box.hidden = false;
+      var mine = function (x) { return x && (x.kind === 'node' || x.kind === 'npm') ? x : null; };
+      var j = mine(m.job) && !m.job.finished ? m.job : null, last = mine(m.job) || mine(m.last), other = m.job && !m.job.finished && !j;
+      var ver = function (label, x, extra) { return '<div class="maint-ver"><span>' + label + '</span><b translate="no">' + esc(x.current || '–') + '</b>' + (x.latest ? (x.update ? chip(App.t('Update: {}', x.latest), 'warn') : chip('Up to date', 'ok')) : '<span class="small muted">' + esc(App.t('latest version unknown')) + '</span>') + (extra || '') + '</div>'; };
+      var KIND = { npm: 'Updating npm', node: 'Updating Node.js' };
+      box.innerHTML = '<div class="row"><h2 style="margin:0">Node.js and npm</h2>' + (j ? chip('Updating…', 'info') : (m.node.update || m.npm.update) ? chip('Update available', 'warn') : chip('Up to date', 'ok')) + '</div>' +
+        '<p class="muted small">' + esc(App.t('The software the CMS and the website run on. Node.js: the newest LTS version, checked against its SHA-256, installed by a one-time Windows task (the service stops, Node.js is installed, the packages are rebuilt and the service starts again, a few minutes). With continuous integration on, a new Node.js is tested with the CMS and the website first, and npm is checked after its update.')) + '</p>' +
+        '<div class="maint-vers">' + ver('Node.js', m.node, m.node.latest_name ? ' <span class="small muted">LTS ' + esc(m.node.latest_name) + '</span>' : '') + ver('npm', m.npm) + '</div>' +
+        (j ? App.bar(j.pct, j.step === 'starting' ? App.t('Starting…') : j.step, '', 'rt-' + j.kind) : '') +
+        '<div class="row"><button class="btn' + (m.npm.update ? ' btn-red' : '') + '" data-rt="npm"' + (j || other ? ' disabled' : '') + '>' + I('download') + 'Update npm</button>' +
+        '<button class="btn' + (m.node.update ? ' btn-red' : '') + '" data-rt="node"' + (j || other || !m.can_update_node ? ' disabled' : '') + (m.can_update_node ? '' : ' title="' + esc(App.t('Automatic Node.js updates are available on Windows servers')) + '"') + '>' + I('download') + 'Update Node.js</button></div>' +
+        (last ? '<div class="maint-job"><div class="row"><b>' + esc(KIND[last.kind]) + '</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + ' · ' + esc(last.by || '') + '</span></div>' +
+          (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '');
+      var pre = $('.maint-log', box); if (pre) pre.scrollTop = pre.scrollHeight;
+      box.onclick = function (e) {
+        var b = e.target.closest('[data-rt]'); if (!b || b.disabled) return;
+        var k = b.getAttribute('data-rt');
+        App.confirm(k === 'node' ? 'Install the newest Node.js LTS? The site is offline for a few minutes: the service stops, Node.js is installed, the packages are rebuilt and the service starts again.' : 'Install the newest npm on the server?', k === 'node' ? 'Update Node.js' : 'Update npm', k === 'node').then(function (ok) {
+          if (ok) App.busy(b, App.api('POST', '/security/maintenance/' + k, {}).then(function () { App.runtimeCard(box); }).catch(App.fail));
+        });
+      };
+      clearTimeout(tm);
+      if (j) tm = setTimeout(function () { App.runtimeCard(box); }, 1500);
+      else if (m.job && m.job.restart && mine(m.job)) App.waitForRestart('Updating Node.js');
+    }).catch(function () { box.hidden = true; });
+  };
+
   // ---- continuous integration (modules/updates/ci.js): watch the branches, test new commits, deploy what passes ----
   App.ciCard = function (box) {
     if (!box) return;
@@ -1325,6 +1360,7 @@
       box.hidden = false;
       var st = r.settings, short = function (x) { return x ? String(x).slice(0, 7) : '–'; };
       var row = function (t) {
+        if (t === 'runtime') return runtimeRow(r.state.runtime || {});
         var x = r.state[t] || {}, name = t === 'site' ? App.t('Website') : 'Hemweb CMS';
         var res = x.status ? '<a href="#/tests/' + esc(x.run) + '">' + chip(x.status === 'pass' ? App.t('Tests passed') : x.status === 'warn' ? App.t('Passed with warnings') : App.t('Tests failed'), x.status === 'fail' ? 'red' : x.status === 'warn' ? 'warn' : 'ok') + '</a>' : chip(App.t('Not tested yet'));
         return '<div class="maint-ver"><span>' + esc(name) + '</span><b translate="no">' + esc(App.t('Newest: {}', short(x.latest))) + '</b>' +
@@ -1332,17 +1368,33 @@
           (x.deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', short(x.deployed))) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
           (x.error ? '<span class="small" style="color:var(--red-text)">' + esc(x.error) + '</span>' : x.checked_at ? '<span class="small muted">' + esc(App.t('Checked {}', App.date(x.checked_at))) + '</span>' : '') + '</div>';
       };
-      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Continuous integration')) + '</h2>' + (r.busy ? chip(App.t('Testing {}…', short(r.busy.sha)), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
+      // Node.js and npm: the newest versions, the tested Node.js and what CI installed
+      function runtimeRow(x) {
+        var res = x.status ? '<a href="#/tests/' + esc(x.run) + '">' + chip(x.status === 'pass' ? App.t('Tests passed') : x.status === 'warn' ? App.t('Passed with warnings') : App.t('Tests failed'), x.status === 'fail' ? 'red' : x.status === 'warn' ? 'warn' : 'ok') + '</a>' : '';
+        return '<div class="maint-ver"><span>Node.js / npm</span><b translate="no">' + esc((x.node_current || '–') + ' · npm ' + (x.npm_current || '–')) + '</b>' +
+          '<span class="small">' + esc(App.t('Newest: {}', (x.node_latest || '–') + ' · npm ' + (x.npm_latest || '–'))) + '</span>' +
+          (x.tested ? '<span class="small">' + esc(App.t('Tested: {}', x.tested)) + ' ' + res + '</span>' : '') +
+          (x.deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', 'Node.js ' + x.deployed)) + ' · ' + esc(App.date(x.deployed_at)) + '</span>' : '') +
+          (x.npm_deployed ? '<span class="small muted">' + esc(App.t('Installed by CI: {}', 'npm ' + x.npm_deployed)) + ' · ' + esc(App.date(x.npm_at)) + '</span>' : '') +
+          (x.npm_status === 'fail' && x.npm_error ? '<span class="small" style="color:var(--red-text)">' + esc(x.npm_error) + '</span>' : '') +
+          (x.error ? '<span class="small" style="color:var(--red-text)">' + esc(x.error) + '</span>' : x.checked_at ? '<span class="small muted">' + esc(App.t('Checked {}', App.date(x.checked_at))) + '</span>' : '') + '</div>';
+      }
+      var busyLabel = function (b) {
+        if (b.target === 'runtime') return App.t({ download: 'Downloading: {}', packages: 'Preparing the tests: {}', tests: 'Testing: {}', install: 'Installing: {}', npm: 'Installing: {}' }[b.step] || 'Testing: {}', b.sha);
+        return App.t({ download: 'Downloading: {} ({})', packages: 'Installing packages: {} ({})', tests: 'Testing: {} ({})' }[b.step] || 'Testing: {} ({})', b.target === 'site' ? App.t('Website') : 'Hemweb CMS', short(b.sha));
+      };
+      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Continuous integration')) + '</h2>' + (r.busy ? chip(App.t('Testing {}…', r.busy.target === 'runtime' ? r.busy.sha : short(r.busy.sha)), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
         '<p class="muted small">' + esc(App.t('Watches the main branch of the CMS and of the website. Every new commit is downloaded into its own folder and tested there (the website’s tests, and for the CMS also its own); only a commit whose tests pass is installed, after which the server restarts and all tests run again on the live site. A failed commit is not installed and you get a notification.')) + '</p>' +
-        (r.busy ? App.bar(r.busy.pct, App.t({ download: 'Downloading: {} ({})', packages: 'Installing packages: {} ({})', tests: 'Testing: {} ({})' }[r.busy.step] || 'Testing: {} ({})', r.busy.target === 'site' ? App.t('Website') : 'Hemweb CMS', short(r.busy.sha)), '', 'ci') : '') +
+        (r.busy ? App.bar(r.busy.pct, busyLabel(r.busy), '', 'ci') : '') +
         '<div class="maint-vers">' + r.targets.map(row).join('') + '</div>' +
         '<div class="row" style="flex-wrap:wrap;gap:1rem">' +
           '<label class="check"><input type="checkbox" id="ci-on"' + (st.enabled ? ' checked' : '') + '><span>' + esc(App.t('Watch the branches')) + '</span></label>' +
           '<label class="check"><input type="checkbox" id="ci-deploy"' + (st.deploy ? ' checked' : '') + '><span>' + esc(App.t('Install commits whose tests pass')) + '</span></label>' +
+          '<label class="check"><input type="checkbox" id="ci-runtime"' + (st.runtime !== false ? ' checked' : '') + '><span>' + esc(App.t('Also Node.js and npm: test a new Node.js with the CMS and the website first')) + '</span></label>' +
           '<label class="row small">' + esc(App.t('Every')) + ' <select id="ci-int">' + [2, 5, 15, 60].map(function (n) { return '<option value="' + n + '"' + (st.interval === n ? ' selected' : '') + '>' + n + ' min</option>'; }).join('') + '</select></label>' +
           '<span class="right row"><button class="btn" id="ci-now"' + (r.busy ? ' disabled' : '') + '>' + I('refresh') + esc(App.t('Check now')) + '</button><button class="btn btn-ghost" id="ci-again"' + (r.busy ? ' disabled' : '') + '>' + esc(App.t('Test the newest commits again')) + '</button></span></div>';
-      var save = function () { App.api('PUT', '/updates/ci', { enabled: $('#ci-on', box).checked, deploy: $('#ci-deploy', box).checked, interval: +$('#ci-int', box).value }).then(function () { App.toast('Saved'); App.ciCard(box); }).catch(App.fail); };
-      ['#ci-on', '#ci-deploy', '#ci-int'].forEach(function (q) { $(q, box).addEventListener('change', save); });
+      var save = function () { App.api('PUT', '/updates/ci', { enabled: $('#ci-on', box).checked, deploy: $('#ci-deploy', box).checked, runtime: $('#ci-runtime', box).checked, interval: +$('#ci-int', box).value }).then(function () { App.toast('Saved'); App.ciCard(box); }).catch(App.fail); };
+      ['#ci-on', '#ci-deploy', '#ci-runtime', '#ci-int'].forEach(function (q) { $(q, box).addEventListener('change', save); });
       var go = function (force) { return function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/ci/run', { force: force }).then(function () { setTimeout(function () { App.ciCard(box); }, 1500); }).catch(App.fail)); }; };
       $('#ci-now', box).addEventListener('click', go(false)); $('#ci-again', box).addEventListener('click', go(true));
       if (r.busy) tm = setTimeout(function () { App.ciCard(box); }, 2000);

@@ -3,12 +3,16 @@
 //   install --package-lock-only   writes a lock file
 //   audit --json                  one vulnerability in the module "shopx" until "audit fix" ran there
 //   audit fix                     marks the folder as fixed
-//   -v, view npm version, rebuild, run build, install   answer like npm
+//   -v, view npm version, rebuild, run build, install, ls   answer like npm
 const fs = require('fs');
 const path = require('path');
 const args = process.argv.slice(2), [cmd] = args;
 const here = process.cwd();
-if (cmd === '-v') { console.log('10.9.0'); process.exit(0); }
+// npm's own version: 10.9.0, or what "install -g npm@x" put in HEMWEB_FAKE_NPM_STATE (continuous integration's npm update)
+const state = process.env.HEMWEB_FAKE_NPM_STATE;
+if (cmd === '-v') { console.log((state && fs.existsSync(state) && fs.readFileSync(state, 'utf8')) || '10.9.0'); process.exit(0); }
+if (cmd === 'install' && args.includes('-g') && state) { const v = (args.find((a) => a.startsWith('npm@')) || 'npm@latest').slice(4); fs.writeFileSync(state, v === 'latest' ? (process.env.HEMWEB_TEST_NPM_LATEST || '11.6.2') : v); process.exit(0); }
+if (cmd === 'ls') process.exit(0);
 if (cmd === 'view') { console.log('11.6.2'); process.exit(0); }
 if (cmd === 'run' && args[1] === 'build' && fs.existsSync(path.join(here, 'build', 'build.js'))) {
   const r = require('child_process').spawnSync(process.execPath, [path.join(here, 'build', 'build.js')], { cwd: here, stdio: 'inherit' });

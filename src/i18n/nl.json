@@ -2182,6 +2182,24 @@
 "Links in e-mails go to this copy of the site": "Links in e-mails gaan naar deze kopie van de site",
 "No address for the site: set SITE_URL in .env, so links in e-mails (form messages, password resets, orders) work": "Geen adres voor de site: zet SITE_URL in .env, zodat links in e-mails (formulierberichten, wachtwoordherstel, bestellingen) werken",
 "The address in the settings ({}) is not this copy's address ({}, SITE_URL in .env). The database may come from the other copy (test or live): links in some e-mails and on the site can lead there": "Het adres in de instellingen ({}) is niet het adres van deze kopie ({}, SITE_URL in .env). De database komt misschien van de andere kopie (test of live): links in sommige e-mails en op de site kunnen daarheen leiden",
-"Last run": "Laatst uitgevoerd"
+"Last run": "Laatst uitgevoerd",
+"Downloading: {}": "Downloaden: {}",
+"Preparing the tests: {}": "Tests voorbereiden: {}",
+"Testing: {}": "Testen: {}",
+"Installing: {}": "Installeren: {}",
+"Also Node.js and npm: test a new Node.js with the CMS and the website first": "Ook Node.js en npm: een nieuwe Node.js eerst testen met het CMS en de website",
+"The software the CMS and the website run on. Node.js: the newest LTS version, checked against its SHA-256, installed by a one-time Windows task (the service stops, Node.js is installed, the packages are rebuilt and the service starts again, a few minutes). With continuous integration on, a new Node.js is tested with the CMS and the website first, and npm is checked after its update.": "De software waarop het CMS en de website draaien. Node.js: de nieuwste LTS-versie, gecontroleerd met zijn SHA-256, geïnstalleerd door een eenmalige Windows-taak (de service stopt, Node.js wordt geïnstalleerd, de pakketten worden opnieuw gebouwd en de service start weer; een paar minuten). Met continue integratie aan wordt een nieuwe Node.js eerst getest met het CMS en de website, en wordt npm na de update gecontroleerd.",
+"Node.js and npm": "Node.js en npm",
+"Update the packages until no known vulnerabilities are left, rebuild and restart the server. Package files are backed up first; if the updated packages do not work, the previous ones are put back. Node.js and npm are updated under": "Werk de pakketten bij tot er geen bekende kwetsbaarheden meer zijn, bouw opnieuw en herstart de server. De pakketbestanden worden eerst bewaard; werken de bijgewerkte pakketten niet, dan worden de vorige teruggezet. Node.js en npm werk je bij onder",
+"CI: Node.js and npm": "CI: Node.js en npm",
+"CI: Node.js {} failed the tests": "CI: Node.js {} is niet door de tests gekomen",
+"CI: Node.js {} passed its tests but could not be installed": "CI: Node.js {} is door de tests gekomen maar kon niet worden geïnstalleerd",
+"CI: Node.js is updated to {} (its tests passed)": "CI: Node.js is bijgewerkt naar {} (de tests zijn geslaagd)",
+"CI: npm is updated to {}": "CI: npm is bijgewerkt naar {}",
+"CI: npm {} could not be installed": "CI: npm {} kon niet worden geïnstalleerd",
+"Installing the newest npm for this Node.js": "De nieuwste npm voor deze Node.js installeren",
+"Looking up the newest Node.js LTS": "De nieuwste Node.js LTS opzoeken",
+"Downloading {}": "{} downloaden",
+"Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)": "Overdragen aan een eenmalige Windows-taak (service stoppen → installeren → npm rebuild → service starten)"
 }
 }

@@ -35,19 +35,21 @@ function newJob(kind, by) {
   return job;
 }
 const add = (s) => { if (!job) return; job.log += s; if (job.log.length > 400e3) job.log = job.log.slice(-200e3); };
-const step = (s) => { if (job) { job.step = s; add(`\n▸ ${s}\n`); } };
+// pct: how far the task is (0…1) for the progress bar; tasks that cannot tell show a moving bar
+const step = (s, pct) => { if (job) { job.step = s; if (pct !== undefined) job.pct = pct; add(`\n▸ ${s}\n`); } };
 function finish(state, result, error) {
   job.state = state; job.result = result || null; job.error = error || null; job.finished = new Date().toISOString();
   db.setSetting('maintenance_last', { kind: job.kind, by: job.by, state, step: job.step, error: job.error, result: job.result, started: job.started, finished: job.finished, log: job.log.slice(-30000) });
 }
-const view = () => job && { id: job.id, kind: job.kind, by: job.by, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-20000), restart: job.restart };
+const view = () => job && { id: job.id, kind: job.kind, by: job.by, state: job.state, step: job.step, pct: job.finished ? (job.state === 'failed' ? job.pct ?? null : 1) : job.pct ?? null, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-20000), restart: job.restart };
 
 // ---------- versions ----------
 let latestCache = null;
 async function versions() {
   const npmVersion = ((await npm(['-v'], config.ROOT, 20e3)).out || '').trim().split('\n').pop();
   if (!latestCache || Date.now() - latestCache.at > 6 * 3600e3) {
-    if (process.env.NODE_ENV === 'test') latestCache = { at: Date.now(), node: null, npm: null }; else {
+    // tests: the newest versions as the test says (HEMWEB_TEST_NODE_LATEST, HEMWEB_TEST_NPM_LATEST), never the network
+    if (process.env.NODE_ENV === 'test') latestCache = { at: 0, node: process.env.HEMWEB_TEST_NODE_LATEST ? { version: process.env.HEMWEB_TEST_NODE_LATEST, lts: 'Test' } : null, npm: process.env.HEMWEB_TEST_NPM_LATEST || null }; else {
     const out = { at: Date.now(), node: null, npm: null };
     try {
       const list = await (await fetch('https://nodejs.org/dist/index.json', { signal: AbortSignal.timeout(10e3) })).json();
@@ -213,14 +215,14 @@ async function rebuild({ restart = true, by } = {}) {
 async function updateNpm({ by } = {}) {
   newJob('npm', by);
   (async () => {
-    step('Installing the newest npm for this Node.js');
+    step('Installing the newest npm for this Node.js', 0.2);
     const r = await npm(['install', '-g', 'npm@latest', '--no-audit', '--no-fund'], config.ROOT, 10 * 60e3, add);
     if (r.code !== 0) {
       const why = /EBADENGINE|engine/i.test(r.out) ? 'The newest npm needs a newer Node.js: update Node.js first.' : /EACCES|EPERM/i.test(r.out) ? 'The service account may not change the global npm (no permission).' : 'npm could not be updated.';
       return finish('failed', null, why);
     }
     latestCache = null;
-    step('Done'); finish('done', { npm: ((await npm(['-v'], config.ROOT, 20e3)).out || '').trim() });
+    step('Done', 1); finish('done', { npm: ((await npm(['-v'], config.ROOT, 20e3)).out || '').trim() });
   })().catch((e) => finish('failed', null, e.message));
   return view();
 }
@@ -233,14 +235,14 @@ async function updateNode({ by } = {}) {
       step('Node.js is updated outside the CMS on this server');
       return finish('failed', null, 'Automatic Node.js updates are available on Windows servers. Here, update Node.js with the system\'s package manager (for example nvm install --lts, or apt), then use "Rebuild" in the CMS.');
     }
-    step('Looking up the newest Node.js LTS');
+    step('Looking up the newest Node.js LTS', 0.03);
     const list = await (await fetch('https://nodejs.org/dist/index.json', { signal: AbortSignal.timeout(15e3) })).json();
     const lts = list.find((r) => r.lts);
     if (!lts) throw new Error('nodejs.org did not answer');
     if (lts.version === process.version) { step('Node.js is up to date'); return finish('done', { node: process.version, unchanged: true }); }
     const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'ia32' ? 'x86' : 'x64';
     const file = `node-${lts.version}-${arch}.msi`, base = `https://nodejs.org/dist/${lts.version}/`;
-    step(`Downloading ${file}`);
+    step(`Downloading ${file}`, 0.1);
     const sums = await (await fetch(base + 'SHASUMS256.txt', { signal: AbortSignal.timeout(30e3) })).text();
     const want = (sums.split('\n').find((l) => l.trim().endsWith(' ' + file)) || '').split(/\s+/)[0];
     if (!/^[0-9a-f]{64}$/.test(want)) throw new Error('No checksum for ' + file);
@@ -271,7 +273,7 @@ schtasks /Delete /TN HemwebNodeUpdate /F | Out-Null
 Stop-Transcript
 `;
     const script = path.join(work, 'update-node.ps1'); fs.writeFileSync(script, ps);
-    step('Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)');
+    step('Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)', 0.8);
     const tr = `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${script}"`;
     const c = spawnSync('schtasks', ['/Create', '/TN', 'HemwebNodeUpdate', '/TR', tr, '/SC', 'ONCE', '/ST', '23:59', '/RU', 'SYSTEM', '/RL', 'HIGHEST', '/F'], { encoding: 'utf8', windowsHide: true });
     add((c.stdout || '') + (c.stderr || ''));

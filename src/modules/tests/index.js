@@ -48,7 +48,8 @@ function runNodeTests(t, onProgress = () => {}) {
   const results = [];
   const groupOf = (file) => path.basename(file || '').replace(/\.test\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
   return new Promise((resolve) => {
-    const child = require('child_process').spawn(process.execPath, ['--test', `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', require('url').pathToFileURL(path.join(__dirname, 'node-reporter.mjs')).href, '--test-reporter-destination', 'stdout', ...files],
+    // t.node: another Node.js than this one (continuous integration tests a new version with it)
+    const child = require('child_process').spawn(t.node || process.execPath, ['--test', `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', require('url').pathToFileURL(path.join(__dirname, 'node-reporter.mjs')).href, '--test-reporter-destination', 'stdout', ...files],
       { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '', err = '', current = '';
     const seenFiles = new Set();
@@ -131,7 +132,7 @@ async function record(suite, by, fn) {
 }
 const isRunning = () => !!running;
 // names of runs that are no suite of their own
-const NAMES = { 'ci:site': 'CI: the website', 'ci:cms': 'CI: the CMS' };
+const NAMES = { 'ci:site': 'CI: the website', 'ci:cms': 'CI: the CMS', 'ci:runtime': 'CI: Node.js and npm' };
 const nameOf = (suite) => (suites()[suite] || {}).name || NAMES[suite] || suite;
 
 function run(suite, { by = 'schedule', external = false } = {}) {

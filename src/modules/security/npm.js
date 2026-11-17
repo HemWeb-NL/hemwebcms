@@ -17,7 +17,7 @@ function npm(args, cwd, timeout = 4 * 60e3, log) {
   // the npm that belongs to this Node.js, so a newer Node.js uses its own npm
   const cmd = fake ? process.execPath : NPM, all = fake ? [fake, ...args] : args;
   return new Promise((resolve) => {
-    const child = spawn(cmd, all, { cwd, windowsHide: true, shell: !fake && process.platform === 'win32', env: env() });
+    const child = spawn(cmd, all, { cwd, windowsHide: true, shell: !fake && process.platform === 'win32', env: fake ? { ...env(), HEMWEB_FAKE_NPM_STATE: process.env.HEMWEB_FAKE_NPM_STATE || '', HEMWEB_TEST_NPM_LATEST: process.env.HEMWEB_TEST_NPM_LATEST || '' } : env() });
     let out = '';
     const add = (x) => { const t = x.toString(); out += t; if (out.length > 8e6) child.kill(); if (log) log(t); };
     child.stdout.on('data', add); child.stderr.on('data', add);
