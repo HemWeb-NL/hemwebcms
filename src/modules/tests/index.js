@@ -49,7 +49,11 @@ function runNodeTests(t, onProgress = () => {}) {
   const groupOf = (file) => path.basename(file || '').replace(/\.test\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
   return new Promise((resolve) => {
     // t.node: another Node.js than this one (continuous integration tests a new version with it)
-    const child = require('child_process').spawn(t.node || process.execPath, ['--test', `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', require('url').pathToFileURL(path.join(__dirname, 'node-reporter.mjs')).href, '--test-reporter-destination', 'stdout', ...files],
+    // a test that leaves something open (a server that did not stop) would keep its file, and so the whole run, from
+    // ending: the file ends when its tests are done (--test-force-exit), and one test may take at most 10 minutes
+    const [maj, min] = (t.node ? '22.0' : process.versions.node).split('.').map(Number);
+    const guard = maj > 22 || (maj === 22 && min >= 0) || (maj === 20 && min >= 14) ? ['--test-force-exit', `--test-timeout=${t.testTimeout || 10 * 60e3}`] : [];
+    const child = require('child_process').spawn(t.node || process.execPath, ['--test', ...guard, `--test-concurrency=${t.concurrency || 1}`, '--test-reporter', require('url').pathToFileURL(path.join(__dirname, 'node-reporter.mjs')).href, '--test-reporter-destination', 'stdout', ...files],
       { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '', err = '', current = '';
     const seenFiles = new Set();

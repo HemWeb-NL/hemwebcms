@@ -162,13 +162,28 @@ function mockOidc() {
   });
 }
 
+// A self-signed X.509 certificate (PEM) for an RSA key, made with Node alone (no openssl on Windows servers):
+// version 3, SHA-256 with RSA, valid from an hour ago for two days.
+function selfSignedCert(key, cn) {
+  const len = (n) => (n < 128 ? Buffer.from([n]) : n < 256 ? Buffer.from([0x81, n]) : Buffer.from([0x82, n >> 8, n & 255]));
+  const tlv = (tag, ...parts) => { const body = Buffer.concat(parts); return Buffer.concat([Buffer.from([tag]), len(body.length), body]); };
+  const seq = (...p) => tlv(0x30, ...p);
+  const oid = (s) => { const a = s.split('.').map(Number), out = [40 * a[0] + a[1]]; for (const v of a.slice(2)) { const b = []; let x = v; do { b.unshift(x & 127); x >>= 7; } while (x); out.push(...b.map((y, i) => (i < b.length - 1 ? y | 128 : y))); } return tlv(0x06, Buffer.from(out)); };
+  const time = (d) => tlv(0x17, Buffer.from(d.toISOString().replace(/[-:T]/g, '').slice(2, 14) + 'Z'));
+  const name = seq(tlv(0x31, seq(oid('2.5.4.3'), tlv(0x0c, Buffer.from(cn)))));
+  const alg = seq(oid('1.2.840.113549.1.1.11'), Buffer.from([0x05, 0x00]));
+  const serial = crypto.randomBytes(8); serial[0] &= 0x7f;
+  const spki = crypto.createPublicKey(key).export({ type: 'spki', format: 'der' });
+  const tbs = seq(tlv(0xa0, tlv(0x02, Buffer.from([2]))), tlv(0x02, serial), alg, name, seq(time(new Date(Date.now() - 3600e3)), time(new Date(Date.now() + 2 * 86400e3))), name, spki);
+  const sig = crypto.sign('sha256', tbs, key);
+  const der = seq(tbs, alg, tlv(0x03, Buffer.concat([Buffer.from([0]), sig])));
+  return `-----BEGIN CERTIFICATE-----\n${der.toString('base64').match(/.{1,64}/g).join('\n')}\n-----END CERTIFICATE-----\n`;
+}
+
 // ---------- mock Firebase signing certificates (x509, like Google's endpoint) ----------
 function mockFirebaseCerts() {
-  const dir = tmpDir('cert');
-  const { execFileSync } = require('child_process');
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '2', '-subj', '/CN=securetoken'], { stdio: 'ignore' });
-  const key = crypto.createPrivateKey(fs.readFileSync(path.join(dir, 'k.pem')));
-  const cert = fs.readFileSync(path.join(dir, 'c.pem'), 'utf8');
+  const { privateKey: key } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const cert = selfSignedCert(key, 'securetoken');
   const server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60' }); res.end(JSON.stringify({ fb1: cert })); });
   return listen(server).then(port => ({ url: `http://localhost:${port}/certs`, close: () => server.close(),
     token(projectId, claims) {
@@ -180,4 +195,4 @@ function mockFirebaseCerts() {
 function listen(server) { return new Promise(r => server.listen(0, '127.0.0.1', () => r(server.address().port))); }
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
-module.exports = { startServer, client, mockMollie, mockSmtp, mockOidc, mockFirebaseCerts, tmpDir, wait, ADMIN, UA, ROOT, TARGET, signRS256 };
+module.exports = { startServer, client, mockMollie, mockSmtp, mockOidc, mockFirebaseCerts, selfSignedCert, tmpDir, wait, ADMIN, UA, ROOT, TARGET, signRS256 };

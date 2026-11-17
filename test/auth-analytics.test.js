@@ -10,7 +10,8 @@ before(async () => {
   srv = await startServer({ HEMWEB_OIDC_DISCOVERY_GOOGLE: google.discovery, HEMWEB_OIDC_DISCOVERY_MICROSOFT: ms.discovery, HEMWEB_FIREBASE_CERTS_URL: fb.url });
   admin = client(srv.base); await admin.login();
 });
-after(async () => { await srv.stop(); google.close(); ms.close(); fb.close(); });
+// (whatever started is stopped, also when the start failed: an open server keeps the test file from ending)
+after(async () => { if (srv) await srv.stop(); for (const x of [google, ms, fb]) if (x) x.close(); });
 
 // Runs the browser side of an OpenID Connect sign-in against the mock provider
 async function oidcSignIn(provider, mock, claims, browser = client(srv.base)) {
