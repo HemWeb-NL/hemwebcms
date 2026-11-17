@@ -29,7 +29,8 @@ function suites() {
 }
 const ANSI = /\x1b\[[0-9;]*m/g;
 // the variables of the running site that a module's tests must not see (its data folders, its port)
-const SITE_ENV = ['HEMWEB_ROOT', 'DATA_DIR', 'PUBLIC_DIR', 'PORT', 'HOST', 'HEMWEB_NO_SEED', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT'];
+// (HEMWEB_UPLOAD_DIR: the site's own images folder; a test must never write there)
+const SITE_ENV = ['HEMWEB_ROOT', 'DATA_DIR', 'PUBLIC_DIR', 'PORT', 'HOST', 'HEMWEB_NO_SEED', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'HEMWEB_UPLOAD_DIR'];
 function runModuleTests(m, onProgress) { return runNodeTests({ ...m.tests, name: m.name }, onProgress); }
 // node --test in a separate process: { dir, files, env, concurrency, timeout, name } → { summary, results }
 function runNodeTests(t, onProgress = () => {}) {

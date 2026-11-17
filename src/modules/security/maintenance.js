@@ -87,6 +87,8 @@ function checkNodeUpdate() {
 }
 function supervised() {
   if (process.env.HEMWEB_SELF_RESTART === '1') return null;
+  // (said by whoever starts the CMS: also on Windows, e.g. a test that stands in for the service)
+  if (process.env.HEMWEB_SUPERVISED === '1') return 'service';
   if (WIN) return 'Windows service';
   if (process.env.INVOCATION_ID) return 'systemd';
   if (process.env.pm_id !== undefined) return 'pm2';
@@ -305,6 +307,11 @@ ${[...new Set([root, code].map((d) => String(d).replace(/[\\/]+$/, '')))].map((d
 async function updateNode({ by } = {}) {
   newJob('node', by);
   (async () => {
+    // tests never install Node.js on the machine that runs them (continuous integration runs them on the server)
+    if (process.env.NODE_ENV === 'test') {
+      step('Not installed in a test');
+      return finish('failed', null, 'Node.js is not installed during tests (the Windows installer is skipped).');
+    }
     if (!WIN) {
       step('Node.js is updated outside the CMS on this server');
       return finish('failed', null, 'Automatic Node.js updates are available on Windows servers. Here, update Node.js with the system\'s package manager (for example nvm install --lts, or apt), then use "Rebuild" in the CMS.');

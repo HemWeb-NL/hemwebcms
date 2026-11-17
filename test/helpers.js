@@ -19,7 +19,7 @@ function tmpDir(name) { return fs.mkdtempSync(path.join(os.tmpdir(), `hemweb-${n
 async function startServer(env = {}, { dataDir = tmpDir('data') } = {}) {
   const child = spawn(process.execPath, [path.join(TARGET, 'server.js')], {
     cwd: TARGET,
-    env: { ...process.env, HEMWEB_ROOT: TARGET, DATA_DIR: dataDir, PORT: '0', ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_ENV: 'test', ...env },
+    env: { ...process.env, HEMWEB_UPLOAD_DIR: '', HEMWEB_ROOT: TARGET, DATA_DIR: dataDir, PORT: '0', ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password, NODE_ENV: 'test', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';

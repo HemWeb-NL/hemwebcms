@@ -63,7 +63,7 @@ test('CI: a new Node.js is tested first, a new npm is installed and checked', as
     assert.ok(((await admin.get('/admin/api/notifications')).json.items || []).some((n) => /Node\.js .* failed the tests/.test(n.title)));
     assert.equal((await admin.get('/admin/api/security/maintenance')).json.job, null, 'nothing installed');
 
-    // fixed: the tests pass (with the new Node.js first on the PATH), and it is installed (here: not Windows, so it says so)
+    // fixed: the tests pass (with the new Node.js first on the PATH), and it is installed (in a test it never is: it says so)
     fs.writeFileSync(path.join(cms, 'test', 'node.test.js'), TEST(true));
     st = await round(true);
     assert.equal(st.state.runtime.status, 'pass', JSON.stringify(st.state.runtime));

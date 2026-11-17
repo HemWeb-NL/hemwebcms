@@ -1502,9 +1502,11 @@
       var busyLabel = function (b) {
         return App.t({ check: 'Looking for updates', download: 'Downloading: {}', packages: 'Preparing the tests: {}', npm: 'Trying npm: {}', tests: 'Testing: {}', install: 'Installing: {}' }[b.step] || 'Testing: {}', b.sha || '');
       };
-      // the console keeps what is open and where it was scrolled while the card is drawn again
-      var keep = $('.ci-console', box); if (keep) keep.remove();
-      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Automatic updates')) + '</h2>' + (r.busy ? chip(busyLabel(r.busy), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
+      // the card is drawn again every few seconds while it runs: only its top part; the console below it stays (what
+      // is open in it, and where it is scrolled)
+      var main = $('.ci-main', box);
+      if (!main) { box.innerHTML = '<div class="ci-main"></div>'; main = $('.ci-main', box); }
+      main.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Automatic updates')) + '</h2>' + (r.busy ? chip(busyLabel(r.busy), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
         '<p class="muted small">' + esc(App.t('Watches the CMS, the website, Node.js and npm. Everything that has an update is downloaded into its own folder and tested there together: the CMS’s tests and the website’s tests, with the new Node.js when there is one, and a new npm on the installed packages. Only when all of it passes is it installed, together, with one restart; then all tests run again on the live site. When something fails, nothing is installed and you get a notification.')) + '</p>' +
         (r.busy ? App.bar(r.busy.pct, busyLabel(r.busy), '', 'ci') : '') +
         '<div class="maint-vers">' + r.targets.map(row).join('') + '</div>' +
@@ -1513,10 +1515,9 @@
           '<label class="check"><input type="checkbox" id="ci-deploy"' + (st.deploy ? ' checked' : '') + '><span>' + esc(App.t('Install updates whose tests pass')) + '</span></label>' +
           '<label class="check"><input type="checkbox" id="ci-runtime"' + (st.runtime !== false ? ' checked' : '') + '><span>' + esc(App.t('Also Node.js and npm')) + '</span></label>' +
           '<label class="row small">' + esc(App.t('Every')) + ' <select id="ci-int">' + [2, 5, 15, 60].map(function (n) { return '<option value="' + n + '"' + (st.interval === n ? ' selected' : '') + '>' + n + ' min</option>'; }).join('') + '</select></label>' +
-          '<span class="right row"><button class="btn" id="ci-now"' + (r.busy ? ' disabled' : '') + '>' + I('refresh') + esc(App.t('Check now')) + '</button><button class="btn btn-ghost" id="ci-again"' + (r.busy ? ' disabled' : '') + '>' + esc(App.t('Test again')) + '</button></span></div>' +
-        '<div class="ci-console-slot"></div>';
-      var slot = $('.ci-console-slot', box);
-      if (r.console) { keep = keep || App.ciConsole(); slot.replaceWith(keep); App.ciConsole(keep, r.console); } else slot.remove();
+          '<span class="right row"><button class="btn" id="ci-now"' + (r.busy ? ' disabled' : '') + '>' + I('refresh') + esc(App.t('Check now')) + '</button><button class="btn btn-ghost" id="ci-again"' + (r.busy ? ' disabled' : '') + '>' + esc(App.t('Test again')) + '</button></span></div>';
+      var keep = $('.ci-console', box);
+      if (r.console) { if (!keep) { keep = App.ciConsole(); box.appendChild(keep); } App.ciConsole(keep, r.console); } else if (keep) keep.remove();
       App.sysHead(box, { installed: st.enabled ? App.t('On, every {} min', st.interval) : App.t('Off'), newest: '',
         note: r.targets.map(function (t) { var x = r.state[t] || {}; return x.checked_at ? App.t('Checked {}', App.date(x.checked_at)) : ''; }).filter(Boolean)[0] || '',
         state: r.busy ? chip(App.t('Running…'), 'info') : r.targets.some(function (t) { return (r.state[t] || {}).status === 'fail'; }) ? chip(App.t('Tests failed'), 'red') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off')),
@@ -1525,7 +1526,9 @@
       ['#ci-on', '#ci-deploy', '#ci-runtime', '#ci-int'].forEach(function (q) { $(q, box).addEventListener('change', save); });
       var go = function (force) { return function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/ci/run', { force: force }).then(function () { setTimeout(function () { App.ciCard(box); }, 1500); }).catch(App.fail)); }; };
       $('#ci-now', box).addEventListener('click', go(false)); $('#ci-again', box).addEventListener('click', go(true));
-      if (r.busy) tm = setTimeout(function () { App.ciCard(box); }, 2000);
+      // one refresh at a time for this card (a save or a click draws it again too)
+      clearTimeout(box._ciTimer);
+      if (r.busy) box._ciTimer = tm = setTimeout(function () { App.ciCard(box); }, 2000);
     }).catch(function () { box.hidden = true; });
   };
 
@@ -1544,9 +1547,13 @@
       var d = list.children[i];
       if (!d) {
         d = document.createElement('details'); d.className = 'ci-sec';
-        d.innerHTML = '<summary><span class="ci-st"></span><span class="ci-t" translate="no"></span><span class="ci-ms small muted"></span></summary><pre class="maint-log" translate="no"></pre>';
+        d.innerHTML = '<summary><span class="ci-st"></span><span class="ci-t" translate="no"></span><span class="ci-ms small muted"></span></summary><pre class="maint-log" translate="no" data-stick="1"></pre>';
         d.open = x.status === 'running' || x.status === 'fail';
         list.appendChild(d);
+        // the output follows the newest line, until you scroll up in it (and again when you scroll back down)
+        var p0 = $('pre', d);
+        p0.addEventListener('scroll', function () { p0.setAttribute('data-stick', p0.scrollHeight - p0.scrollTop - p0.clientHeight < 24 ? '1' : '0'); }, { passive: true });
+        d.addEventListener('toggle', function () { if (d.open && p0.getAttribute('data-stick') === '1') p0.scrollTop = p0.scrollHeight; });
       } else if (d.getAttribute('data-status') === 'running' && x.status !== 'running' && x.status !== 'fail' && !d.hasAttribute('data-touched')) d.open = false;
       if (x.status === 'fail' && d.getAttribute('data-status') !== 'fail') d.open = true;
       d.setAttribute('data-status', x.status);
@@ -1555,12 +1562,12 @@
       $('.ci-t', d).textContent = x.t ? App.t.apply(App, [x.t].concat(x.args || [])) : x.title;
       $('.ci-ms', d).textContent = dur(x.ms);
       var pre = $('pre', d), text = x.text || '';
-      if (pre.textContent !== text) {
-        var bottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
-        pre.textContent = text;
-        if (bottom) pre.scrollTop = pre.scrollHeight;
-      }
       pre.hidden = !text;
+      if (pre.textContent !== text) {
+        var top = pre.scrollTop;
+        pre.textContent = text;
+        pre.scrollTop = pre.getAttribute('data-stick') === '1' ? pre.scrollHeight : top;
+      }
     });
     while (list.children.length > (con.sections || []).length) list.removeChild(list.lastChild);
     return el;
