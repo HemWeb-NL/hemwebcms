@@ -209,13 +209,19 @@ function createApp() {
   return { app, api, ctx };
 }
 
-async function start({ port = config.PORT, log = console.log } = {}) {
+/**
+ * serve(app) (optional, from the launcher): the site's own server instead of plain HTTP, e.g. HTTPS with its own
+ * certificates → { server, port, host, also: [{ server, port, host }] (e.g. the HTTP → HTTPS redirect), url, close() }.
+ * The CMS's own requests to itself (tests, internal calls) then go to a plain HTTP listener on 127.0.0.1.
+ */
+async function start({ port = config.PORT, log = console.log, serve = null } = {}) {
   // an update of the website that did not start three times is undone before anything of it loads (modules/updates/site.js)
   require('./modules/updates/site').applyPending(log);
   // the setup wizard is only offered after the modules have started: a module may bring an existing site (its users)
   await prepare({ log, wizard: false });
   const { app, api, ctx } = createApp();
-  const server = http.createServer(app);
+  const own = typeof serve === 'function' ? serve(app) : null;
+  const server = own ? own.server : http.createServer(app);
   const io = live.attach(server, { allowedOrigins: [config.SITE_URL, (db.getSetting('site', {}) || {}).public_url].filter(Boolean), trust: app.get('trust proxy fn') });
   ctx.io = io;
   ctx.server = server; // modules with their own websockets (another socket.io path) or upgrade handlers
@@ -246,16 +252,22 @@ async function start({ port = config.PORT, log = console.log } = {}) {
   setInterval(() => { try { security.purgeSessions(); } catch {} }, 3600e3).unref();
 
   // after a restart without a service manager, the old copy may still hold the port for a moment
-  await new Promise((resolve, reject) => {
+  const listen = (srv, p, host) => new Promise((resolve, reject) => {
     const until = Date.now() + 30e3;
     const tryListen = () => {
       const onError = (e) => { if (e.code === 'EADDRINUSE' && process.env.HEMWEB_WAIT_FOR_PORT === '1' && Date.now() < until) setTimeout(tryListen, 500); else reject(e); };
-      server.once('error', onError);
-      server.listen(port, process.env.HOST || undefined, () => { server.removeListener('error', onError); resolve(); });
+      srv.once('error', onError);
+      srv.listen(p, host || undefined, () => { srv.removeListener('error', onError); resolve(); });
     };
     tryListen();
   });
-  require('./core/internal').setPort(server.address().port);
+  // the launcher's own listeners first (an HTTPS certificate is fetched over HTTP), then the site
+  for (const x of (own && own.also) || []) await listen(x.server, x.port, x.host);
+  await listen(server, own ? own.port : port, own ? own.host : process.env.HOST);
+  // the CMS's requests to itself: plain HTTP on this machine only (the site's own server may be HTTPS)
+  let local = null;
+  if (own) { local = http.createServer(app); await listen(local, 0, '127.0.0.1'); }
+  require('./core/internal').setPort((local || server).address().port);
   // a CMS update that was just installed: this version starts, so the update is done
   let updated = false;
   // a CMS update from git (modules/updates): its tests run after this start
@@ -266,7 +278,7 @@ async function start({ port = config.PORT, log = console.log } = {}) {
   if (updated && process.env.NODE_ENV !== 'test' && process.env.HEMWEB_TESTS_AFTER_UPDATE !== 'off') {
     setTimeout(() => { try { const t = require('./modules/tests'); t.runAll(t.AFTER_UPDATE).catch(() => {}); } catch (e) { log('[tests] ' + e.message); } }, 30e3).unref();
   }
-  log(`Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
+  log(own && own.url ? `Hemweb CMS ${config.CMS_VERSION} running on ${own.url} (port ${server.address().port}; admin: /admin)` : `Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
 
   let stopping = false;
   const shutdown = async (code = 0) => {
@@ -274,6 +286,9 @@ async function start({ port = config.PORT, log = console.log } = {}) {
     log('Saving open documents and shutting down…');
     try { await live.flushAll(); } catch {}
     io.close();
+    try { if (own && own.close) own.close(); } catch {}
+    for (const x of (own && own.also) || []) try { x.server.close(); } catch {}
+    if (local) local.close();
     server.close(() => { db.close(); process.exit(code); });
     setTimeout(() => process.exit(code), 3000).unref();
   };
