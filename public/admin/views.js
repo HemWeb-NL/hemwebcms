@@ -757,6 +757,8 @@
         return v;
       };
       var values = formValues(s);
+      // one theme on this site: nothing to choose
+      if (r[0].themes.length < 2) fields = fields.filter(function (f) { return f.name !== 'theme'; });
       return App.liveFields('form:settings', $('#st-form', c), fields, values, { avatars: '#st-people' }).then(function (f) {
         $('[data-save]').addEventListener('click', function (e) {
           var langsBefore = (s.languages || []).join(',');
@@ -1031,7 +1033,8 @@
         App.busy(ev.currentTarget, App.api('PUT', '/themes/preset', { preset: p.id }).then(function () { data.current = p.id; m.close(); draw(); App.toast(p.name + ' is now live on your site'); }).catch(App.fail));
       });
     });
-    return App.api('GET', '/themes').then(function (r) { data = r; draw(); });
+    // a theme with one look of its own and an editor (such as a site's own theme): the editor is the themes screen
+    return App.api('GET', '/themes').then(function (r) { data = r; if (r.editor && r.presets.length < 2) { location.replace('#/theme-editor'); return; } draw(); });
   } };
 })();
 
@@ -1186,7 +1189,9 @@
       var canSec = App.can('security.view');
       return Promise.all([App.api('GET', '/tests'), canSec ? App.api('GET', '/security/report?days=1').catch(function () { return null; }) : null]).then(function (rr) {
         var r = rr[0], sec = rr[1];
-        App.setTitle('Tests', '<button class="btn btn-red" id="t-all"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run all tests</button>');
+        // the complete report: every suite's newest results, the packages and security, the history (HTML, prints to PDF)
+        var rep = '/admin/api/tests/report?lang=' + encodeURIComponent(window.HemwebLang.get());
+        App.setTitle('Tests', '<a class="btn" href="' + esc(rep) + '" download title="' + esc(App.t('Every result of every test suite, the packages and security, and the history: one file that prints to PDF')) + '">' + I('download') + 'Download report</a><a class="btn btn-sm" href="' + esc(rep + '&format=json') + '" download title="' + esc(App.t('The same report as data (JSON)')) + '">JSON</a><button class="btn btn-red" id="t-all"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run all tests</button>');
         c.innerHTML = tabs('tests') + '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
           '<div class="grid tests-grid">' + r.suites.map(function (s) {
             var run = r.running && r.running.suite === s.id;

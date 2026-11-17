@@ -230,6 +230,26 @@ module.exports = {
       if (!r) return res.status(404).json({ error: 'Not found' });
       res.attachment(`test-${r.suite}-${r.id}.json`).type('json').send(JSON.stringify(r, null, 2));
     });
+    // the complete report: the newest run of every suite with every result, the packages and security, the history
+    // (report.js); ?format=json for the data, else one HTML file that prints to PDF
+    api.get('/tests/report', rbac.requirePerm(PERM), (req, res, next) => {
+      try {
+        const config = require('../../core/config'), site = db.getSetting('site', {}) || {};
+        const lang = String(req.query.lang || req.user.ui_lang || site.language || 'en').slice(0, 2);
+        const newest = (s) => row(d().prepare("SELECT * FROM test_runs WHERE suite = ? AND status != 'running' ORDER BY id DESC LIMIT 1").get(s), true);
+        const list = [...Object.keys(suites()), ...Object.keys(NAMES)].map((id) => ({ id, name: nameOf(id), run: newest(id) || null })).filter((x) => x.run || !NAMES[x.id]);
+        const gitSha = (dir) => { try { return require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).toString().trim(); } catch { return ''; } };
+        const upd = require('../updates/site');
+        const versions = { cms: { name: 'Hemweb CMS', version: config.CMS_VERSION, sha: gitSha(path.resolve(__dirname, '..', '..', '..')) }, site: upd.applies() ? upd.installed() : null, node: process.version };
+        const security = rbac.can(req.user, 'security.view') ? require('../security').report(30) : null;
+        const R = require('./report');
+        const data = R.data({ site: site.name || '', by: req.user.name || req.user.email, versions, suites: list, security,
+          history: d().prepare("SELECT * FROM test_runs WHERE status != 'running' ORDER BY id DESC LIMIT 50").all().map((r) => row(r)) });
+        const name = `test-report-${String(site.name || 'site').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site'}-${data.generated_at.slice(0, 10)}`;
+        if (req.query.format === 'json') return res.attachment(name + '.json').type('json').send(JSON.stringify(data, null, 2));
+        res.attachment(name + '.html').type('html').send(R.html(data, lang));
+      } catch (e) { next(e); }
+    });
     // { suite: 'unit' | 'functional' | 'crawler' }
     api.post('/tests/run', rbac.requirePerm(PERM), (req, res, next) => {
       try { res.status(202).json({ id: run(String(req.body?.suite || ''), { by: req.user.name || req.user.email, external: req.body?.external ?? settings().external }) }); } catch (e) { next(e); }

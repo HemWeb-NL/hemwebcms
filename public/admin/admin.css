@@ -456,6 +456,7 @@ dl.answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .theme-editor { display: grid; grid-template-columns: minmax(20rem, 26rem) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 .te-panel { max-height: calc(100vh - 8rem); overflow: auto; position: sticky; top: 1rem; }
 .te-panel .te-h { margin: 1.4rem 0 .3rem; padding-top: 1rem; border-top: 1px solid var(--line, #E1E4E8); }
+.te-panel .te-h--first { margin-top: 0; padding-top: 0; border-top: 0; }
 .te-panel .color-row { display: flex; gap: .4rem; align-items: center; }
 .te-panel .color-row input[type=color] { flex: none; width: 2.4rem; height: 2.2rem; padding: 2px; }
 .te-stage { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }

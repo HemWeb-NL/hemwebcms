@@ -121,7 +121,9 @@
   V['theme-editor'] = { title: 'Theme editor', render: function (c) {
     return App.api('GET', '/themes/custom').then(function (r) {
       var tokens = r.tokens, lastFx = null;
-      App.setTitle('Theme editor', '<div class="presence" id="te-people"></div><a class="btn" href="#/themes">' + I('back') + 'Themes</a>' + saveBtn(r.active ? 'Save' : 'Save and use on my site'));
+      // one look of its own (a site's own theme): no themes to choose from; the editor edits that look, and can put it back
+      var only = r.presets.length < 2 ? r.presets[0] : null;
+      App.setTitle(only ? 'Theme' : 'Theme editor', '<div class="presence" id="te-people"></div>' + (only ? '<button class="btn" id="te-reset" title="' + esc(App.t('Puts back the colours, fonts and sizes of {}; save to use them on your site', only.name)) + '">' + I('history') + 'Back to the original</button>' : '<a class="btn" href="#/themes">' + I('back') + 'Themes</a>') + saveBtn(r.active ? 'Save' : 'Save and use on my site'));
       c.innerHTML = '<div class="theme-editor"><div class="te-panel card" id="te-form"></div><div class="te-stage"><div class="row te-bar"><div class="seg" id="te-dev"><button class="on" data-w="100%">' + I('desktop') + '</button><button data-w="820px">' + I('tablet') + '</button><button data-w="400px">' + I('mobile') + '</button></div>' +
         '<select id="te-page" aria-label="Page to preview"></select><span class="grow"></span><span class="small muted" id="te-state"></span></div><div class="te-frame-wrap"><iframe id="te-frame" title="Preview of your site" src="/?cms_theme=' + (r.active ? 'custom' : esc(r.custom.base)) + '"></iframe></div><div class="card te-checks" id="te-checks"></div></div></div>';
       App.loadPageList().then(function (pages) {
@@ -132,10 +134,11 @@
       var head = function (t, sub) { return { name: '_' + t, type: 'html', html: '<h3 class="te-h">' + esc(t) + '</h3>' + (sub ? '<p class="small muted" style="margin:0 0 .5rem">' + esc(sub) + '</p>' : '') }; };
       // a theme with its own editor fields (presetsLib.EDITOR): those, after its colours
       var own = function () {
-        return [
+        var first = function (t, sub) { var h = head(t, sub); h.html = h.html.replace('class="te-h"', 'class="te-h te-h--first"'); return h; };
+        return (only ? [first('Colours', 'Empty = the theme’s own colour.')] : [
           { name: 'base', type: 'select', label: 'Start from a theme', options: r.presets.map(function (p) { return [p.id, p.name]; }), hint: 'Choosing another theme replaces the style choices below with that theme’s.' },
           head('Colours', 'Empty = the colour of the theme you start from.'),
-        ].concat(r.colors.map(function (x) { return colour(x[0], x[1]); })).concat(r.editor.map(function (f) {
+        ]).concat(r.colors.map(function (x) { return colour(x[0], x[1]); })).concat(r.editor.map(function (f) {
           if (f.heading) return head(f.heading);
           return { name: f.name, path: ['spec', f.name], type: f.type, label: f.label, options: f.options, hint: f.hint };
         }));
@@ -224,10 +227,16 @@
       }).then(function (f) {
         live = f.live;
         apply(live.state);
+        // back to the original: the theme's own colours, fonts and sizes (own CSS is kept); saving puts it on the site
+        var reset = $('#te-reset');
+        if (reset) reset.addEventListener('click', function () {
+          live.set(['base'], only.id).then(function () { return live.set(['spec'], Object.assign({}, only.spec, { colors: {}, css: (live.state.spec && live.state.spec.css) || '' })); })
+            .then(function () { App.toast(App.t('The original colours of {} are back: save to use them on your site', only.name)); }).catch(App.fail);
+        });
         $('[data-save]').addEventListener('click', function (e) {
           var st = f.data();
           App.busy(e.currentTarget, App.api('PUT', '/themes/custom', { custom: st }).then(function (x) {
-            f.saved(x.custom); App.toast('Your theme is saved and live on your site'); App.setTitle('Theme editor', undefined);
+            f.saved(x.custom); App.toast('Your theme is saved and live on your site'); App.setTitle(only ? 'Theme' : 'Theme editor', undefined);
             var b = $('[data-save]'); if (b) b.textContent = 'Save';
             $('#te-state').textContent = 'Saved';
           }).catch(App.fail));

@@ -48,9 +48,29 @@ test('tests in the CMS: unit, functional and the crawler finds a broken link', a
     assert.match(dl.headers.get('content-disposition'), /attachment; filename="test-crawler-\d+\.json"/);
     assert.equal((await admin.post('/admin/api/tests/run', { suite: 'nope' })).status, 400);
 
+    // the complete report: every suite with every test, the broken link among the problems, the packages and security
+    const rep = await admin.get('/admin/api/tests/report?lang=en');
+    assert.equal(rep.status, 200);
+    assert.match(rep.headers.get('content-type'), /text\/html/);
+    assert.match(rep.headers.get('content-disposition'), /attachment; filename="test-report-[a-z0-9-]+-\d{4}-\d\d-\d\d\.html"/);
+    const esc = (x) => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    for (const t of [...unit.results.results, ...fn.results.results]) assert.ok(rep.text.includes(esc(t.name)), t.name);
+    assert.match(rep.text, /Broken link to \/does-not-exist-123 \(404\)/);
+    assert.match(rep.text, /Packages and security/);
+    assert.match(rep.text, /<h1>Test report/);
+    assert.match((await admin.get('/admin/api/tests/report?lang=nl')).text, /<h1>Testrapport/);
+    const data = (await admin.get('/admin/api/tests/report?format=json')).json;
+    assert.deepEqual(data.suites.map((x) => [x.id, x.run.status]), [['unit', unit.status], ['functional', fn.status], ['crawler', 'fail']]);
+    assert.equal(data.suites[0].run.results.results.length, unit.results.results.length);
+    assert.equal(data.status, 'fail');
+    assert.ok(data.problems.some((x) => x.level === 'fail' && x.name === p.path && x.message === 'Broken link to /does-not-exist-123 (404)'));
+    assert.ok(Array.isArray(data.security.checks) && data.versions.cms.version);
+    assert.ok(data.history.length >= 3);
+
     const roles = (await admin.get('/admin/api/roles')).json.roles;
     await admin.post('/admin/api/users', { email: 'tests-ed@example.com', role_id: roles.find((x) => x.name === 'Editor').id, hash: await admin.hash('Editor-pass-444') });
     const ed = client(srv.base); await ed.login('tests-ed@example.com', 'Editor-pass-444');
     assert.equal((await ed.post('/admin/api/tests/run', { suite: 'unit' })).status, 403);
+    assert.equal((await ed.get('/admin/api/tests/report')).status, 403);
   } finally { await srv.stop(); }
 });
