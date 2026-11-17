@@ -1155,6 +1155,19 @@
     return p.total ? p.done + ' / ' + p.total + ' tests' : 'Running…';
   }
 
+  // a progress bar: pct 0…1, or null when how far is not known (a moving bar)
+  // key: the same bar drawn again (screens redraw while they poll) grows smoothly from where it was
+  var barsAt = {};
+  App.bar = function (pct, label, note, key) {
+    var ind = pct === null || pct === undefined, v = ind ? 0 : Math.round(Math.max(0, Math.min(1, pct)) * 100);
+    var from = !ind && key && barsAt[key] !== undefined && barsAt[key] <= v ? barsAt[key] : v;
+    if (key && !ind) barsAt[key] = v;
+    if (from !== v) setTimeout(function () { $$('.pbar > span[data-w]').forEach(function (el) { el.style.width = el.getAttribute('data-w') + '%'; el.removeAttribute('data-w'); }); }, 30);
+    return '<div class="pbar-wrap"><div class="pbar-text"><span>' + esc(label || '') + '</span>' + (ind ? '' : '<b>' + v + '%</b>') + '</div>' +
+      '<div class="pbar' + (ind ? ' ind' : '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="100"' + (ind ? '' : ' aria-valuenow="' + v + '"') + ' aria-label="' + esc(label || '') + '"><span style="width:' + (ind ? 35 : from) + '%"' + (from !== v ? ' data-w="' + v + '"' : '') + '></span></div>' +
+      (note ? '<div class="small muted pbar-note">' + esc(note) + '</div>' : '') + '</div>';
+  };
+
   V.tests = { title: 'Tests', render: function (c, id) {
     // one panel for the health of the site: the tests, and the packages and security (V.security) as a second tab
     var tabs = function (on) {
@@ -1168,10 +1181,9 @@
       return V.security.render($('#t-sec', c));
     }
     if (typeof id !== 'string' || !/^\d+$/.test(id)) id = null;
-    var timer = null, chain = [];
-    App.onLeave(function () { clearTimeout(timer); App.onEvent = null; c.removeEventListener('click', onClick); });
+    var timer = null;
+    App.onLeave(function () { clearTimeout(timer); App.onEvent = null; });
     App.onEvent = function (ev) { if (ev === 'tests:done') { if (id) detail(); else list(); } };
-    if (!id) c.addEventListener('click', onClick);
     if (id) return detail();
     return list();
 
@@ -1183,7 +1195,8 @@
       return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(App.t('Package vulnerabilities')) + '</h2>' + st + '</div>' +
         '<p class="small muted">' + esc(App.t('Known security problems in the packages of the CMS, the website and its modules (npm audit), checked every day.')) + '</p>' +
         (a ? '<p class="small">' + esc(App.t('{} vulnerable package(s)', total)) + (errs ? ' · ' + esc(App.t('{} not checked', errs)) : '') + '<br><span class="muted">' + esc(App.date(a.checked_at)) + '</span></p>' : '') +
-        '<div class="row"><button class="btn btn-sm btn-dark" id="t-audit"' + (sec.running || busy ? ' disabled' : '') + '>' + I('check') + 'Run</button><a class="btn btn-sm" href="#/tests/security">Results</a></div></div>';
+        (sec.running ? App.bar(null, App.t('Checking the packages…')) : '') +
+        '<div class="row"><a class="btn btn-sm" href="#/tests/security">Results</a></div></div>';
     }
     function list() {
       var canSec = App.can('security.view');
@@ -1191,14 +1204,18 @@
         var r = rr[0], sec = rr[1];
         // the complete report: every suite's newest results, the packages and security, the history (HTML, prints to PDF)
         var rep = '/admin/api/tests/report?lang=' + encodeURIComponent(window.HemwebLang.get());
-        App.setTitle('Tests', '<a class="btn" href="' + esc(rep) + '" download title="' + esc(App.t('Every result of every test suite, the packages and security, and the history: one file that prints to PDF')) + '">' + I('download') + 'Download report</a><a class="btn btn-sm" href="' + esc(rep + '&format=json') + '" download title="' + esc(App.t('The same report as data (JSON)')) + '">JSON</a><button class="btn btn-red" id="t-all"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run all tests</button>');
-        c.innerHTML = tabs('tests') + '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
+        var busy = !!(r.running || r.all), at = r.all ? r.all.index : -1;
+        // one button: the full suite (every suite after the other, and the packages), on the server: leaving this page does not stop it
+        App.setTitle('Tests', '<a class="btn" href="' + esc(rep) + '" download title="' + esc(App.t('Every result of every test suite, the packages and security, and the history: one file that prints to PDF')) + '">' + I('download') + 'Download report</a><a class="btn btn-sm" href="' + esc(rep + '&format=json') + '" download title="' + esc(App.t('The same report as data (JSON)')) + '">JSON</a><button class="btn btn-red" id="t-all"' + (busy ? ' disabled' : '') + '>' + I('check') + (busy ? 'Tests are running…' : 'Run the full test suite') + '</button>');
+        var top = r.all ? '<div class="card tests-progress">' + App.bar(r.all.pct, App.t('Full test suite: {} of {} · {}', at + 1, r.all.suites.length, App.t(r.all.names[at] || '')), App.t('Started by {} · {}', r.all.by === 'schedule' ? App.t('Nightly') : r.all.by, App.date(r.all.started_at)), 'tests-all') + '</div>'
+          : '';
+        c.innerHTML = tabs('tests') + top + '<p class="muted">Check that the site and the CMS work: the building blocks of the CMS, the site and the CMS used for real, and every page and link of the website. Tests that need content make their own and remove it again; nothing is mailed or paid.</p>' +
           '<div class="grid tests-grid">' + r.suites.map(function (s) {
-            var run = r.running && r.running.suite === s.id;
-            return '<div class="card test-suite"><div class="row"><h2 style="margin:0">' + esc(s.name) + '</h2>' + (run ? stChip('running') : s.last ? stChip(s.last.status) : chip('Not run yet')) + '</div>' +
+            var run = r.running && r.running.suite === s.id, waits = r.all && r.all.suites.indexOf(s.id) > at;
+            return '<div class="card test-suite' + (run ? ' is-running' : '') + '"><div class="row"><h2 style="margin:0">' + esc(s.name) + '</h2>' + (run ? stChip('running') : waits ? chip('Waiting', 'info') : s.last ? stChip(s.last.status) : chip('Not run yet')) + '</div>' +
               '<p class="small muted">' + esc(s.description) + '</p>' +
-              (run ? '<p class="small"><b>' + esc(progText(r.running.progress)) + '</b></p>' : s.last ? '<p class="small">' + esc(sumText(s.last)) + '<br><span class="muted">' + esc(App.date(s.last.started_at)) + ' · ' + esc(dur(s.last.ms || 0)) + '</span></p>' : '') +
-              '<div class="row"><button class="btn btn-sm btn-dark" data-run="' + s.id + '"' + (r.running ? ' disabled' : '') + '>' + I('check') + 'Run</button>' + (s.last && !run ? '<a class="btn btn-sm" href="#/tests/' + s.last.id + '">Results</a>' : '') + '</div></div>';
+              (run ? App.bar(r.running.pct, progText(r.running.progress), '', 'tests-' + s.id) : s.last ? '<p class="small">' + esc(sumText(s.last)) + '<br><span class="muted">' + esc(App.date(s.last.started_at)) + ' · ' + esc(dur(s.last.ms || 0)) + '</span></p>' : '') +
+              (s.last && !run ? '<div class="row"><a class="btn btn-sm" href="#/tests/' + s.last.id + '">Results</a></div>' : '') + '</div>';
           }).join('') + pkgCard(sec, r.running) + '</div>' +
           '<div class="grid-2" style="margin-top:1rem"><div class="card"><h2>History</h2>' + (r.runs.length ? '<table class="table"><thead><tr><th>When</th><th>Test</th><th>Result</th><th>By</th></tr></thead><tbody>' + r.runs.map(function (x) {
             return '<tr><td class="small"><a href="#/tests/' + x.id + '">' + esc(App.date(x.started_at)) + '</a></td><td>' + esc((r.suites.find(function (s) { return s.id === x.suite; }) || {}).name || x.suite_name || x.suite) + '</td><td>' + stChip(x.status) + '<div class="small muted">' + esc(sumText(x)) + '</div></td><td class="small">' + esc(x.by === 'schedule' ? 'Nightly' : x.by) + '</td></tr>';
@@ -1206,26 +1223,20 @@
           '<div class="card"><h2>Automatic</h2><label class="check"><input type="checkbox" id="t-nightly"' + (r.settings.nightly ? ' checked' : '') + '><span>Run all tests every night (around 03:00) and notify me when something fails</span></label>' +
           '<label class="check" style="margin-top:.7rem"><input type="checkbox" id="t-ext"' + (r.settings.external ? ' checked' : '') + '><span>The crawler also checks links to other websites</span></label></div></div>';
         tabClicks();
-        var audit = function () { return canSec ? App.api('POST', '/security/audit').catch(function () {}) : Promise.resolve(); };
-        $('#t-all').addEventListener('click', function () { chain = r.suites.map(function (s) { return s.id; }); audit().then(next); });
-        var ab = $('#t-audit', c); if (ab) ab.addEventListener('click', function (e) { App.busy(e.currentTarget, audit().then(function () { App.toast('Checking the packages. This takes a minute.', 'info'); list(); })); });
+        $('#t-all').addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/tests/run-all', {}).then(function () { App.toast('The full test suite is running. You can leave this page; you get a notification when something fails.', 'info'); list(); }).catch(App.fail)); });
         var save = function () { App.api('PUT', '/tests/settings', { nightly: $('#t-nightly').checked, external: $('#t-ext').checked }).then(function () { App.toast('Saved'); }).catch(App.fail); };
         $('#t-nightly').addEventListener('change', save); $('#t-ext').addEventListener('change', save);
         clearTimeout(timer);
-        if (r.running || (sec && sec.running)) timer = setTimeout(list, 1500);
-        else if (chain.length) next();
+        if (busy || (sec && sec.running)) timer = setTimeout(list, 1500);
       });
     }
-    function onClick(e) { var b = e.target.closest('[data-run]'); if (!b || b.disabled) return; b.disabled = true; start(b.getAttribute('data-run')); }
-    function start(suite) { return App.api('POST', '/tests/run', { suite: suite }).then(function () { list(); }).catch(function (e) { App.fail(e); list(); }); }
-    function next() { var s = chain.shift(); if (s) start(s); }
 
     function detail() {
       return App.api('GET', '/tests/runs/' + id).then(function (r) {
         var run = r.run, out = run.results || {}, name = run.suite_name || run.suite;
         App.setTitle(name, '<a class="btn" href="#/tests">' + I('back') + 'All tests</a>' + (run.status !== 'running' ? '<a class="btn" href="/admin/api/tests/runs/' + run.id + '/download">' + I('download') + 'Download</a><button class="btn btn-dark" id="t-again">' + I('refresh') + 'Run again</button>' : ''));
         var head = '<div class="row" style="margin-bottom:1rem">' + stChip(run.status) + '<span class="muted small">' + esc(App.date(run.started_at)) + ' · ' + esc(run.by === 'schedule' ? 'Nightly' : run.by) + (run.ms ? ' · ' + esc(dur(run.ms)) : '') + '</span></div>';
-        if (run.status === 'running') { c.innerHTML = head + '<div class="card"><p><b>' + esc(progText(r.progress)) + '</b></p></div>'; clearTimeout(timer); timer = setTimeout(detail, 1500); return; }
+        if (run.status === 'running') { c.innerHTML = head + '<div class="card">' + App.bar(r.pct, progText(r.progress), '', 'tests-' + run.suite) + '</div>'; clearTimeout(timer); timer = setTimeout(detail, 1500); return; }
         if (out.error) { c.innerHTML = head + '<div class="card"><p class="unsaved-note">' + esc(out.error) + '</p></div>'; }
         else if (run.suite === 'crawler') crawler(head, out);
         else tests(head, out);
@@ -1278,7 +1289,7 @@
   var waiting = false;
   App.waitForRestart = function (title) {
     if (waiting) return; waiting = true;
-    var m = App.modal(title || 'Restarting the server', '<p>The CMS saves open documents, stops and starts again. This page reloads by itself when the server is back.</p><p class="muted small" id="rs-status">Waiting for the server…</p>', { foot: '' });
+    var m = App.modal(title || 'Restarting the server', '<p>The CMS saves open documents, stops and starts again. This page reloads by itself when the server is back.</p>' + App.bar(null, App.t('Restarting')) + '<p class="muted small" id="rs-status">Waiting for the server…</p>', { foot: '' });
     var before = App.boot && App.boot.version, down = false, t0 = Date.now();
     (function poll() {
       fetch('/admin/api/version', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(); return r.json(); }).then(function (v) {
@@ -1307,6 +1318,7 @@
       };
       box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Continuous integration')) + '</h2>' + (r.busy ? chip(App.t('Testing {}…', short(r.busy.sha)), 'info') : st.enabled ? chip(App.t('On'), 'ok') : chip(App.t('Off'))) + '</div>' +
         '<p class="muted small">' + esc(App.t('Watches the main branch of the CMS and of the website. Every new commit is downloaded into its own folder and tested there (the website’s tests, and for the CMS also its own); only a commit whose tests pass is installed, after which the server restarts and all tests run again on the live site. A failed commit is not installed and you get a notification.')) + '</p>' +
+        (r.busy ? App.bar(r.busy.pct, App.t({ download: 'Downloading: {} ({})', packages: 'Installing packages: {} ({})', tests: 'Testing: {} ({})' }[r.busy.step] || 'Testing: {} ({})', r.busy.target === 'site' ? App.t('Website') : 'Hemweb CMS', short(r.busy.sha)), '', 'ci') : '') +
         '<div class="maint-vers">' + r.targets.map(row).join('') + '</div>' +
         '<div class="row" style="flex-wrap:wrap;gap:1rem">' +
           '<label class="check"><input type="checkbox" id="ci-on"' + (st.enabled ? ' checked' : '') + '><span>' + esc(App.t('Watch the branches')) + '</span></label>' +
@@ -1317,7 +1329,7 @@
       ['#ci-on', '#ci-deploy', '#ci-int'].forEach(function (q) { $(q, box).addEventListener('change', save); });
       var go = function (force) { return function (e) { App.busy(e.currentTarget, App.api('POST', '/updates/ci/run', { force: force }).then(function () { setTimeout(function () { App.ciCard(box); }, 1500); }).catch(App.fail)); }; };
       $('#ci-now', box).addEventListener('click', go(false)); $('#ci-again', box).addEventListener('click', go(true));
-      if (r.busy) tm = setTimeout(function () { App.ciCard(box); }, 3000);
+      if (r.busy) tm = setTimeout(function () { App.ciCard(box); }, 2000);
     }).catch(function () { box.hidden = true; });
   };
 
@@ -1337,6 +1349,7 @@
       box.innerHTML = '<div class="row"><h2 style="margin:0">' + (site ? esc(App.t('Website updates')) + ' <span class="muted small" translate="no">' + esc(u.installed.name || '') + '</span>' : 'CMS updates') + '</h2>' + (j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet')) + '</div>' +
         (site ? '<p class="muted small">Updates the website to the newest version in its repository (git, fast-forward only), installs its packages when they changed, and restarts the server. If the new version does not start, the previous one is put back by itself.</p>' + (u.installed.dirty && u.installed.dirty.length ? '<p class="unsaved-note">' + esc(App.t('Files on the server have changes that are not in git: {}. Commit and push them, or undo them, before updating.', u.installed.dirty.slice(0, 6).join(', '))) + '</p>' : '')
           : '<p class="muted small">Updates the CMS to the newest version in its repository: the new version is built, tried on a copy of this site, and installed when the server restarts. Your content, settings, uploads, own themes and modules are kept, and the previous version stays available to go back to.</p>') +
+        (j ? App.bar(j.pct, j.step === 'starting' ? App.t('Starting…') : j.step, '', 'upd-' + (kind || 'cms')) : u.job && u.job.restarting ? App.bar(null, App.t('Restarting')) : '') +
         // packages that wait for the next start, or failed then (src/core/preflight.js)
         (function (pk) {
           if (!pk) return '';

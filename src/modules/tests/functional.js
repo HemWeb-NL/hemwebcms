@@ -32,6 +32,17 @@ function tidy() {
   try { db().prepare(`DELETE FROM notifications WHERE args LIKE '%${MARK}%' OR title LIKE '%${MARK}%'`).run(); } catch {}
   try { db().prepare(`DELETE FROM security_log WHERE email LIKE 'cms-self-test-%'`).run(); } catch {}
 }
+// first: what an earlier run left behind when it was stopped halfway (the server restarted during the tests)
+test('CMS', 'Nothing is left from an earlier self-test', async (c) => {
+  const like = (sql, ...a) => { try { return db().prepare(sql).all(...a); } catch { return []; } };
+  let n = 0;
+  for (const r of like('SELECT id FROM pages WHERE title LIKE ?', MARK + '%')) if ((await c.api('DELETE', `/pages/${r.id}`)).status < 300) n++;
+  for (const r of like('SELECT key FROM fixed_blocks WHERE name LIKE ?', MARK + '%')) if ((await c.api('DELETE', `/fixed/${encodeURIComponent(r.key)}`)).status < 300) n++;
+  for (const r of like('SELECT id FROM forms WHERE name LIKE ?', MARK + '%')) if ((await c.api('DELETE', `/forms/${r.id}`)).status < 300) n++;
+  for (const r of like("SELECT id FROM users WHERE email LIKE 'cms-self-test-%'")) if ((await c.api('DELETE', `/users/${r.id}`)).status < 300) n++;
+  tidy();
+  return n ? `${n} left-over test item(s) removed` : '';
+});
 // a temporary user that signs in like a person, for the tests of sign-in, sessions and permissions
 async function withUser(c, roleName, fn) {
   const s = require('../../core/security');

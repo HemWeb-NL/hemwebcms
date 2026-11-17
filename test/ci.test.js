@@ -9,7 +9,8 @@ const { execFileSync } = require('child_process');
 const { startServer, client, tmpDir, TARGET, wait } = require('./helpers');
 
 const g = (args, cwd) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).toString().trim();
-const TEST = (ok) => `const { test } = require('node:test'); const assert = require('node:assert');\ntest('the site works', () => { assert.equal(${ok ? 1 : 2}, 1); });\n`;
+// the site's tests use a package of the site: the installed packages are used in the test folder
+const TEST = (ok) => `const { test } = require('node:test'); const assert = require('node:assert');\ntest('the site works', () => { assert.equal(require('ci-marker'), 'installed'); assert.equal(${ok ? 1 : 2}, 1); });\n`;
 
 test('CI: a new commit is tested first; only a passing one is installed', async () => {
   const work = tmpDir('ci-work'), bare = tmpDir('ci-repo') + '.git', root = tmpDir('ci-root');
@@ -21,13 +22,17 @@ test('CI: a new commit is tested first; only a passing one is installed', async 
   fs.rmSync(root, { recursive: true, force: true });
   g(['clone', '-q', bare, root]);
   fs.cpSync(path.join(TARGET, 'themes'), path.join(root, 'themes'), { recursive: true });
-  fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\nthemes/\ndata/\n');
+  fs.appendFileSync(path.join(root, '.git', 'info', 'exclude'), '\nthemes/\ndata/\nnode_modules/\n');
+  fs.mkdirSync(path.join(root, 'node_modules', 'ci-marker'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'node_modules', 'ci-marker', 'index.js'), "module.exports = 'installed';");
+  fs.writeFileSync(path.join(root, 'node_modules', 'ci-marker', 'package.json'), '{"name":"ci-marker","version":"1.0.0"}');
   const v1 = g(['rev-parse', 'HEAD'], root);
   const dataDir = path.join(root, 'data');
   const env = { HEMWEB_ROOT: root, DATA_DIR: dataDir, PUBLIC_DIR: path.join(TARGET, 'public'), HEMWEB_NPM: path.join(__dirname, 'fixtures', 'fake-npm.js'), HEMWEB_SUPERVISED: '1' };
+  const pcts = [];   // the progress bar while a commit is tested
   const runCi = async (admin) => {
     assert.equal((await admin.post('/admin/api/updates/ci/run', {})).status, 202);
-    let st; for (let i = 0; i < 300; i++) { await wait(200); st = (await admin.get('/admin/api/updates/ci')).json; if (!st.busy && st.state.site && st.state.site.tested_at) break; }
+    let st; for (let i = 0; i < 300; i++) { await wait(200); st = (await admin.get('/admin/api/updates/ci')).json; if (st.busy) pcts.push(st.busy.pct); if (!st.busy && st.state.site && st.state.site.tested_at) break; }
     return st;
   };
 
@@ -42,6 +47,7 @@ test('CI: a new commit is tested first; only a passing one is installed', async 
     const st = await runCi(admin);
     assert.equal(st.state.site.tested, broken);
     assert.equal(st.state.site.status, 'fail');
+    assert.ok(pcts.every((x) => typeof x === 'number' && x >= 0 && x <= 1), pcts.join());
     assert.equal(g(['rev-parse', 'HEAD'], root), v1, 'a failed commit is not installed');
     const run = (await admin.get(`/admin/api/tests/runs/${st.state.site.run}`)).json.run;
     assert.equal(run.suite_name, 'CI: the website');
@@ -58,6 +64,8 @@ test('CI: a new commit is tested first; only a passing one is installed', async 
     assert.equal(st2.state.site.status, 'pass');
     await exited;
     assert.equal(g(['rev-parse', 'HEAD'], root), fixed, 'exactly the tested commit is installed');
+    assert.equal(fs.readFileSync(path.join(root, 'node_modules', 'ci-marker', 'index.js'), 'utf8'), "module.exports = 'installed';", 'the installed packages are left as they are');
+    assert.ok(!fs.existsSync(path.join(dataDir, 'ci', 'site')), 'the test folder is removed');
   } finally { if (srv.child.exitCode === null) await srv.stop(); }
 
   // after the restart: nothing new to test

@@ -87,14 +87,15 @@ async function check() {
 }
 
 // ---------- the update job ----------
-const view = () => job && { id: job.id, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-25000), restarting: job.restarting };
+const view = () => job && { id: job.id, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-25000), restarting: job.restarting, pct: job.finished ? (job.state === 'done' ? 1 : job.pct) : job.pct };
 function newJob(by) {
   if (job && !job.finished) throw err(409, 'An update is already running');
-  job = { id: crypto.randomBytes(6).toString('hex'), by, state: 'running', step: 'starting', log: '', started: new Date().toISOString(), finished: null, error: null, result: null, restarting: false };
+  job = { id: crypto.randomBytes(6).toString('hex'), by, state: 'running', step: 'starting', log: '', started: new Date().toISOString(), finished: null, error: null, result: null, restarting: false, pct: 0 };
   return job;
 }
 const add = (s) => { job.log += s; if (job.log.length > 400e3) job.log = job.log.slice(-200e3); };
-const step = (s) => { job.step = s; add(`\n▸ ${s}\n`); };
+// pct: how far the update is (0…1), for the progress bar
+const step = (s, pct) => { job.step = s; if (pct !== undefined) job.pct = pct; add(`\n▸ ${s}\n`); };
 const finish = (state, result, error) => {
   Object.assign(job, { state, result: result || null, error: error || null, finished: new Date().toISOString() });
   db.setSetting('cms_update_last', { state, by: job.by, step: job.step, error: job.error, result: job.result, started: job.started, finished: job.finished, log: job.log.slice(-30000) });
@@ -155,7 +156,7 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
     const m = mode();
     if (m === 'git' || (m === 'external' && codeGit())) {
       const cwd = m === 'git' ? config.ROOT : CODE_DIR;
-      step('Updating the source (git pull)');
+      step('Updating the source (git pull)', 0.2);
       const before = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
       const exact = sha && /^[0-9a-f]{7,40}$/.test(sha);
       const p = exact ? await git(['fetch', 'origin', s.branch], { cwd, token: s.token, log: add }) : await git(['pull', '--ff-only', 'origin', s.branch], { cwd, token: s.token, log: add });
@@ -166,7 +167,7 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
       const changed = before !== after && /(^|\n)(package\.json|package-lock\.json)\s*(\n|$)/.test((await git(['diff', '--name-only', before, after], { cwd })).out);
       if (changed) {
         require('../../core/preflight').queue({ dir: cwd, args: ['install', '--ignore-scripts', '--no-audit', '--no-fund'], by, reason: 'CMS update' });
-        step('The packages changed: they are installed when the server starts again');
+        step('The packages changed: they are installed when the server starts again', 0.9);
       } else add('The packages did not change.\n');
       finish('done', { mode: m, restart: true, packages: changed });
       // the tests run once the new code has started (src/app.js)
@@ -179,27 +180,27 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
     const id = Date.now().toString(36), dir = path.join(WORK(), 'src-' + id);
     fs.rmSync(WORK() + '/staged-old', { recursive: true, force: true });
     for (const f of fs.existsSync(WORK()) ? fs.readdirSync(WORK()) : []) if (f.startsWith('src-')) fs.rmSync(path.join(WORK(), f), { recursive: true, force: true });
-    step(`Downloading ${s.repo} (${s.branch})`);
+    step(`Downloading ${s.repo} (${s.branch})`, 0.03);
     const sha = await download(s, dir);
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     add(`Version ${pkg.version} · ${sha.slice(0, 10)}\n`);
     if (migrator.cmpVersion(pkg.version, config.CMS_VERSION) < 0 && !allowOlder) throw new Error(`The repository has version ${pkg.version}, older than the installed ${config.CMS_VERSION}: not installed`);
     if (!fs.existsSync(path.join(dir, 'build', 'build.js'))) throw new Error('This is not a Hemweb CMS repository (build/build.js is missing)');
-    step('Installing the build tools (npm ci)');
+    step('Installing the build tools (npm ci)', 0.12);
     let r = await npm([fs.existsSync(path.join(dir, 'package-lock.json')) ? 'ci' : 'install', '--ignore-scripts', '--no-audit', '--no-fund'], dir, 20 * 60e3, add);
     if (r.code !== 0) throw new Error('Installing the build tools failed');
-    step('Building the new version (minified and obfuscated)');
+    step('Building the new version (minified and obfuscated)', 0.4);
     r = await npm(['run', 'build'], dir, 20 * 60e3, add);
     const dist = path.join(dir, 'dist');
     if (r.code !== 0 || !fs.existsSync(path.join(dist, 'server.js'))) throw new Error('The build failed');
-    step('Installing the packages of the new version');
+    step('Installing the packages of the new version', 0.6);
     r = await npm(['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], dist, 20 * 60e3, add);
     if (r.code !== 0) throw new Error('Installing the packages failed');
     const bad = require('../security/maintenance').verifyCms(dist);
     if (bad) throw new Error('The packages of the new version do not load: ' + bad);
-    step('Trial start of the new version on a copy of the site');
+    step('Trial start of the new version on a copy of the site', 0.8);
     await trial(dist);
-    step('Ready: the new version is installed when the CMS restarts');
+    step('Ready: the new version is installed when the CMS restarts', 0.97);
     const staged = { state: 'staged', staged: dist, from: config.CMS_VERSION, to: pkg.version, sha, by, prepared_at: new Date().toISOString() };
     fs.writeFileSync(updater.paths().file, JSON.stringify(staged, null, 2));
     // remove the build tools; keep only what is installed

@@ -266,7 +266,19 @@ async function start({ port = config.PORT, log = console.log, serve = null } = {
   await listen(server, own ? own.port : port, own ? own.host : process.env.HOST);
   // the CMS's requests to itself: plain HTTP on this machine only (the site's own server may be HTTPS)
   let local = null;
-  if (own) { local = http.createServer(app); await listen(local, 0, '127.0.0.1'); }
+  if (own) {
+    local = http.createServer(app);
+    // live editing on this listener too (the tests check it here): the same socket.io server, and its client file
+    // (requests under /socket.io/ go to the engine, then its client file is served in front of that, as socket.io does)
+    try {
+      const eng = io.engine, under = io.path().replace(/\/$/, '') + '/', rest = local.listeners('request').slice();
+      local.removeAllListeners('request');
+      local.on('request', (req, res) => { if (req.url.startsWith(under)) eng.handleRequest(req, res); else for (const h of rest) h.call(local, req, res); });
+      local.on('upgrade', (req, socket, head) => { if (req.url.startsWith(under)) eng.handleUpgrade(req, socket, head); else socket.destroy(); });
+      if (typeof io.attachServe === 'function') io.attachServe(local);
+    } catch (e) { log('[live] ' + e.message); }
+    await listen(local, 0, '127.0.0.1');
+  }
   require('./core/internal').setPort((local || server).address().port);
   // a CMS update that was just installed: this version starts, so the update is done
   let updated = false;

@@ -68,6 +68,7 @@ test('Website update: check, update from the repository, refuse local changes, r
     // the update: fast-forward to the new version, waiting for the next start
     job = await run();
     assert.equal(job.state, 'done', job.log);
+    assert.equal(job.pct, 1, 'the progress bar is full');
     assert.equal(fs.readFileSync(path.join(root, 'page.txt'), 'utf8'), 'version 2');
     assert.equal(g(['rev-parse', 'HEAD'], root), v2);
     const pending = JSON.parse(fs.readFileSync(path.join(dataDir, 'site-update', 'pending.json'), 'utf8'));

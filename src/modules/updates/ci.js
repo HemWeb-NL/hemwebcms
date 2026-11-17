@@ -25,7 +25,7 @@ const DEFAULTS = { enabled: false, interval: 5, deploy: true };
 const settings = () => ({ ...DEFAULTS, ...(db.getSetting('ci', {}) || {}) });
 const state = () => db.getSetting('ci_state', {}) || {};
 const setState = (k, v) => db.setSetting('ci_state', { ...state(), [k]: { ...(state()[k] || {}), ...v } });
-let busy = null;   // { target, sha, step }
+let busy = null;   // { target, sha, step, pct (0…1, for the progress bar) }
 
 function saveSettings(b) {
   const next = { ...settings(), enabled: !!b.enabled, deploy: b.deploy !== false, interval: Math.max(2, Math.min(240, Number(b.interval) || DEFAULTS.interval)) };
@@ -47,13 +47,34 @@ function targets() {
 function siteTests() {
   const root = path.resolve(config.ROOT);
   const m = require('../../core/modules').list().find((x) => x.tests && x.tests.dir && path.resolve(x.tests.dir) === root);
-  return m ? { ...m.tests, name: m.name } : { dir: root, files: ['test'], name: 'Website' };
+  return m ? { ...m.tests, name: m.name, id: m.id } : { dir: root, files: ['test'], name: 'Website' };
 }
 
-async function npmInstall(dir, log) {
+// The packages of a commit, from the ones installed now (live: the folder of the running CMS or site). The same lock
+// file: the installed packages are used as they are (a link, nothing is installed); changed packages: a copy of the
+// installed ones, and npm installs only what changed. So native packages (better-sqlite3, sharp) are never built from
+// source here: that needs build tools (Python, a compiler) a server does not have.
+async function npmInstall(dir, live, log) {
   const { npm } = require('../security/npm');
-  const lock = fs.existsSync(path.join(dir, 'package-lock.json'));
-  return npm([lock ? 'ci' : 'install', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
+  const mods = path.join(live, 'node_modules'), here = path.join(dir, 'node_modules');
+  const read = (d, f) => { try { return fs.readFileSync(path.join(d, f), 'utf8'); } catch { return null; } };
+  const same = (f) => read(dir, f) === read(live, f);
+  if (fs.existsSync(mods)) {
+    if (same('package.json') && same('package-lock.json')) {
+      fs.symlinkSync(mods, here, 'junction');
+      log('The packages did not change: the installed packages are used.\n');
+      return { code: 0, out: '' };
+    }
+    log('The packages changed: npm installs what changed, on a copy of the installed packages.\n');
+    fs.cpSync(mods, here, { recursive: true, verbatimSymlinks: true });
+  }
+  return npm(['install', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
+}
+// removes a test folder; its node_modules may be a link to the installed packages, which stay
+function clean(dir) {
+  const here = path.join(dir, 'node_modules');
+  try { if (fs.lstatSync(here).isSymbolicLink()) { try { fs.unlinkSync(here); } catch { fs.rmdirSync(here); } } } catch {}
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 /** Tests one commit of one target in its own folder; { status, run, sha }. */
@@ -61,34 +82,38 @@ async function test(target, by) {
   const t = target === 'site' ? site() : cms();
   const s = target === 'site' ? site().fullSettings() : cms().fullSettings();
   const dir = path.join(WORK(), target);
-  fs.rmSync(dir, { recursive: true, force: true });
+  clean(dir);
   fs.mkdirSync(WORK(), { recursive: true });
   let log = '';
   const add = (x) => { log = (log + x).slice(-20000); };
-  busy = { target, step: 'download' };
+  busy = { target, step: 'download', pct: 0.02 };
   const c = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, dir], { token: s.token, log: add, timeout: 15 * 60e3 });
   if (c.code !== 0) throw new Error('Downloading failed: ' + c.out.trim().split('\n').slice(-2).join(' '));
   const sha = (await git(['rev-parse', 'HEAD'], { cwd: dir })).out.trim();
-  busy = { target, sha, step: 'packages' };
+  busy = { target, sha, step: 'packages', pct: 0.08 };
   const tests = require('../tests');
   const r = await tests.record(`ci:${target}`, `CI · ${sha.slice(0, 7)}`, async (progress) => {
-    const inst = await npmInstall(dir, add);
+    const inst = await npmInstall(dir, target === 'site' ? path.resolve(config.ROOT) : CODE_DIR, add);
     if (inst.code !== 0) return { summary: { failed: 1 }, error: 'Installing the packages failed:\n' + inst.out.slice(-1500), results: [] };
-    busy = { target, sha, step: 'tests' };
+    busy = { target, sha, step: 'tests', pct: 0.2 };
     const runs = [];
+    // the progress of each part, estimated from how many tests it had last time
+    const siteEst = tests.estimate(siteTests().id ? 'module:' + siteTests().id : 'ci:site') || tests.estimate('ci:site');
+    const parts = target === 'site' || !site().applies() ? 1 : 2;
+    const part = (i, est) => (p) => { progress(p); if (busy) busy.pct = 0.2 + 0.78 * ((i + tests.fraction(p, est)) / parts); };
     if (target === 'site') {
-      runs.push(['', await tests.runNodeTests({ ...siteTests(), dir, env: { ...(siteTests().env || {}), HEMWEB_CMS: CODE_DIR } }, progress)]);
+      runs.push(['', await tests.runNodeTests({ ...siteTests(), dir, env: { ...(siteTests().env || {}), HEMWEB_CMS: CODE_DIR } }, part(0, siteEst))]);
     } else {
-      runs.push(['CMS · ', await tests.runNodeTests({ dir, files: ['test'], name: 'Hemweb CMS' }, progress)]);
+      runs.push(['CMS · ', await tests.runNodeTests({ dir, files: ['test'], name: 'Hemweb CMS' }, part(0, Math.max(0, tests.estimate('ci:cms') - (parts > 1 ? siteEst : 0))))]);
       // the website on the new CMS
-      if (site().applies()) runs.push(['Website · ', await tests.runNodeTests({ ...siteTests(), env: { ...(siteTests().env || {}), HEMWEB_CMS: dir } }, progress)]);
+      if (site().applies()) runs.push(['Website · ', await tests.runNodeTests({ ...siteTests(), env: { ...(siteTests().env || {}), HEMWEB_CMS: dir } }, part(1, siteEst))]);
     }
     const results = runs.flatMap(([prefix, o]) => (o.results || []).map((x) => ({ ...x, group: prefix + x.group })));
     const errors = runs.map(([, o]) => o.error).filter(Boolean);
     const n = (st) => results.filter((x) => x.status === st).length;
     return { summary: { total: results.length, passed: n('pass'), failed: n('fail') + errors.length, warnings: n('warn'), skipped: n('skip') }, results, ...(errors.length ? { error: errors.join('\n') } : {}) };
   });
-  fs.rmSync(dir, { recursive: true, force: true });
+  clean(dir);
   void t;
   return { sha, ...r };
 }

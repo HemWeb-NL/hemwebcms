@@ -595,3 +595,19 @@ dl.answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* image fields in panels and forms: drop a file on them */
 .img-field.drop-over { outline: 2px dashed var(--red); outline-offset: 3px; background: #fff5f5; border-radius: 8px; }
 .img-field.uploading { opacity: .55; pointer-events: none; }
+
+/* progress bars (App.bar): tests, updates, continuous integration, restarts */
+.pbar-wrap { margin: .65rem 0; }
+.pbar-text { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; font-size: .85rem; margin-bottom: .35rem; }
+.pbar-text span { min-width: 0; overflow-wrap: anywhere; }
+.pbar-text b { font-variant-numeric: tabular-nums; }
+.pbar { position: relative; height: 8px; border-radius: 99px; background: var(--slab-2); overflow: hidden; }
+.pbar > span { display: block; height: 100%; border-radius: inherit; background: var(--red); transition: width .8s ease; }
+.pbar.ind > span { position: absolute; top: 0; animation: pbar-ind 1.4s ease-in-out infinite; }
+@keyframes pbar-ind { from { left: -35%; } to { left: 100%; } }
+.pbar-note { margin-top: .3rem; }
+.tests-progress { margin-bottom: 1rem; }
+.tests-progress .pbar { height: 10px; }
+.tests-progress .pbar-wrap { margin: 0; }
+.test-suite.is-running { border-color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .pbar > span { transition: none; } .pbar.ind > span { animation: none; left: 0; width: 100% !important; opacity: .35; } }

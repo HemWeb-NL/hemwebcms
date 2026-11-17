@@ -17,7 +17,7 @@ const UA = 'HemwebCMS-Crawler/1.0 (+site check)';
 const decode = (s) => String(s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
 async function crawl({ base, maxPages = 400, external = false, onProgress = () => {}, signal } = {}) {
-  const site = db.getSetting('site', {}) || {};
+  let site = {}; try { site = db.getSetting('site', {}) || {}; } catch { /* a database without settings */ }
   const own = new Set([base, site.public_url, config.SITE_URL].filter(Boolean).map((u) => { try { return new URL(u).origin; } catch { return null; } }).filter(Boolean));
   const https = /^https:/.test(site.public_url || config.SITE_URL || '');
   const pages = new Map();     // path → result
@@ -54,18 +54,18 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
 
   async function get(p, method = 'GET', jar = shared) {
     const t0 = Date.now();
-    let url = base + p, hops = 0, r;
+    let url = base + p, hops = 0, r, away = null;
     for (;;) {
       r = await fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*', ...(jar.size ? { Cookie: cookie(jar) } : {}) }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
       keep(r, jar);
       if (r.status >= 300 && r.status < 400 && r.headers.get('location') && hops < 5) {
         const next = new URL(r.headers.get('location'), url);
-        if (!own.has(next.origin)) break;
+        if (!own.has(next.origin)) { away = next.href; break; }
         url = base + next.pathname + next.search; hops++; continue;
       }
       break;
     }
-    return { r, ms: Date.now() - t0, hops, finalPath: url.slice(base.length) };
+    return { r, ms: Date.now() - t0, hops, finalPath: url.slice(base.length), away };
   }
 
   // a tag's attributes, quoted or not and in any order (minified HTML too): <meta content=x name=viewport>
@@ -89,6 +89,8 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     else if (x.hops) res.redirect = x.finalPath;
     const type = x.r.headers.get('content-type') || '';
     if (res.status >= 400) { issue('error', `Answers ${res.status}`); await x.r.arrayBuffer().catch(() => {}); return res; }
+    // a link that leads to another site (signing in with Google, a payment): that site's page, not one of this site
+    if (x.away) { res.redirect = x.away.split('?')[0]; res.offsite = true; await x.r.arrayBuffer().catch(() => {}); return res; }
     if (!/text\/html/.test(type)) { res.file = true; await x.r.arrayBuffer().catch(() => {}); return res; }
     const html = await x.r.text();
     res.bytes = Buffer.byteLength(html);
@@ -104,7 +106,8 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     // not for search engines, or another address of the same page: no duplicate-title warning
     res.noindex = /noindex/i.test((meta('robots') || {}).content || '');
     const canon = tags(html, 'link').find((a) => /(^|\s)canonical(\s|$)/i.test(a.rel || '') && a.href);
-    if (canon) { const l = internal(canon.href, base + p); if (l && l.path !== undefined) res.canonical = l.path.replace(/\/$/, '') || '/'; }
+    // its path, also when the canonical address has the public host name (the crawler visits the site on this machine)
+    if (canon) { try { const u = new URL(decode(canon.href), base + p); res.canonical = (u.pathname.replace(/\/$/, '') || '/') + u.search; } catch {} }
     const h1 = (html.match(/<h1[\s>]/gi) || []).length;
     if (!h1) issue('warn', 'No main heading (<h1>)'); else if (h1 > 1) issue('info', `${h1} main headings (<h1>)`);
     const noAlt = tags(html, 'img').filter((a) => !('alt' in a)).length;
@@ -172,8 +175,10 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   for (const [u, v] of externals) if (v.status !== null && (v.status >= 400 || v.status === 0)) for (const from of v.from) { const src = byPath.get(from); if (src) src.issues.push({ level: 'warn', text: `Link to another site does not work: ${u.slice(0, 150)} (${v.status || 'no answer'})` }); }
   // duplicate titles
   const titles = new Map();
-  for (const r of list) if (r.title && !r.file && r.status < 300 && !r.noindex) { if (!titles.has(r.title)) titles.set(r.title, []); titles.get(r.title).push(r); }
-  for (const [, rs] of titles) if (new Set(rs.map((r) => r.canonical || r.path)).size > 1) for (const r of rs) r.issues.push({ level: 'warn', text: `Same title as ${rs.filter((x) => x !== r).map((x) => x.path).slice(0, 3).join(', ')}` });
+  // one page under several addresses (a redirect, or its canonical address) is one page
+  const same = (r) => r.canonical || (r.redirect && !r.offsite ? r.redirect.replace(/\/$/, '') || '/' : r.path);
+  for (const r of list) if (r.title && !r.file && !r.offsite && r.status < 300 && !r.noindex) { if (!titles.has(r.title)) titles.set(r.title, []); titles.get(r.title).push(r); }
+  for (const [, rs] of titles) if (new Set(rs.map(same)).size > 1) for (const r of rs) r.issues.push({ level: 'warn', text: `Same title as ${rs.filter((x) => x !== r).map((x) => x.path).slice(0, 3).join(', ')}` });
   // published pages no link points to
   for (const r of list) if (r.path !== '/' && !(linkedFrom.get(r.path) || new Set()).size && !r.file) r.issues.push({ level: 'info', text: 'No link on the site points to this page' });
 

@@ -59,7 +59,9 @@ function runNodeTests(t, onProgress = () => {}) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         let x; try { x = JSON.parse(line); } catch { continue; }
         if (x.file) seenFiles.add(x.file);
-        if (x.t === 'start') { current = x.name; } else results.push({ group: groupOf(x.file), name: x.name, status: x.status, ms: x.ms, message: String(x.message || '').replace(ANSI, '') });
+        // a whole file (it did not load, or its process stopped) is named by its path: shown relative to the module
+        const name = x.name && path.isAbsolute(x.name) ? path.relative(dir, x.name) : x.name;
+        if (x.t === 'start') { current = name; } else results.push({ group: groupOf(x.file), name, status: x.status, ms: x.ms, message: String(x.message || '').replace(ANSI, '') });
         onProgress({ done: results.length, files: files.length, file: seenFiles.size, current });
       }
     });
@@ -164,13 +166,51 @@ function run(suite, { by = 'schedule', external = false } = {}) {
 
 // every suite, one after the other (the nightly run, and after an update of the CMS or the website)
 const AFTER_UPDATE = 'after update';
+// the full suite (one button, the nightly run, after an update): every suite after the other; { by, suites, index }
+let all = null;
 async function runAll(by, { external = false } = {}) {
-  for (const s of Object.keys(suites())) {
-    while (running) await new Promise((r) => setTimeout(r, 2000));
-    try { run(s, { by, external }); } catch { return; }
-    while (running) await new Promise((r) => setTimeout(r, 2000));
-  }
+  if (all) throw Object.assign(new Error('The full test suite is already running'), { status: 409 });
+  const list = Object.keys(suites());
+  all = { by, suites: list, index: 0, started_at: new Date().toISOString() };
+  try {
+    for (const [i, s] of list.entries()) {
+      Object.assign(all, { index: i, id: null });
+      while (running) await new Promise((r) => setTimeout(r, 1000));
+      try { all.id = run(s, { by, external }); } catch { return; }
+      while (running) await new Promise((r) => setTimeout(r, 1000));
+    }
+  } finally { all = null; }
 }
+
+// ---------- progress (0…1) of a running suite, for the progress bars ----------
+// est: how many tests (or pages) the suite had last time, for a run that does not know its total in advance
+function estimate(suite, key = 'total') {
+  try {
+    const r = d().prepare("SELECT summary FROM test_runs WHERE suite = ? AND status != 'running' ORDER BY id DESC LIMIT 5").all(suite)
+      .map((x) => JSON.parse(x.summary || '{}')).find((x) => !x.interrupted && x[key] > 0);
+    return r ? r[key] : 0;
+  } catch { return 0; }
+}
+function fraction(p, est) {
+  if (!p) return 0;
+  const clip = (x) => Math.max(0, Math.min(0.99, x || 0));
+  if (p.step) {   // the crawler: the pages (most of the time), the files, the links to other sites
+    if (p.step === 'pages') return clip(0.75 * (est ? p.done / est : p.done / (p.done + 30)));
+    const f = p.total ? p.done / p.total : 0;
+    return clip(p.step === 'files' ? 0.75 + 0.15 * f : 0.9 + 0.1 * f);
+  }
+  if (p.total) return clip(p.done / p.total);
+  if (p.files) return clip(est ? p.done / est : Math.max(0, p.file - 0.5) / p.files);
+  return 0;
+}
+const pctOf = (suite, p) => fraction(p, p && p.step ? estimate(suite, 'pages') : estimate(suite));
+const allView = () => {
+  if (!all) return null;
+  // the suite that runs now: how far it is; one that has finished (the next starts in a moment): all of it
+  const cur = !all.id ? 0 : running && running.id === all.id ? pctOf(running.suite, running.progress) : 1;
+  all.pct = Math.max(all.pct || 0, Math.min(0.99, (all.index + cur) / all.suites.length));
+  return { by: all.by, suites: all.suites, index: all.index, started_at: all.started_at, names: all.suites.map(nameOf), pct: all.pct };
+};
 
 const row = (r, full) => r && ({ id: r.id, suite: r.suite, suite_name: nameOf(r.suite), status: r.status, by: r.by, started_at: r.started_at, finished_at: r.finished_at, ms: r.ms,
   summary: (() => { try { return JSON.parse(r.summary || '{}'); } catch { return {}; } })(), ...(full ? { results: (() => { try { return JSON.parse(r.results || '{}'); } catch { return {}; } })() } : {}) });
@@ -182,7 +222,8 @@ module.exports = {
   permissions: { [PERM]: 'Run the automated tests and the website crawler' },
   // with the packages and security as a second tab (the security module's report)
   admin: [{ id: 'tests', label: 'Tests and security', icon: 'check', perm: [PERM, 'security.view'], order: 94, group: 'Admin' }],
-  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, record, isRunning,
+  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, record, isRunning, fraction, estimate,
+  progress: () => running && { suite: running.suite, progress: running.progress },
   migrations: [{
     id: 'tests_001', version: '1.7.0', description: 'Tests in the CMS: results of unit tests, functional tests and the crawler',
     up(d1) {
@@ -204,10 +245,7 @@ module.exports = {
         if (!st.nightly || new Date().getHours() !== 3) return;
         const last = d().prepare("SELECT started_at FROM test_runs WHERE by = 'schedule' ORDER BY id DESC LIMIT 1").get();
         if (last && Date.now() - new Date(last.started_at.replace(' ', 'T') + 'Z').getTime() < 20 * 3600e3) return;
-        for (const s of ['unit', 'functional', 'crawler', ...Object.keys(suites()).filter((k) => k.startsWith('module:'))]) {
-          try { await run(s, { external: st.external }); } catch { return; }
-          while (running) await new Promise((r) => setTimeout(r, 2000));
-        }
+        if (!all && !running) runAll('schedule', { external: st.external }).catch(() => {});
       }, 5 * 60e3).unref();
     }
 
@@ -216,14 +254,16 @@ module.exports = {
       res.json({
         suites: Object.entries(suites()).map(([id, s]) => ({ id, name: s.name, description: s.description, last: last(id) })),
         runs: d().prepare('SELECT * FROM test_runs ORDER BY id DESC LIMIT 30').all().map((r) => row(r)),
-        running: running && { id: running.id, suite: running.suite, progress: running.progress },
+        running: running && { id: running.id, suite: running.suite, progress: running.progress, pct: pctOf(running.suite, running.progress) },
+        all: allView(),
         settings: settings(),
       });
     });
     api.get('/tests/runs/:id', rbac.requirePerm(PERM), (req, res) => {
       const r = row(d().prepare('SELECT * FROM test_runs WHERE id = ?').get(+req.params.id), true);
       if (!r) return res.status(404).json({ error: 'Not found' });
-      res.json({ run: { ...r, suite_name: nameOf(r.suite) }, progress: running && running.id === r.id ? running.progress : null });
+      const mine = running && running.id === r.id;
+      res.json({ run: { ...r, suite_name: nameOf(r.suite) }, progress: mine ? running.progress : null, pct: mine ? pctOf(r.suite, running.progress) : null });
     });
     api.get('/tests/runs/:id/download', rbac.requirePerm(PERM), (req, res) => {
       const r = row(d().prepare('SELECT * FROM test_runs WHERE id = ?').get(+req.params.id), true);
@@ -253,6 +293,14 @@ module.exports = {
     // { suite: 'unit' | 'functional' | 'crawler' }
     api.post('/tests/run', rbac.requirePerm(PERM), (req, res, next) => {
       try { res.status(202).json({ id: run(String(req.body?.suite || ''), { by: req.user.name || req.user.email, external: req.body?.external ?? settings().external }) }); } catch (e) { next(e); }
+    });
+    // the full suite with one button: every suite after the other, and the packages checked at the same time
+    api.post('/tests/run-all', rbac.requirePerm(PERM), (req, res) => {
+      if (all || running) return res.status(409).json({ error: 'Tests are already running' });
+      if (!internal.port()) return res.status(503).json({ error: 'The CMS is not listening yet' });
+      runAll(req.user.name || req.user.email, { external: req.body?.external ?? settings().external }).catch((e) => console.error('[tests]', e.message));
+      if (rbac.can(req.user, 'security.view')) require('../security').audit({ by: req.user.name || req.user.email }).catch(() => {});
+      res.status(202).json({ all: allView() });
     });
     api.put('/tests/settings', rbac.requirePerm(PERM), (req, res) => {
       db.setSetting('tests', { nightly: !!req.body?.nightly, external: !!req.body?.external });

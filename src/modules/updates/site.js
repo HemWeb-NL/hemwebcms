@@ -86,13 +86,14 @@ async function check() {
 
 // ---------- the update job ----------
 let job = null, io = null;
-const view = () => job && { id: job.id, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-25000), restarting: job.restarting };
+const view = () => job && { id: job.id, state: job.state, step: job.step, started: job.started, finished: job.finished, error: job.error, result: job.result, log: job.log.slice(-25000), restarting: job.restarting, pct: job.finished ? (job.state === 'done' ? 1 : job.pct) : job.pct };
 function newJob(by) {
   if (job && !job.finished) throw err(409, 'An update is already running');
-  job = { id: crypto.randomBytes(6).toString('hex'), by, state: 'running', step: 'starting', log: '', started: new Date().toISOString(), finished: null, error: null, result: null, restarting: false };
+  job = { id: crypto.randomBytes(6).toString('hex'), by, state: 'running', step: 'starting', log: '', started: new Date().toISOString(), finished: null, error: null, result: null, restarting: false, pct: 0 };
 }
 const add = (s) => { job.log += s; if (job.log.length > 400e3) job.log = job.log.slice(-200e3); };
-const step = (s) => { job.step = s; add(`\n▸ ${s}\n`); };
+// pct: how far the update is (0…1), for the progress bar
+const step = (s, pct) => { job.step = s; if (pct !== undefined) job.pct = pct; add(`\n▸ ${s}\n`); };
 const finish = (state, result, error) => {
   Object.assign(job, { state, result: result || null, error: error || null, finished: new Date().toISOString() });
   db().setSetting('site_update_last', { state, by: job.by, step: job.step, error: job.error, result: job.result, started: job.started, finished: job.finished, log: job.log.slice(-30000) });
@@ -110,10 +111,10 @@ function update({ by, restart = true, sha = null } = {}) {
     const s = settings(), now = installed();
     if (now.dirty.length) throw new Error(`Files on the server have changes that are not in git (${now.dirty.slice(0, 8).join(', ')}${now.dirty.length > 8 ? ', …' : ''}): commit and push them, or undo them, and update again`);
     const prev = now.sha;
-    step(`Downloading ${s.repo} (${s.branch})`);
+    step(`Downloading ${s.repo} (${s.branch})`, 0.1);
     const f = await git(['fetch', '--no-tags', s.repo, s.branch], { cwd: ROOT(), token: s.token, log: add });
     if (f.code !== 0) throw new Error(f.missing ? 'git is not installed on this server' : 'Downloading failed: ' + f.out.trim().split('\n').slice(-2).join(' '));
-    step('Updating the files (fast-forward only)');
+    step('Updating the files (fast-forward only)', 0.5);
     const m = await git(['merge', '--ff-only', sha && /^[0-9a-f]{7,40}$/.test(sha) ? sha : 'FETCH_HEAD'], { cwd: ROOT(), log: add });
     if (m.code !== 0) throw new Error(`The server has commits that are not in ${s.branch}: not updated (push them first)`);
     const next = gitSync(['rev-parse', 'HEAD']);
@@ -121,7 +122,7 @@ function update({ by, restart = true, sha = null } = {}) {
     add(`${prev.slice(0, 10)} → ${next.slice(0, 10)}\n`);
     const deps = depsChanged(prev, next);
     // the packages: at the next start, before anything loads them (a running server keeps them open on Windows)
-    if (deps) { queueInstall(by, 'website update'); step('The packages changed: they are installed when the server starts again'); }
+    if (deps) { queueInstall(by, 'website update'); step('The packages changed: they are installed when the server starts again', 0.85); }
     else add('The packages did not change.\n');
     write(FILE(), { state: 'applied', from: prev, to: next, deps, by, attempts: 0, applied_at: new Date().toISOString() });
     try { security().audit('site_update', { detail: `${prev.slice(0, 10)} → ${next.slice(0, 10)} by ${by}` }); } catch {}
@@ -141,7 +142,7 @@ function restore({ by } = {}) {
   if (now.dirty.length) throw err(409, `Files on the server have changes that are not in git (${now.dirty.slice(0, 8).join(', ')}): not restored`);
   newJob(by);
   (async () => {
-    step(`Putting ${last.from.slice(0, 10)} back`);
+    step(`Putting ${last.from.slice(0, 10)} back`, 0.3);
     const deps = depsChanged(last.from, now.sha);
     if (gitSync(['reset', '--hard', last.from]) === null) throw new Error('git could not put the previous version back');
     if (deps) { queueInstall(by, 'previous website version'); step('The packages are installed when the server starts again'); }
