@@ -89,7 +89,7 @@ test('CMS update: check, build, trial start, install on restart, data kept, rest
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'themes', 'hemweb', 'theme.js'), 'utf8'), /new theme/, 'the old theme is back');
 });
 
-test('CMS update: a CMS whose code runs from another folder (HEMWEB_CMS_EXTERNAL=1) does not install into the site folder', async () => {
+test('CMS update: a CMS whose code runs from another folder (HEMWEB_CMS_EXTERNAL=1) is updated where its code lives, never in the site folder', async () => {
   const root = tmpDir('site-ext');
   fs.cpSync(path.join(TARGET, 'themes'), path.join(root, 'themes'), { recursive: true });
   const dataDir = path.join(root, 'data');
@@ -98,8 +98,7 @@ test('CMS update: a CMS whose code runs from another folder (HEMWEB_CMS_EXTERNAL
     const admin = client(srv.base); await admin.login();
     const st = (await admin.get('/admin/api/updates')).json;
     assert.equal(st.mode, 'external'); assert.equal(st.can_restore, false);
-    const r = await admin.post('/admin/api/updates/install', {});
-    assert.equal(r.status, 400); assert.match(r.json.error, /not from the site folder/);
+    // no install here: with the CMS's own folder a git checkout, that would git pull in this very checkout
     assert.equal((await admin.post('/admin/api/updates/restore', {})).status, 400);
     assert.equal(fs.existsSync(path.join(dataDir, 'cms-update', 'pending.json')), false);
     assert.equal(fs.existsSync(path.join(root, 'server.js')), false);

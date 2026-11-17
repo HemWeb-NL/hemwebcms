@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { err, github, git, gh } = require('./git');
+const { err, github, git, gh, isKey, normKey, publicKey, newKey, envKey } = require('./git');
 
 const CMS_DIR = path.resolve(__dirname, '..', '..', '..');
 const config = () => require('../../core/config');
@@ -42,15 +42,22 @@ function settings() {
   const branch = gitSync(['rev-parse', '--abbrev-ref', 'HEAD']);
   return { repo: s.repo || process.env.SITE_REPO_URL || origin, branch: s.branch || process.env.SITE_REPO_BRANCH || (branch && branch !== 'HEAD' ? branch : 'main'),
     token: s.token ? security().decrypt(s.token) : (process.env.SITE_REPO_TOKEN || ''), token_from_env: !s.token && !!process.env.SITE_REPO_TOKEN,
+    key: s.key ? security().decrypt(s.key) : envKey(process.env.SITE_REPO_DEPLOY_KEY), key_from_env: !s.key && !!process.env.SITE_REPO_DEPLOY_KEY,
     auto_check: s.auto_check !== false, auto_install: !!s.auto_install };
 }
-const publicSettings = () => { const s = settings(); return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, auto_check: s.auto_check, auto_install: s.auto_install }; };
+const publicSettings = () => { const s = settings(); const pk = s.key ? publicKey(s.key, 'hemweb-site') : null; return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, has_key: !!s.key, key_from_env: s.key_from_env, key_public: pk && pk.line, key_fingerprint: pk && pk.fingerprint, auto_check: s.auto_check, auto_install: s.auto_install }; };
 function saveSettings(b) {
   const cur = db().getSetting('site_update', {}) || {};
   const repo = String(b.repo ?? cur.repo ?? '').trim();
   if (repo && !/^(https:\/\/|git@|ssh:\/\/|file:\/\/)/.test(repo)) throw err(400, 'Enter the repository address, e.g. https://github.com/owner/repo');
   const next = { ...cur, repo, branch: String(b.branch ?? cur.branch ?? '').trim().replace(/[^\w./-]/g, '').slice(0, 100), auto_check: b.auto_check !== false, auto_install: !!b.auto_install };
   if (typeof b.token === 'string') next.token = b.token.trim() ? security().encrypt(b.token.trim()) : '';
+  if (b.new_key === true) next.key = security().encrypt(newKey());
+  else if (typeof b.deploy_key === 'string') {
+    const k = normKey(b.deploy_key);
+    if (k && !isKey(k)) throw err(400, 'That is not a private key (it starts with -----BEGIN … PRIVATE KEY-----)');
+    next.key = k ? security().encrypt(k) : '';
+  }
   db().setSetting('site_update', next);
   db().setSetting('site_update_check', null);
   return publicSettings();
@@ -67,7 +74,7 @@ async function check() {
   const s = settings(), g = github(s.repo);
   const out = { repo: s.repo, branch: s.branch, checked_at: new Date().toISOString(), installed: installed() };
   if (!s.repo) throw err(400, 'No repository is set for the website');
-  if (g) {
+  if (g && !s.key) {
     const c = await (await gh(`/repos/${g.owner}/${g.name}/commits/${encodeURIComponent(s.branch)}`, s.token)).json();
     out.latest = { sha: c.sha, date: c.commit && c.commit.committer && c.commit.committer.date, message: String(c.commit && c.commit.message || '').split('\n')[0].slice(0, 200), author: c.commit && c.commit.author && c.commit.author.name };
     try {
@@ -75,7 +82,7 @@ async function check() {
       out.latest.version = JSON.parse(Buffer.from(f.content, 'base64').toString('utf8')).version;
     } catch {}
   } else {
-    const r = await git(['ls-remote', s.repo, 'refs/heads/' + s.branch], { cwd: ROOT(), token: s.token, timeout: 60e3 });
+    const r = await git(['ls-remote', s.repo, 'refs/heads/' + s.branch], { cwd: ROOT(), token: s.token, key: s.key, timeout: 60e3 });
     if (r.code !== 0) throw err(400, r.missing ? 'git is not installed on this server' : 'The repository could not be read: ' + r.out.trim().split('\n').pop());
     out.latest = { sha: (r.out.split(/\s/)[0] || '').trim() || null };
   }
@@ -112,7 +119,7 @@ function update({ by, restart = true, sha = null } = {}) {
     if (now.dirty.length) throw new Error(`Files on the server have changes that are not in git (${now.dirty.slice(0, 8).join(', ')}${now.dirty.length > 8 ? ', …' : ''}): commit and push them, or undo them, and update again`);
     const prev = now.sha;
     step(`Downloading ${s.repo} (${s.branch})`, 0.1);
-    const f = await git(['fetch', '--no-tags', s.repo, s.branch], { cwd: ROOT(), token: s.token, log: add });
+    const f = await git(['fetch', '--no-tags', s.repo, s.branch], { cwd: ROOT(), token: s.token, key: s.key, log: add });
     if (f.code !== 0) throw new Error(f.missing ? 'git is not installed on this server' : 'Downloading failed: ' + f.out.trim().split('\n').slice(-2).join(' '));
     step('Updating the files (fast-forward only)', 0.5);
     const m = await git(['merge', '--ff-only', sha && /^[0-9a-f]{7,40}$/.test(sha) ? sha : 'FETCH_HEAD'], { cwd: ROOT(), log: add });

@@ -329,9 +329,8 @@
     return { name: parts[0] || 'dashboard', args: parts.slice(1), query: q };
   }
   function route() {
-    runLeave();
     var r = parseHash();
-    if (!App.user) return r.name === 'reset' && r.query.token ? showReset(r.query.token) : showLogin(r.query.error);
+    if (!App.user) { runLeave(); return r.name === 'reset' && r.query.token ? showReset(r.query.token) : showLogin(r.query.error); }
     if (r.name === 'login' || r.name === 'reset') return App.go('#/');
     // the admin's start (#/): a module's start screen when the site has one (module.adminHome), else the dashboard
     if (!location.hash.replace(/^#\/?/, '') && App.boot && App.boot.home) { history.replaceState(null, '', App.boot.home); return route(); }
@@ -340,6 +339,8 @@
     App.route = r;
     // a view that is already showing this route (a framed screen that navigated itself) stays as it is
     if (view.keep && $('#content') && view.keep(r)) { shell(r.name + '/' + r.args.join('/')); return; }
+    // leaving the view that was showing (not before: a view that stays keeps what it set up, e.g. a framed screen)
+    runLeave();
     if (view.full) { // full screen views (visual editor)
       $('#app').innerHTML = '';
       return Promise.resolve(view.render.apply(null, [$('#app')].concat(r.args, [r.query]))).catch(showError);

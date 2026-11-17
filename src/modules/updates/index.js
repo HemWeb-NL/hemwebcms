@@ -39,10 +39,11 @@ let job = null, io = null;
 function settings() {
   const s = db.getSetting('cms_update', {}) || {};
   return { repo: s.repo || process.env.CMS_REPO_URL || DEFAULT_REPO, branch: s.branch || process.env.CMS_REPO_BRANCH || 'main', token: s.token ? security.decrypt(s.token) : (process.env.CMS_REPO_TOKEN || ''),
-    token_from_env: !s.token && !!process.env.CMS_REPO_TOKEN, auto_check: s.auto_check !== false, auto_install: !!s.auto_install };
+    token_from_env: !s.token && !!process.env.CMS_REPO_TOKEN, key: s.key ? security.decrypt(s.key) : envKey(process.env.CMS_REPO_DEPLOY_KEY), key_from_env: !s.key && !!process.env.CMS_REPO_DEPLOY_KEY,
+    auto_check: s.auto_check !== false, auto_install: !!s.auto_install };
 }
-const publicSettings = () => { const s = settings(); return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, auto_check: s.auto_check, auto_install: s.auto_install }; };
-const { github, gitEnv, git, gh } = require('./git');
+const publicSettings = () => { const s = settings(); const pk = s.key ? publicKey(s.key) : null; return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, has_key: !!s.key, key_from_env: s.key_from_env, key_public: pk && pk.line, key_fingerprint: pk && pk.fingerprint, auto_check: s.auto_check, auto_install: s.auto_install }; };
+const { github, gitEnv, git, gh, sshUrl, isKey, normKey, publicKey, newKey, envKey } = require('./git');
 // the folder this CMS's code runs from (known for the source files: src/modules/updates)
 const CODE_DIR = path.basename(path.dirname(__dirname)) === 'modules' && path.basename(path.resolve(__dirname, '..', '..')) === 'src' ? path.resolve(__dirname, '..', '..', '..') : null;
 // 'external' (HEMWEB_CMS_EXTERNAL=1): whoever starts the CMS runs its code from another folder than the site
@@ -63,11 +64,23 @@ const installed = () => {
   return { version: config.CMS_VERSION, sha: h && h.to === config.CMS_VERSION ? h.sha : (db.getSetting('cms_installed_sha', '') || '') };
 };
 
+// a deploy key from the settings form: pasted ({ deploy_key }), made here ({ new_key: true }) or removed ({ deploy_key: '' })
+function deployKeyChange(b, cur) {
+  if (b.new_key === true) return { key: security.encrypt(newKey()) };
+  if (typeof b.deploy_key !== 'string') return {};
+  const k = normKey(b.deploy_key);
+  if (!k) return { key: '' };
+  if (!isKey(k)) throw err(400, 'That is not a private key (it starts with -----BEGIN … PRIVATE KEY-----)');
+  void cur;
+  return { key: security.encrypt(k) };
+}
+
 // ---------- check ----------
 async function check() {
   const s = settings(), g = github(s.repo);
   const out = { repo: s.repo, branch: s.branch, checked_at: new Date().toISOString(), installed: installed(), mode: mode() };
-  if (g) {
+  // with a deploy key there is no API access: git over SSH (the newest commit, without its version)
+  if (g && !s.key) {
     const c = await (await gh(`/repos/${g.owner}/${g.name}/commits/${encodeURIComponent(s.branch)}`, s.token)).json();
     out.latest = { sha: c.sha, date: c.commit && c.commit.committer && c.commit.committer.date, message: String(c.commit && c.commit.message || '').split('\n')[0].slice(0, 200), author: c.commit && c.commit.author && c.commit.author.name };
     try {
@@ -75,7 +88,7 @@ async function check() {
       out.latest.version = JSON.parse(Buffer.from(f.content, 'base64').toString('utf8')).version;
     } catch {}
   } else {
-    const r = await git(['ls-remote', s.repo, 'refs/heads/' + s.branch], { token: s.token, timeout: 60e3 });
+    const r = await git(['ls-remote', s.repo, 'refs/heads/' + s.branch], { token: s.token, key: s.key, timeout: 60e3 });
     if (r.code !== 0) throw err(400, r.missing ? 'git is not installed on this server' : 'The repository could not be read: ' + r.out.trim().split('\n').pop());
     out.latest = { sha: (r.out.split(/\s/)[0] || '').trim() || null };
   }
@@ -105,7 +118,7 @@ const freePort = () => new Promise((resolve, reject) => { const s = net.createSe
 
 async function download(s, dir) {
   const g = github(s.repo);
-  const r = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, dir], { token: s.token, log: add });
+  const r = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, dir], { token: s.token, key: s.key, log: add });
   if (r.code === 0) return (await git(['rev-parse', 'HEAD'], { cwd: dir })).out.trim();
   if (!r.missing || !g) throw new Error('Downloading failed: ' + r.out.trim().split('\n').slice(-2).join(' '));
   // no git on this server: the GitHub tarball, unpacked with tar (built into Windows 10 / Server 2019 and later)
@@ -159,7 +172,9 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
       step('Updating the source (git pull)', 0.2);
       const before = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
       const exact = sha && /^[0-9a-f]{7,40}$/.test(sha);
-      const p = exact ? await git(['fetch', 'origin', s.branch], { cwd, token: s.token, log: add }) : await git(['pull', '--ff-only', 'origin', s.branch], { cwd, token: s.token, log: add });
+      // with a deploy key from the repository's address over SSH (the checkout's origin may be HTTPS)
+      const from = s.key ? s.repo : 'origin';
+      const p = exact ? await git(['fetch', from, s.branch], { cwd, token: s.token, key: s.key, log: add }) : await git(['pull', '--ff-only', from, s.branch], { cwd, token: s.token, key: s.key, log: add });
       if (p.code !== 0) throw new Error('git pull failed');
       if (exact && (await git(['merge', '--ff-only', sha], { cwd, log: add })).code !== 0) throw new Error('git could not move to ' + sha.slice(0, 10));
       const after = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
@@ -181,9 +196,9 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
     fs.rmSync(WORK() + '/staged-old', { recursive: true, force: true });
     for (const f of fs.existsSync(WORK()) ? fs.readdirSync(WORK()) : []) if (f.startsWith('src-')) fs.rmSync(path.join(WORK(), f), { recursive: true, force: true });
     step(`Downloading ${s.repo} (${s.branch})`, 0.03);
-    const sha = await download(s, dir);
+    const built = await download(s, dir);   // (not `sha`: that is the commit asked for, above)
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    add(`Version ${pkg.version} · ${sha.slice(0, 10)}\n`);
+    add(`Version ${pkg.version} · ${built.slice(0, 10)}\n`);
     if (migrator.cmpVersion(pkg.version, config.CMS_VERSION) < 0 && !allowOlder) throw new Error(`The repository has version ${pkg.version}, older than the installed ${config.CMS_VERSION}: not installed`);
     if (!fs.existsSync(path.join(dir, 'build', 'build.js'))) throw new Error('This is not a Hemweb CMS repository (build/build.js is missing)');
     step('Installing the build tools (npm ci)', 0.12);
@@ -201,12 +216,12 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
     step('Trial start of the new version on a copy of the site', 0.8);
     await trial(dist);
     step('Ready: the new version is installed when the CMS restarts', 0.97);
-    const staged = { state: 'staged', staged: dist, from: config.CMS_VERSION, to: pkg.version, sha, by, prepared_at: new Date().toISOString() };
+    const staged = { state: 'staged', staged: dist, from: config.CMS_VERSION, to: pkg.version, sha: built, by, prepared_at: new Date().toISOString() };
     fs.writeFileSync(updater.paths().file, JSON.stringify(staged, null, 2));
     // remove the build tools; keep only what is installed
     for (const f of fs.readdirSync(dir)) if (f !== 'dist') fs.rmSync(path.join(dir, f), { recursive: true, force: true });
-    try { security.audit('cms_update_staged', { detail: `${config.CMS_VERSION} → ${pkg.version} (${sha.slice(0, 10)}) by ${by}` }); } catch {}
-    finish('done', { from: config.CMS_VERSION, to: pkg.version, sha, restart });
+    try { security.audit('cms_update_staged', { detail: `${config.CMS_VERSION} → ${pkg.version} (${built.slice(0, 10)}) by ${by}` }); } catch {}
+    finish('done', { from: config.CMS_VERSION, to: pkg.version, sha: built, restart });
     if (restart) { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); }
   })().catch((e) => { add('\n' + e.message + '\n'); finish('failed', null, e.message); });
   return view();
@@ -216,7 +231,7 @@ module.exports = {
   id: 'updates', name: 'CMS updates', core: true,
   description: 'Updates the base CMS to the newest version of its repository: build, trial start on a copy, install on restart, automatic way back.',
   permissions: {},
-  check, update, settings: publicSettings, fullSettings: settings,
+  check, update, settings: publicSettings, fullSettings: settings, deployKeyChange, saveDeployKey: (repo, key, branch) => { const cur = db.getSetting('cms_update', {}) || {}; db.setSetting('cms_update', { ...cur, ...(repo ? { repo } : {}), ...(branch ? { branch } : {}), key: security.encrypt(key) }); db.setSetting('cms_update_check', null); return publicSettings(); },
   status: () => ({ mode: mode(), code_git: mode() === 'external' && codeGit() }),
 
   setup(ctx) {
@@ -312,6 +327,7 @@ module.exports = {
         if (repo && !/^(https:\/\/|git@|ssh:\/\/|file:\/\/)/.test(repo)) throw err(400, 'Enter the repository address, e.g. https://github.com/owner/repo');
         const next = { ...cur, repo, branch: String(b.branch ?? cur.branch ?? '').trim().replace(/[^\w./-]/g, '').slice(0, 100), auto_check: b.auto_check !== false, auto_install: !!b.auto_install };
         if (typeof b.token === 'string') next.token = b.token.trim() ? security.encrypt(b.token.trim()) : '';
+        Object.assign(next, deployKeyChange(b, cur));
         db.setSetting('cms_update', next);
         db.setSetting('cms_update_check', null);
         res.json({ settings: publicSettings() });

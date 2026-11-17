@@ -121,8 +121,15 @@
     return /^\/(?!\/)/.test(path) && bases.some(function (b) { return path === b || path.indexOf(b.replace(/\/$/, '') + '/') === 0 || path.indexOf(b + '?') === 0; });
   }
   function pathOf(r) { var qs = new URLSearchParams(r.query || {}).toString(); return '/' + r.args.map(encodeURIComponent).join('/') + (qs ? '?' + qs : ''); }
-  function fit() { if (frame && frame.isConnected) frame.style.height = Math.max(320, window.innerHeight - frame.getBoundingClientRect().top) + 'px'; }
+  // the frame fills the window below the top bar: one scrollbar (the screen's own), the admin page itself does not scroll
+  function fit() {
+    if (!frame || !frame.isConnected) return;
+    var top = frame.getBoundingClientRect().top + window.scrollY;
+    frame.style.height = Math.max(320, window.innerHeight - top) + 'px';
+  }
   window.addEventListener('resize', fit);
+  // the top bar can grow (a long title on a small screen): the frame follows
+  if (window.ResizeObserver) { var ro = new ResizeObserver(function () { fit(); }); var watch = function () { var t = document.querySelector('.top'); if (t && !t._hemwebFit) { t._hemwebFit = true; ro.observe(t); } }; } else { var watch = function () {}; }
   App.views.f = { title: '', keep: function (r) { return !!(frame && frame.isConnected && frame.getAttribute('data-at') === pathOf(r)); }, render: function (root) {
     var args = Array.prototype.slice.call(arguments, 1), query = args.pop();
     var qs = new URLSearchParams(query || {}).toString();
@@ -134,13 +141,15 @@
     root.classList.add('has-frame');
     frame = root.firstChild;
     frame.setAttribute('data-at', path);
-    fit();
-    App.onLeave(function () { root.classList.remove('has-frame'); });
+    document.documentElement.classList.add('frame-mode');
+    fit(); watch();
+    App.onLeave(function () { root.classList.remove('has-frame'); document.documentElement.classList.remove('frame-mode'); });
   } };
   window.addEventListener('message', function (e) {
     if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow || !e.data || e.data.type !== 'hemweb:frame') return;
     var path = String(e.data.path || '');
     if (e.data.title) App.setTitle(String(e.data.title).replace(/\s*\|.*$/, ''));
+    fit();
     if (!allowed(path) || '#/f' + path === location.hash) return;
     frame.setAttribute('data-at', path);
     // the menu and the address follow the frame; a new entry in the history, so Back goes back in the frame

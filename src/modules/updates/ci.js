@@ -87,7 +87,7 @@ async function test(target, by) {
   let log = '';
   const add = (x) => { log = (log + x).slice(-20000); };
   busy = { target, step: 'download', pct: 0.02 };
-  const c = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, dir], { token: s.token, log: add, timeout: 15 * 60e3 });
+  const c = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, dir], { token: s.token, key: s.key, log: add, timeout: 15 * 60e3 });
   if (c.code !== 0) throw new Error('Downloading failed: ' + c.out.trim().split('\n').slice(-2).join(' '));
   const sha = (await git(['rev-parse', 'HEAD'], { cwd: dir })).out.trim();
   busy = { target, sha, step: 'packages', pct: 0.08 };

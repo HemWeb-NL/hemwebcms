@@ -1359,7 +1359,8 @@
         })(u.packages) +
         '<div class="maint-vers"><div class="maint-ver"><span>Installed</span><b translate="no">' + esc(u.installed.version || '') + (u.installed.sha ? ' · ' + esc(u.installed.sha.slice(0, 7)) : '') + '</b></div>' +
         '<div class="maint-ver"><span>Newest in the repository</span><b translate="no">' + esc(latest) + '</b>' + (ck && ck.latest && ck.latest.message ? '<span class="small muted" translate="no">' + esc(ck.latest.message) + '</span>' : '') + '</div>' +
-        '<div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo) + ' (' + esc(st.branch) + ')</b><span class="small muted">' + (st.has_token ? (st.token_from_env ? 'Access token from .env' : 'Access token stored (encrypted)') : 'No access token') + '</span></div></div>' +
+        '<div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo) + ' (' + esc(st.branch) + ')</b><span class="small muted">' + (st.has_key ? (st.key_from_env ? 'Deploy key from .env' : 'Deploy key stored (encrypted)') + (st.key_fingerprint ? ' · <span translate="no">' + esc(st.key_fingerprint) + '</span>' : '') : st.has_token ? (st.token_from_env ? 'Access token from .env' : 'Access token stored (encrypted)') : 'No deploy key or access token') + '</span>' +
+          (st.key_public ? '<details class="small"><summary>Public key for GitHub</summary><p class="muted">Add it to the repository on GitHub under Settings → Deploy keys, with read access only.</p><textarea readonly rows="4" style="width:100%;font:12px/1.4 ui-monospace,monospace" translate="no">' + esc(st.key_public) + '</textarea></details>' : '') + '</div></div>' +
         (u.mode === 'source' ? '<p class="unsaved-note">This CMS runs from source files without git; it cannot update itself.</p>' : '') +
         (u.mode === 'external' && !u.code_git ? '<p class="unsaved-note">This CMS runs from its own folder, not from the site folder, so it cannot update itself here. Update that folder (for example with git pull) and restart the site.</p><p class="small muted" translate="no" style="word-break:break-all">' + esc(u.code_dir || '') + '</p>' : '') +
         '<div class="row"><button class="btn" id="upd-check"' + (j ? ' disabled' : '') + '>' + I('refresh') + 'Check for updates</button>' +
@@ -1384,12 +1385,17 @@
         App.prompt('Update settings', [
           { name: 'repo', label: 'Repository', value: st.repo, required: true, hint: site ? 'The address of the website’s repository, e.g. https://github.com/owner/site' : 'The address of the CMS repository, e.g. https://github.com/owner/hemwebcms' },
           { name: 'branch', label: 'Branch', value: st.branch, required: true },
-          { name: 'token', label: 'Access token', type: 'password', placeholder: st.has_token ? '•••••• (stored; leave empty to keep)' : 'For a private repository', hint: 'GitHub: a fine-grained token with read access to this repository (Contents: read).' },
+          { name: 'key_action', label: 'Deploy key', value: 'keep', options: [['keep', st.has_key ? 'Keep the stored deploy key' : 'No deploy key'], ['new', 'Make a new deploy key here'], ['paste', 'Use the private key pasted below'], ['remove', 'Remove the deploy key']], hint: 'A deploy key gives read access to this one repository only and does not expire. HemWeb sets it for you; a key made here needs its public key added to the repository on GitHub (Settings → Deploy keys).' },
+          { name: 'deploy_key', label: 'Private deploy key', type: 'password', placeholder: 'Only with "Use the private key pasted below"' },
+          { name: 'token', label: 'Access token (instead of a deploy key)', type: 'password', placeholder: st.has_token ? '•••••• (stored; leave empty to keep)' : 'For a private repository', hint: 'GitHub: a fine-grained token with read access to this repository (Contents: read). A deploy key is used first.' },
           { name: 'auto_install', label: 'Install updates automatically', options: [['0', 'No, notify me'], ['1', site ? 'Yes, at night (05:00)' : 'Yes, at night (04:00)']], value: st.auto_install ? '1' : '0' },
         ], 'Save').then(function (v) {
           if (!v) return;
           var body = { repo: v.repo, branch: v.branch, auto_install: v.auto_install === '1' };
           if (v.token) body.token = v.token;
+          if (v.key_action === 'new') body.new_key = true;
+          else if (v.key_action === 'remove') body.deploy_key = '';
+          else if (v.key_action === 'paste') body.deploy_key = v.deploy_key || '';
           App.api('PUT', base + '/settings', body).then(function () { App.toast('Saved'); again(); }).catch(App.fail);
         });
       });

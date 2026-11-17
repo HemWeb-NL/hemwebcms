@@ -492,6 +492,8 @@ dl.answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* a module's framed screen (#/f/…): the frame fills the content area */
 .content.has-frame { padding: 0; max-width: none; }
 .screen-frame { display: block; width: 100%; border: 0; background: #fff; }
+/* a framed screen scrolls inside its frame; the admin page around it does not (no second scrollbar) */
+html.frame-mode, html.frame-mode body { overflow: hidden; }
 
 /* ---------- top right: notifications, language, site, user ---------- */
 .top-tools { display: flex; align-items: center; gap: .35rem; margin-left: .25rem; }

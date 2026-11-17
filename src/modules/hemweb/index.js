@@ -63,7 +63,8 @@ function wizardInfo() {
 // Claude works through these only. Every change goes to the page drafts and is published
 // right away during setup (the site is new), with a revision so it can be undone.
 const T = [];
-const tool = (name, description, properties, required, run) => T.push({ name, description, inputSchema: { type: 'object', properties, ...(required ? { required } : {}) }, run });
+// scope 'maintenance': only for HemWeb's maintenance keys (report.js), never in the setup or the editors' AI chat
+const tool = (name, description, properties, required, run, scope = null) => T.push({ name, description, inputSchema: { type: 'object', properties, ...(required ? { required } : {}) }, run, scope });
 
 function ctxFor(live, io) {
   const d = () => db.get();
@@ -219,33 +220,87 @@ tool('set_footer', 'Set the text of the footer shown on every page of one langua
 // building features: the admin API, the customer's files, the site as visitors see it, custom modules
 let apiRef = null;
 require('./builder').register(tool, () => apiRef);
+require('./report').tools(tool);
 const files = require('./files');
 
 // After the setup the setup token no longer opens the tools. The CMS's Claude chat gives every
-// message from a signed-in editor its own tool key, valid for 30 minutes (one build).
-const toolKeys = new Map();   // key → expiry (ms)
-const issueToolKey = () => { const k = crypto.randomBytes(32).toString('base64url'); toolKeys.set(k, Date.now() + 30 * 60e3); return k; };
-const toolKeyOk = (k) => { const now = Date.now(); for (const [x, t] of toolKeys) if (t < now) toolKeys.delete(x); return typeof k === 'string' && [...toolKeys.keys()].some((x) => same(x, k)); };
+// message from a signed-in editor its own tool key, valid for 30 minutes (one build); HemWeb's AI
+// maintenance gets a maintenance key (report.js). See keys.js.
+const keys = require('./keys');
+const report = require('./report');
+const issueToolKey = () => keys.issue('assistant', 30);
+const toolsFor = (scope) => T.filter((t) => !t.scope || t.scope === scope);
+
+// "Publish to live" on the test site: asks HemWeb, which copies the test site to the live site (publish.js there and here)
+function publishScreen(screens) {
+  const ui = require('../../core/ui-i18n');
+  const hw = async (method, body) => {
+    const r = await fetch(env().url + '/api/cms/publish', { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().siteToken}` }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30e3) });
+    return { status: r.status, j: await r.json().catch(() => ({})) };
+  };
+  const page = async (req, res, note = '') => {
+    const L = req.user.ui_lang || (db.getSetting('site', {}) || {}).language || 'en', T = (x, ...a) => ui.t(L, x, ...a), e = security.esc;
+    let st = null; try { st = (await hw('GET')).j; } catch {}
+    const live = st && st.live ? st.live : '', when = (x) => (x ? new Date(x).toLocaleString(L === 'nl' ? 'nl-NL' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: process.env.TZ || 'Europe/Amsterdam' }) : '');
+    const busy = st && st.running;
+    res.screen(`<div class="card" style="max-width:44rem">
+<h2>${e(T('Publish to live'))}</h2>
+<p>${e(T('This is the test site. Publishing copies everything on it to the live site{}: pages, products, forms, media, settings and accounts. The live site then shows exactly what you see here.', live ? ` (${live})` : ''))}</p>
+<p class="muted small">${e(T('The live site restarts once and is away for about a minute. Changes made on the live site since the last publish are replaced; the previous version is kept by HemWeb.'))}</p>
+${st && st.last ? `<p class="small">${e(st.last.state === 'done' ? T('Last published {}', when(st.last.finished_at)) : st.last.state === 'failed' ? T('The last publish failed: {}', st.last.error || '') : T('Publishing started {}', when(st.last.started_at)))}</p>` : ''}
+${note ? `<p class="small"><strong>${e(note)}</strong></p>` : ''}
+${!st ? `<p class="small"><strong>${e(T('HemWeb cannot be reached right now. Try again in a moment.'))}</strong></p>` : busy ? `<p class="small"><strong>${e(T('Publishing… this takes a few minutes.'))}</strong></p>`
+  : `<form method="post" action="/admin/screen/hemweb/publish"><button class="btn btn-red">${e(T('Publish to live'))}</button></form>`}
+</div>`, { title: T('Publish to live') });
+  };
+  const testSite = (req, res, next) => (process.env.HEMWEB_ENV === 'test' && report.enabled() ? next() : res.screen('<div class="card"><p>Not available</p></div>', { status: 404 }));
+  screens.use('/publish', testSite);
+  screens.get('/publish', (req, res, next) => (rbac.can(req.user, 'settings.manage') ? page(req, res).catch(next) : res.screen('<div class="card"><p>Forbidden</p></div>', { status: 403 })));
+  screens.post('/publish', async (req, res, next) => {
+    if (!rbac.can(req.user, 'settings.manage')) return res.status(403).json({ error: 'Forbidden' });
+    try {
+      const r = await hw('POST', { by: req.user.name || req.user.email });
+      security.audit('hemweb_publish', { userId: req.user.id, email: req.user.email, ip: req.ip, detail: r.status < 300 ? 'started' : String(r.j.error || r.status) });
+      const L = req.user.ui_lang || 'en';
+      await page(req, res, r.status < 300 ? ui.t(L, 'Publishing has started. The live site restarts in a few minutes.') : ui.t(L, 'Publishing did not start: {}', r.j.error || r.status));
+    } catch (e) { next(e); }
+  });
+}
 
 module.exports = {
   id: 'hemweb', name: 'HemWeb hosting', core: true,
   // the Claude chat for updates, on sites installed by HemWeb
-  get admin() { return managed() && done() ? [{ id: 'assistant', label: 'Assistant', icon: 'chat', perm: 'pages.edit', order: 1 }] : []; },
+  get admin() {
+    return [
+      ...(managed() && done() ? [{ id: 'assistant', label: 'Assistant', icon: 'chat', perm: 'pages.edit', order: 1 }] : []),
+      // the test site of a site with test and live (publish.js): publishing it to the live site
+      ...(process.env.HEMWEB_ENV === 'test' && report.enabled() ? [{ id: 'publish', label: 'Publish to live', icon: 'send', perm: 'settings.manage', order: 2, screen: '/publish' }] : []),
+    ];
+  },
   description: 'Setup link, setup chat with AI and the setup tools on sites installed by HemWeb.',
   permissions: {},
   managed, wizardInfo, smtpFromEnv, tools: T,
 
-  setup({ app, api, io, live }) {
+  setup({ app, api, io, live, screens }) {
     apiRef = api;
+    report.start();   // status reports to HemWeb and its commands (report.js)
+    // the live site of a site with test and live shows a landing page until the first publish (publish.js)
+    app.use(require('./publish').middleware);
+    if (screens) publishScreen(screens);
     const bearer = (req) => String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const toolsGuard = (req, res, next) => {
-      if (!managed()) return res.status(404).json({ ok: false, error: 'Not available' });
       const b = bearer(req);
-      const key = toolKeyOk(b), setupKey = !done() && same(b, env().setupToken);
-      if (done() && !key) return res.status(404).json({ ok: false, error: 'Not available' });
+      const scope = keys.scopeOf(b);
+      // a site HemWeb only maintains (no setup): just the maintenance keys
+      const maint = scope === 'maintenance' && report.maintenanceAllowed();
+      if (!managed() && !maint) return res.status(404).json({ ok: false, error: 'Not available' });
+      const setupKey = managed() && !done() && same(b, env().setupToken);
+      if (done() && !scope) return res.status(404).json({ ok: false, error: 'Not available' });
       const t = security.throttle('hemweb-tools:' + req.ip, 600);
       if (t.blocked) return res.status(429).json({ ok: false, error: 'Too many requests' });
-      if (!key && !setupKey) { t.hit(); return res.status(401).json({ ok: false, error: 'Invalid token' }); }
+      if (!scope && !setupKey) { t.hit(); return res.status(401).json({ ok: false, error: 'Invalid token' }); }
+      if (scope === 'maintenance' && !maint) return res.status(403).json({ ok: false, error: 'Maintenance by HemWeb is switched off' });
+      req.toolScope = scope || 'setup';
       next();
     };
 
@@ -259,13 +314,13 @@ module.exports = {
       res.redirect(302, '/admin/#setup-code=' + encodeURIComponent(token));
     });
 
-    app.get('/api/setup/tools', toolsGuard, (_req, res) => res.json({ tools: T.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
+    app.get('/api/setup/tools', toolsGuard, (req, res) => res.json({ tools: toolsFor(req.toolScope).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));
     app.post('/api/setup/actions', toolsGuard, express.json({ limit: '6mb' }), async (req, res) => {
-      const t = T.find(x => x.name === req.body?.tool);
+      const t = toolsFor(req.toolScope).find(x => x.name === req.body?.tool);
       if (!t) return res.status(400).json({ ok: false, error: 'Unknown tool' });
       try {
         const result = await t.run(req.body.args || {}, ctxFor(live, io), live);
-        security.audit('hemweb_setup_tool', { ip: req.ip, ua: req.get('user-agent'), detail: t.name });
+        security.audit('hemweb_setup_tool', { ip: req.ip, ua: req.get('user-agent'), detail: (req.toolScope === 'maintenance' ? 'HemWeb maintenance: ' : '') + t.name });
         res.json({ ok: true, result });
       } catch (e) { res.status(e.status && e.status < 500 ? 200 : 500).json({ ok: false, error: e.message }); }
     });
