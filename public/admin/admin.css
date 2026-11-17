@@ -272,6 +272,13 @@ legend { font-weight: 700; padding: 0 .4rem; }
   .content { padding: 1.25rem 1rem 3rem; }
   .top { padding: .75rem 1rem; }
   .form-grid, .grid-2 { grid-template-columns: 1fr; }
+  /* the top bar: the title and the bell/account on the first line, the page's buttons on a line of their own */
+  .top { flex-wrap: wrap; row-gap: .55rem; }
+  .top #title { flex: 1 1 0; min-width: 0; font-size: 1.3rem; overflow-wrap: anywhere; }
+  .top #top-actions { order: 10; flex: 1 1 100%; margin-left: 0; justify-content: flex-start; flex-wrap: wrap; gap: .5rem; }
+  .top #top-actions:empty { display: none; }
+  /* wide tables scroll inside themselves, not the page */
+  .content .table { display: block; max-width: 100%; overflow-x: auto; }
   .ed-body { grid-template-columns: 1fr; grid-template-rows: 1fr 45vh; }
   .ed-panel { border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -698,3 +705,13 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 .media-site { margin-top: 1.5rem; }
 .media-site > summary { cursor: pointer; display: flex; gap: .5rem; align-items: baseline; }
 .media-site .media-grid { margin-top: .75rem; }
+
+/* phones: rows that would push the page sideways wrap instead */
+@media (max-width: 40rem) {
+  .tree-row { flex-wrap: wrap; }
+  .tree-row .right.row { margin-left: 0; flex: 1 1 100%; flex-wrap: wrap; }
+  .nav-item { grid-template-columns: auto minmax(0, 1fr); }
+  .nav-item > .field, .nav-item > .row { grid-column: 2; min-width: 0; }
+  .nav-item > .row { flex-wrap: wrap !important; }
+  .nav-item select, .nav-item input { min-width: 0; }
+}
