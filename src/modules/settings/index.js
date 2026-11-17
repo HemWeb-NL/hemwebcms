@@ -140,7 +140,28 @@ module.exports = {
       const backups = fs.readdirSync(config.BACKUP_DIR).filter(f => f.endsWith('.sqlite')).sort().reverse()
         .map(f => ({ file: f, size: fs.statSync(path.join(config.BACKUP_DIR, f)).size }));
       const history = db.get().prepare('SELECT * FROM _migrations ORDER BY applied_at, rowid').all();
-      res.json({ ...st, history, backups, node: process.version, lastMigratedAt: migrator.meta.get(db.get(), 'last_migrated_at') });
+      const full = require('../../core/backup');
+      res.json({ ...st, history, backups, full: { job: full.view(), items: full.list(), folders: full.roots().map((d) => { const r = path.relative(config.ROOT, d); return !r ? '.' : r.startsWith('..') || path.isAbsolute(r) ? d : r; }) }, node: process.version, lastMigratedAt: migrator.meta.get(db.get(), 'last_migrated_at') });
+    });
+
+    // the full backup: the data folders as one ZIP (core/backup.js), in the background with its progress
+    api.post('/system/full-backup', rbac.requirePerm('system.update'), (req, res, next) => {
+      try { res.status(202).json({ job: require('../../core/backup').start({ by: req.user.name || req.user.email, site: siteSettings().name }) }); } catch (e) { next(e); }
+    });
+    api.get('/system/full-backup', rbac.requirePerm('system.update'), (_req, res) => {
+      const full = require('../../core/backup');
+      res.json({ job: full.view(), items: full.list() });
+    });
+    api.get('/system/full-backups/:file', rbac.requirePerm('system.update'), (req, res) => {
+      const f = require('../../core/backup').file(req.params.file);
+      if (!f) return res.status(404).end();
+      res.download(f);
+    });
+    api.delete('/system/full-backups/:file', rbac.requirePerm('system.update'), (req, res) => {
+      const f = require('../../core/backup').file(req.params.file);
+      if (!f) return res.status(404).json({ error: 'Not found' });
+      fs.rmSync(f, { force: true });
+      res.json({ ok: true });
     });
 
     api.post('/system/backup', rbac.requirePerm('system.update'), (_req, res) => {

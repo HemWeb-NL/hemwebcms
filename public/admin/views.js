@@ -806,20 +806,24 @@
 
   // =========================== System ===========================
   V.system = { title: 'System', render: function (c) {
+    var size = function (n) { return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
+    var btimer = null;
+    App.onLeave(function () { clearTimeout(btimer); });
     function load() {
       return App.api('GET', '/system').then(function (s) {
-        App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button><button class="btn" id="bk">' + I('server') + 'Create backup</button>' + (s.pending.length ? '<button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button>' : ''));
+        App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button>');
+        // a grid of cards: versions on top; updates, continuous integration, Node.js, backups and the database below
         c.innerHTML = '<div class="grid"><div class="card wedge stat"><b>' + esc(s.codeVersion) + '</b><span>CMS version (code)</span></div><div class="card wedge stat"><b>' + esc(s.siteVersion) + '</b><span>site database version</span></div><div class="card wedge stat"><b>' + esc(s.createdWith || '–') + '</b><span>site created with</span></div><div class="card wedge stat"><b>' + esc(s.node) + '</b><span>Node.js</span></div></div>' +
-          '<div class="card" style="margin-top:1rem" id="ci-card" hidden></div>' +
-          '<div class="card" style="margin-top:1rem" id="rt-card" hidden></div>' +
-          '<div class="card" style="margin-top:1rem" id="site-upd" hidden></div>' +
-          '<div class="card" style="margin-top:1rem" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
-          '<div class="card" style="margin-top:1rem"><h2>Updating</h2><p class="muted">Replace the CMS files with a newer version and restart. On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
-          (s.pending.length ? '<p class="unsaved-note">Pending: ' + s.pending.map(function (p) { return esc(p.id + ' (' + p.version + ')'); }).join(', ') + '</p>' : chip('Database is up to date', 'ok')) + '</div>' +
-          '<div class="grid-2" style="margin-top:1rem"><div><h2>Migration history</h2><table class="table"><thead><tr><th>Migration</th><th>Version</th><th>Applied</th></tr></thead><tbody>' + s.history.map(function (h) { return '<tr><td><span class="mono small">' + esc(h.id) + '</span><div class="small muted">' + esc(h.description) + '</div></td><td>' + esc(h.version) + '</td><td class="small">' + esc(App.date(h.applied_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
-          '<div><h2>Backups</h2>' + (s.backups.length ? '<table class="table"><tbody>' + s.backups.map(function (b) { return '<tr><td class="mono small">' + esc(b.file) + '</td><td class="small">' + Math.round(b.size / 1024) + ' KB</td><td class="actions"><a class="btn btn-sm" href="/admin/api/system/backups/' + encodeURIComponent(b.file) + '">Download</a></td></tr>'; }).join('') + '</tbody></table>' : '<p class="muted">No backups yet. One is made automatically before every update.</p>') + '</div></div>';
-        $('#bk').addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/backup').then(function (r) { App.toast('Backup ' + r.file + ' created'); load(); }).catch(App.fail)); });
-        var mig = $('#mig'); if (mig) mig.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/migrate').then(function (r) { App.toast(r.applied.length + ' migration(s) applied'); load(); }).catch(App.fail)); });
+          '<div class="sys-grid">' +
+            '<div class="card" id="cms-upd"><h2>CMS updates</h2><p class="muted small">Loading…</p></div>' +
+            '<div class="card" id="site-upd" hidden></div>' +
+            '<div class="card" id="ci-card" hidden></div>' +
+            '<div class="card" id="rt-card" hidden></div>' +
+            '<div class="card" id="bk-card"></div>' +
+            '<div class="card" id="db-card"></div>' +
+          '</div>';
+        backups(s);
+        database(s);
         App.updatesCard($('#cms-upd', c));
         App.updatesCard($('#site-upd', c), 'site');
         App.ciCard($('#ci-card', c));
@@ -830,6 +834,44 @@
           });
         });
       });
+    }
+    // backups: everything as one ZIP (data folders, uploads, databases), and the database backups made before every update
+    function backups(s) {
+      var box = $('#bk-card', c); if (!box) return;
+      var f = s.full || { items: [] }, j = f.job && !f.job.finished ? f.job : null, last = f.job;
+      box.innerHTML = '<div class="row"><h2 style="margin:0">Backups</h2>' + (j ? chip('Running…', 'info') : '') + '</div>' +
+        '<h3 class="sys-sub">' + esc(App.t('Full backup')) + '</h3>' +
+        '<p class="muted small">' + esc(App.t('Everything the site keeps in one ZIP file: the databases, uploaded images and files, and the settings. It opens on any computer; keep it somewhere else than the server.')) + (f.folders && f.folders.length ? ' <span translate="no">(' + esc(f.folders.join(', ')) + ')</span>' : '') + '</p>' +
+        (j ? App.bar(j.pct, App.t('Backing up: {}', j.step || ''), App.t('{} files', j.files || 0), 'full-backup') : '') +
+        (last && last.state === 'failed' ? '<p class="unsaved-note">' + esc(App.t('The backup failed: {}', last.error || '')) + '</p>' : '') +
+        '<div class="row"><button class="btn btn-red" id="full-bk"' + (j ? ' disabled' : '') + '>' + I('download') + esc(App.t('Make a full backup')) + '</button></div>' +
+        (f.items.length ? '<table class="table" style="margin-top:.75rem"><tbody>' + f.items.map(function (b) {
+          return '<tr><td class="small"><b>' + esc(App.date(b.created)) + '</b><div class="muted mono" translate="no">' + esc(b.file) + '</div></td><td class="small">' + esc(size(b.size)) + '</td><td class="actions"><a class="btn btn-sm" href="/admin/api/system/full-backups/' + encodeURIComponent(b.file) + '">' + I('download') + 'Download</a><button class="btn btn-sm btn-ghost" data-del="' + esc(b.file) + '">' + I('trash') + '</button></td></tr>';
+        }).join('') + '</tbody></table>' : '') +
+        '<h3 class="sys-sub">' + esc(App.t('Database backups')) + '</h3>' +
+        '<p class="muted small">' + esc(App.t('Made automatically before every update and migration of the database; the newest 20 are kept.')) + '</p>' +
+        '<div class="row"><button class="btn" id="bk">' + I('server') + 'Create backup</button></div>' +
+        (s.backups.length ? '<div class="sys-scroll"><table class="table"><tbody>' + s.backups.map(function (b) { return '<tr><td class="mono small" translate="no">' + esc(b.file) + '</td><td class="small">' + esc(size(b.size)) + '</td><td class="actions"><a class="btn btn-sm" href="/admin/api/system/backups/' + encodeURIComponent(b.file) + '">Download</a></td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="muted small">No backups yet. One is made automatically before every update.</p>');
+      $('#bk', box).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/backup').then(function (r) { App.toast('Backup ' + r.file + ' created'); load(); }).catch(App.fail)); });
+      $('#full-bk', box).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/full-backup', {}).then(poll).catch(App.fail)); });
+      box.onclick = function (e) {
+        var d = e.target.closest('[data-del]'); if (!d) return;
+        App.confirm(App.t('Delete the backup {}?', d.getAttribute('data-del')), 'Delete', true).then(function (ok) {
+          if (ok) App.api('DELETE', '/system/full-backups/' + encodeURIComponent(d.getAttribute('data-del'))).then(poll).catch(App.fail);
+        });
+      };
+      clearTimeout(btimer);
+      if (j) btimer = setTimeout(poll, 1000);
+      function poll() { return App.api('GET', '/system/full-backup').then(function (x) { if (!document.body.contains(box)) return; s.full = Object.assign({}, s.full, x); backups(s); if (x.job && x.job.finished && x.job.state === 'done' && j) App.toast(App.t('The full backup is ready ({})', size(x.job.size))); }); }
+    }
+    // the database: its migrations (pending ones can be run) and their history
+    function database(s) {
+      var box = $('#db-card', c); if (!box) return;
+      box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Database')) + '</h2>' + (s.pending.length ? chip(App.t('{} migration(s) waiting', s.pending.length), 'warn') : chip('Database is up to date', 'ok')) + '</div>' +
+        '<p class="muted small">On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your <span class="mono">data/</span>, <span class="mono">.env</span>, <span class="mono">themes/</span> and <span class="mono">modules/</span> folders are yours and are kept.</p>' +
+        (s.pending.length ? '<p class="unsaved-note">Pending: ' + s.pending.map(function (p) { return esc(p.id + ' (' + p.version + ')'); }).join(', ') + '</p><div class="row"><button class="btn btn-red" id="mig">Run ' + s.pending.length + ' migration(s)</button></div>' : '') +
+        '<h3 class="sys-sub">Migration history</h3><div class="sys-scroll"><table class="table"><thead><tr><th>Migration</th><th>Version</th><th>Applied</th></tr></thead><tbody>' + s.history.slice().reverse().map(function (h) { return '<tr><td><span class="mono small">' + esc(h.id) + '</span><div class="small muted">' + esc(h.description) + '</div></td><td>' + esc(h.version) + '</td><td class="small">' + esc(App.date(h.applied_at)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+      var mig = $('#mig', box); if (mig) mig.addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('POST', '/system/migrate').then(function (r) { App.toast(r.applied.length + ' migration(s) applied'); load(); }).catch(App.fail)); });
     }
     return load();
   } };

@@ -628,3 +628,10 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 .tests-progress .pbar-wrap { margin: 0; }
 .test-suite.is-running { border-color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .pbar > span { transition: none; } .pbar.ind > span { animation: none; left: 0; width: 100% !important; opacity: .35; } }
+
+/* System: the cards in a grid (two columns on a wide screen, one on a narrow one) */
+.sys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: 1rem; align-items: start; margin-top: 1rem; }
+.sys-grid > .card { margin: 0; min-width: 0; }
+.sys-sub { margin: 1.25rem 0 .35rem; font-size: 1rem; }
+.sys-scroll { max-height: 22rem; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: .5rem; }
+.sys-scroll .table { margin: 0; }

@@ -2200,6 +2200,19 @@
 "Installing the newest npm for this Node.js": "De nieuwste npm voor deze Node.js installeren",
 "Looking up the newest Node.js LTS": "De nieuwste Node.js LTS opzoeken",
 "Downloading {}": "{} downloaden",
-"Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)": "Overdragen aan een eenmalige Windows-taak (service stoppen → installeren → npm rebuild → service starten)"
+"Handing over to a one-time Windows task (stop service → install → npm rebuild → start service)": "Overdragen aan een eenmalige Windows-taak (service stoppen → installeren → npm rebuild → service starten)",
+"Full backup": "Volledige back-up",
+"Everything the site keeps in one ZIP file: the databases, uploaded images and files, and the settings. It opens on any computer; keep it somewhere else than the server.": "Alles wat de site bewaart in één ZIP-bestand: de databases, geüploade afbeeldingen en bestanden, en de instellingen. Het opent op elke computer; bewaar het ergens anders dan op de server.",
+"Backing up: {}": "Back-up maken: {}",
+"The backup failed: {}": "De back-up is mislukt: {}",
+"Make a full backup": "Volledige back-up maken",
+"Database backups": "Database-back-ups",
+"Made automatically before every update and migration of the database; the newest 20 are kept.": "Worden automatisch gemaakt vóór elke update en migratie van de database; de nieuwste 20 blijven bewaard.",
+"Delete the backup {}?": "De back-up {} verwijderen?",
+"The full backup is ready ({})": "De volledige back-up is klaar ({})",
+"{} migration(s) waiting": "{} migratie(s) wachten",
+"On start the CMS backs up the database and migrates the site (schema and content) to the new version. Your": "Bij het starten maakt het CMS een back-up van de database en zet de website (schema en inhoud) over naar de nieuwe versie. Je",
+"Listing the files": "De bestanden op een rij zetten",
+"Finishing the file": "Het bestand afronden"
 }
 }
