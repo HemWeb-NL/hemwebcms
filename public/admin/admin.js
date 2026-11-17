@@ -519,7 +519,8 @@
     microsoft: '<svg viewBox="0 0 24 24"><path fill="#F25022" d="M2 2h9.5v9.5H2z"/><path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/><path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/></svg>',
     apple: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9a4.8 4.8 0 0 0-3.8-2c-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9a5 5 0 0 0-4.2 2.6c-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.6 1.2-.1 1.7-.8 3.2-.8 1.5 0 1.9.8 3.2.8 1.3 0 2.2-1.3 3-2.5.9-1.4 1.3-2.8 1.3-2.8s-2.9-1.1-2.9-4.2zM13.9 5c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z"/></svg>',
   };
-  App.providerIcon = function (id) { return PROVIDER_ICONS[id] || ''; };
+  // with its own size (18 px, or what the surrounding CSS sets): an SVG without one fills the whole width
+  App.providerIcon = function (id) { return (PROVIDER_ICONS[id] || '').replace('<svg ', '<svg class="pv-icon" width="18" height="18" aria-hidden="true" '); };
   var fb = null;
   App.firebaseSignIn = function (cfg, provider) {
     var load = window.HemwebFirebase ? Promise.resolve() : new Promise(function (res, rej) {
