@@ -36,6 +36,20 @@
     return load();
   } };
 
+  // a link to a form that is not on this site: deleted, or from the other copy of the site (test or live), e.g. in an e-mail
+  function formGone(c, id) {
+    App.setTitle('Forms');
+    return App.api('GET', '/forms').then(function (r) {
+      c.innerHTML = '<div class="card" style="max-width:720px"><h3 style="margin-top:0">' + 'This form is not on this site' + '</h3>' +
+        '<p class="muted">The form may have been deleted. A link in an e-mail or notification can also belong to the other copy of the site (test or live), where the form does exist.</p>' +
+        (r.forms.length ? '<div class="label">Forms on this site</div><div class="stack" style="--gap:.35rem;margin:.4rem 0 1rem">' + r.forms.map(function (f) {
+          return '<a class="list-item" style="display:flex;align-items:center;gap:.6rem;padding:.55rem .75rem;text-decoration:none;color:inherit" href="#/forms/' + f.id + '"><b translate="no">' + esc(f.name) + '</b><span class="grow"></span><span class="small muted">' + esc(f.total + ' message(s)') + '</span>' + (f.unread ? chip(f.unread + ' new', 'red') : '') + '</a>';
+        }).join('') + '</div>' : '') +
+        '<a class="btn" href="#/forms">' + I('back') + 'All forms</a></div>';
+    });
+  }
+  var gone = function (c, id) { return function (e) { if (e && e.status === 404) return formGone(c, id); throw e; }; };
+
   // =========================== Forms: messages ===========================
   function submissions(c, id) {
     var status = '', data;
@@ -69,12 +83,13 @@
     });
     var onSub = function (m) { if (m && m.form === id) load(); };
     if (App.socket) { App.socket.on('forms:submission', onSub); App.onLeave(function () { App.socket && App.socket.off('forms:submission', onSub); }); }
-    return load();
+    return load().catch(gone(c, id));
   }
 
   // =========================== Forms: builder (shared live document) ===========================
   function builder(c, id) {
-    return App.api('GET', '/forms/' + id).then(function (r) {
+    return App.api('GET', '/forms/' + id).catch(function (e) { if (e && e.status === 404) { formGone(c, id); return null; } throw e; }).then(function (r) {
+      if (!r) return;
       var form = r.form, types = r.types;
       App.setTitle('Build: ' + form.name, '<div class="presence" id="fb-people"></div><a class="btn" href="#/forms/' + form.id + '">' + I('inbox') + 'Messages</a>' + saveBtn());
       c.innerHTML = '<p><a class="btn btn-sm" href="#/forms">' + I('back') + 'All forms</a></p><div class="builder"><div class="card" id="fb-form"></div><div class="builder-preview"><div class="card"><h3>Preview</h3><p class="small muted">This is how the form looks on your site. Place it on a page with the Form block.</p><div id="fb-preview" class="site-preview"></div></div></div></div>';

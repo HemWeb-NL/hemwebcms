@@ -384,6 +384,14 @@ test('Theme', 'The theme files exist', () => {
 });
 
 // ===================== Mail =====================
+test('Mail', 'Links in e-mails go to this copy of the site', () => {
+  const config = require('../../core/config');
+  const site = db().getSetting('site', {}) || {};
+  const own = String(config.SITE_URL || '').replace(/\/$/, ''), stored = String(site.public_url || '').replace(/\/$/, '');
+  if (!own && !stored) throw warn('No address for the site: set SITE_URL in .env, so links in e-mails (form messages, password resets, orders) work');
+  if (own && stored && own !== stored) throw warn(`The address in the settings (${stored}) is not this copy's address (${own}, SITE_URL in .env). The database may come from the other copy (test or live): links in some e-mails and on the site can lead there`);
+  return own || stored;
+});
 test('Mail', 'Every email template renders', () => {
   const mail = require('../mail');
   const rows = db().get().prepare('SELECT key FROM mail_templates').all();

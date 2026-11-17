@@ -64,6 +64,9 @@ async function withUser(c, roleName, fn) {
   }
 }
 
+// the home page itself: on a site with more languages "/" is only a redirect to it (no page to check)
+const home = () => require('../../core/i18n').homeHref();
+
 // ===================== Website =====================
 test('Website', 'The home page opens', async (c) => {
   const r = await c.get('/');
@@ -108,7 +111,7 @@ test('Website', 'Drafts and unpublished pages are not public', async (c) => {
   assert.deepEqual(bad, [], 'visible: ' + bad.join(', '));
 });
 test('Website', 'Security headers are sent on pages', async (c) => {
-  const r = await c.get('/');
+  const r = await c.get(home());
   const missing = ['content-security-policy', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy'].filter((h) => !r.headers.get(h));
   assert.deepEqual(missing, [], 'missing: ' + missing.join(', '));
   assert.doesNotMatch(r.headers.get('content-security-policy'), /script-src[^;]*'unsafe-inline'/, 'no inline scripts allowed');
@@ -128,7 +131,7 @@ test('Website', 'Pages are compressed', async (c) => {
   if (!/gzip|br|deflate/.test(r.headers.get('content-encoding') || '')) throw warn('Pages are sent uncompressed');
 });
 test('Website', 'Styles and scripts of the theme load and are cached', async (c) => {
-  const r = await c.get('/');
+  const r = await c.get(home());
   const assets = [...new Set([...tags(r.text, 'link').filter((a) => /stylesheet|icon|preload/i.test(a.rel || '')).map((a) => a.href), ...tags(r.text, 'script').map((a) => a.src)].filter((u) => u && u.startsWith('/') && !u.startsWith('//')))];
   const bad = []; let uncached = 0;
   for (const a of assets.slice(0, 40)) { const x = await c.get(a); if (x.status >= 400) bad.push(`${a} (${x.status})`); if (!/max-age=[1-9]/.test(x.headers.get('cache-control') || '')) uncached++; }
@@ -457,7 +460,7 @@ test('Statistics', 'The statistics script loads on pages', async (c) => {
   const s = db().prepare("SELECT value FROM settings WHERE key = 'analytics'").get();
   const st = s ? JSON.parse(s.value) : {};
   if (st.builtin === false) throw skip('Built-in statistics are off');
-  const r = await c.get('/');
+  const r = await c.get(home());
   const src = tags(r.text, 'script').map((a) => a.src || '').find((u) => u.startsWith('/') && /analytics|hw/.test(u));
   if (!src) throw warn('No statistics script on the home page');
   assert.equal((await c.get(src)).status, 200);

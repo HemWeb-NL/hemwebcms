@@ -170,7 +170,8 @@ const BLOCKS = {
 // ---------- mail ----------
 function baseUrl() {
   const site = db.getSetting('site', {}) || {};
-  return (site.public_url || config.SITE_URL || `http://localhost:${config.PORT}`).replace(/\/$/, '');
+  // this copy's own address (.env) first: the database (with site.public_url) moves between the test and the live copy
+  return (config.SITE_URL || site.public_url || `http://localhost:${config.PORT}`).replace(/\/$/, '');
 }
 async function sendMails(form, values, sub) {
   let mail; try { mail = require('../mail'); } catch { return; }
@@ -252,6 +253,11 @@ module.exports = {
 
   setup({ app, api, io, gate, live }) {
     live.registerForm('form-builder', 'forms.manage');
+    // notifications that link to a form that is gone (deleted, or a database that came from the other copy of the site)
+    const dropNotifications = () => {
+      try { d().prepare("DELETE FROM notifications WHERE link GLOB '#/forms/[0-9]*' AND CAST(substr(link, 9) AS INTEGER) NOT IN (SELECT id FROM forms)").run(); } catch { /* no notifications table yet */ }
+    };
+    setImmediate(dropNotifications);
     const notify = (id, kind, user) => io.to('admins').emit('forms:changed', { id, kind, by: user && (user.name || user.email) });
 
     // ---------------- public: submit ----------------
@@ -341,6 +347,7 @@ module.exports = {
         if (!f) throw err(404, 'Form not found');
         d().prepare('DELETE FROM form_submissions WHERE form_id = ?').run(f.id);
         d().prepare('DELETE FROM forms WHERE id = ?').run(f.id);
+        dropNotifications();
         notify(f.id, 'deleted', req.user);
         res.json({ ok: true });
       } catch (e) { next(e); }
