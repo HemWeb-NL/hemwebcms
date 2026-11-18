@@ -137,6 +137,9 @@ p { margin: 0 0 1em; }
 .prose h2 { margin-top: 1.4em; }
 .prose h2:first-child, .prose h3:first-child { margin-top: 0; }
 .prose ul { padding-left: 1.2em; }
+/* wide tables (privacy statement) scroll inside the text on phones instead of widening the page */
+.prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.prose th, .prose td { padding: .4rem .6rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .prose li::marker { color: var(--red); }
 .prose blockquote { margin: 1.5em 0; padding: .5em 0 .5em 1.25em; border-left: 4px solid var(--red); color: var(--muted); font-size: 1.15em; }
 
@@ -229,6 +232,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--r
 .foot-grid { display: grid; grid-template-columns: 1fr auto; gap: 2rem; }
 .foot-brand { display: flex; gap: 1.25rem; align-items: flex-start; }
 .foot-brand > div, .foot-brand .cms-fixed { flex: 1; min-width: 0; }
+/* a footer block with several blocks (text, contact details): side by side while they fit, below each other on phones */
+.foot-brand { flex-wrap: wrap; }
+.foot-brand > section { flex: 1 1 14rem; min-width: 0; }
 .site-foot .wrap .wrap { width: auto; margin: 0; }
 .consent-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: .18em; }
 .foot-nav { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }

@@ -106,7 +106,7 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .ck-sline img, .ck-sline .product__ph { width: 2.8rem; height: 2.8rem; border-radius: 8px; object-fit: cover; background: var(--slab-2); display: block; }
 .ck-sline__q { position: absolute; left: 2.1rem; top: .15rem; min-width: 1.3rem; height: 1.3rem; padding: 0 .3rem; border-radius: 99px; background: var(--ink); color: var(--card); font-size: .72rem; font-weight: 800; display: grid; place-items: center; }
 .ck.is-empty .ck-side { display: none; }
-.ck-grid.is-empty { grid-template-columns: 1fr; }
+.ck-grid.is-empty { grid-template-columns: minmax(0, 1fr); }
 .ck-grid.is-empty .ck-side { display: none; }
 
 /* ---------- order page ---------- */
@@ -162,7 +162,7 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 
 /* ---------- phones ---------- */
 @media (max-width: 64rem) {
-  .ck-grid { grid-template-columns: 1fr; gap: 1rem; }
+  .ck-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .ck-side { position: static; }
   .ck-progress { order: -2; } .ck-side { order: -1; }
   .ck-summary { padding: 0; }
@@ -181,7 +181,12 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
   .ck-steps li.is-now { flex: 1 1 auto; }
   .ck-steps li + li::before { flex: 0 0 .6rem; margin-right: .25rem; }
   .ck-steps .ck-label { display: none; }
-  .ck-steps .is-now .ck-label { display: block; font-size: .92rem; }
+  .ck-steps .is-now .ck-label { display: block; font-size: .92rem; min-width: 0; }
+  /* five steps on a narrow phone: the lines between them shrink instead of pushing the page sideways */
+  .ck-steps li { flex: 0 0 auto; } .ck-steps li.is-now { flex: 1 1 0; min-width: 0; }
+  .ck-steps li + li::before { flex: 0 0 .6rem; margin-right: .3rem; }
+  .ck-steps li.is-now::before { flex: 0 0 .6rem; }
+  .ck-steps button { gap: .4rem; min-width: 0; } .ck-steps .ck-label { min-width: 0; }
   .ck-num { width: 1.7rem; height: 1.7rem; }
   .ck-step.card { padding: 1.25rem 1rem; }
   .ck-line { grid-template-columns: 3.25rem minmax(0, 1fr) auto; grid-template-areas: 'img name remove' 'img qty total'; gap: .5rem .75rem; }

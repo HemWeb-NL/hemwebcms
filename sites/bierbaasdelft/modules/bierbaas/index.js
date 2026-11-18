@@ -18,7 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 // the CMS's own code (this module runs inside it)
-const CMS = process.env.HEMWEB_CODE_DIR || path.dirname(require.main.filename);
+const CMS = process.env.HEMWEB_CODE_DIR || (require.main && require.main.filename ? path.dirname(require.main.filename) : path.resolve(__dirname, '..', '..', '..', '..'));
 const cms = (p) => require(path.join(CMS, 'src', p));
 const IMPORT = path.join(__dirname, 'import');
 const VERSION = '1.0.0';
@@ -37,6 +37,25 @@ const HOURS = {
 };
 
 // ---------------------------------------------------------------- import
+// the privacy statement (its tables need HemWeb CMS 1.12.0 or newer: older versions dropped tables from text)
+const PRIVACY_HTML = '<p><em>Dit is een voorbeeldtekst die past bij hoe de webshop technisch werkt. Vul je bedrijfsgegevens in en laat de tekst nakijken voordat de winkel live gaat.</em></p>'
+  + '<h2>Wie zijn wij</h2><p>Bier Baas Delft is verantwoordelijk voor de verwerking van je persoonsgegevens via deze webshop. E-mail: <a href="mailto:info@bierbaasdelft.nl">info@bierbaasdelft.nl</a>. [Vul hier je adres en KvK-nummer in.]</p>'
+  + '<h2>Welke gegevens we gebruiken en waarom</h2><table><thead><tr><th>Gegevens</th><th>Waarvoor</th><th>Grondslag</th></tr></thead><tbody>'
+  + '<tr><td>Naam, adres, postcode, woonplaats</td><td>Je bestelling bezorgen en controleren of we op je adres bezorgen</td><td>Uitvoering van de overeenkomst</td></tr>'
+  + '<tr><td>E-mailadres</td><td>Orderbevestiging en berichten over je bezorging sturen</td><td>Uitvoering van de overeenkomst</td></tr>'
+  + '<tr><td>Telefoonnummer</td><td>Contact opnemen bij de bezorging</td><td>Uitvoering van de overeenkomst</td></tr>'
+  + '<tr><td>Geboortedatum</td><td>Controleren dat je 18 jaar of ouder bent</td><td>Wettelijke verplichting (Alcoholwet)</td></tr>'
+  + '<tr><td>Account (als je er een maakt): e-mailadres, naam, telefoon, bewaarde adressen en een versleutelde vorm van je wachtwoord</td><td>Sneller bestellen en je bestellingen terugzien</td><td>Uitvoering van de overeenkomst (je kiest zelf voor een account)</td></tr>'
+  + '<tr><td>Bestelling en betaalstatus</td><td>Je bestelling afhandelen, terugbetalen en onze administratie</td><td>Uitvoering van de overeenkomst en wettelijke verplichting (fiscale bewaarplicht)</td></tr>'
+  + '</tbody></table><p>Bij de bezorging controleren we je identiteitsbewijs. Daarvan maken of bewaren we geen kopie. Je betaalgegevens voer je in bij Mollie; die zien wij niet.</p>'
+  + '<h2>Met wie we gegevens delen</h2><ul><li><strong>Mollie</strong> verwerkt je betaling: het bedrag, het bestelnummer en wat je zelf bij Mollie invult.</li><li><strong>PDOK (Kadaster)</strong>: om je adres aan te vullen sturen we je postcode en huisnummer vanaf onze server naar de adresdienst van de overheid.</li><li><strong>Google en Apple</strong>: kies je voor inloggen met Google of Apple, dan krijgen wij van hen je naam, e-mailadres en een vaste code voor je account. Wij sturen hen niets over je bestellingen.</li><li><strong>Onze e-maildienst</strong> verstuurt de bevestigingsmails, <strong>onze hostingpartij</strong> beheert de server.</li></ul><p>We verkopen je gegevens nooit en gebruiken ze niet voor reclame van anderen.</p>'
+  + '<h2>Hoe lang we gegevens bewaren</h2><p>Bestellingen en de bijbehorende gegevens bewaren we 7 jaar, omdat de fiscale bewaarplicht dat vereist. Je account bewaren we tot je het verwijdert; dat kan zelf onder Mijn account.</p>'
+  + '<h2 id="cookies">Cookies</h2><p>We gebruiken alleen <strong>functionele cookies</strong>. Daarvoor is geen toestemming nodig, maar we vertellen je graag wat ze doen.</p><table><thead><tr><th>Naam</th><th>Waarvoor</th><th>Bewaartermijn</th></tr></thead><tbody>'
+  + '<tr><td><code>hw_age</code></td><td>Onthoudt dat je hebt bevestigd 18 jaar of ouder te zijn</td><td>1 jaar</td></tr>'
+  + '<tr><td><code>hw_customer</code></td><td>Houdt je ingelogd in Mijn account (alleen als je inlogt)</td><td>Tot je uitlogt, of 30 dagen</td></tr>'
+  + '</tbody></table><p>Je winkelwagen bewaren we in je eigen browser (lokale opslag), niet op onze server. We gebruiken <strong>geen</strong> tracking- of advertentiecookies. Onze bezoekersstatistieken zijn anoniem en zonder cookies. Lettertypes laden we vanaf onze eigen server.</p>'
+  + '<h2>Je rechten</h2><p>Je mag je gegevens inzien, laten verbeteren of laten verwijderen (voor zover we ze niet wettelijk moeten bewaren), en bezwaar maken tegen het gebruik ervan. Mail daarvoor naar <a href="mailto:info@bierbaasdelft.nl">info@bierbaasdelft.nl</a>. We reageren binnen een maand. Ben je het niet eens met hoe we met je gegevens omgaan? Dan kun je een klacht indienen bij de <a href="https://www.autoriteitpersoonsgegevens.nl" rel="noopener">Autoriteit Persoonsgegevens</a>.</p>';
+
 function summaryOf(p) {
   const cl = p.volume_ml ? `${Math.round(p.volume_ml / 10)} cl` : '';
   const abv = p.abv || p.abv === 0 ? `${pct(p.abv)}%` : '';
@@ -155,23 +174,7 @@ function importAll(d, log = () => {}) {
     ], { sort: 4, description: 'Algemene voorwaarden van Bier Baas Delft: bestellen, betalen, leeftijdscontrole en herroepingsrecht.' });
     page(null, 'privacy', 'Privacy en cookies', [
       head('Privacy', 'Privacy- en cookiebeleid', ''),
-      { type: 'richtext', data: { width: 'wide', html: '<p><em>Dit is een voorbeeldtekst die past bij hoe de webshop technisch werkt. Vul je bedrijfsgegevens in en laat de tekst nakijken voordat de winkel live gaat.</em></p>'
-        + '<h2>Wie zijn wij</h2><p>Bier Baas Delft is verantwoordelijk voor de verwerking van je persoonsgegevens via deze webshop. E-mail: <a href="mailto:info@bierbaasdelft.nl">info@bierbaasdelft.nl</a>. [Vul hier je adres en KvK-nummer in.]</p>'
-        + '<h2>Welke gegevens we gebruiken en waarom</h2><table><thead><tr><th>Gegevens</th><th>Waarvoor</th><th>Grondslag</th></tr></thead><tbody>'
-        + '<tr><td>Naam, adres, postcode, woonplaats</td><td>Je bestelling bezorgen en controleren of we op je adres bezorgen</td><td>Uitvoering van de overeenkomst</td></tr>'
-        + '<tr><td>E-mailadres</td><td>Orderbevestiging en berichten over je bezorging sturen</td><td>Uitvoering van de overeenkomst</td></tr>'
-        + '<tr><td>Telefoonnummer</td><td>Contact opnemen bij de bezorging</td><td>Uitvoering van de overeenkomst</td></tr>'
-        + '<tr><td>Geboortedatum</td><td>Controleren dat je 18 jaar of ouder bent</td><td>Wettelijke verplichting (Alcoholwet)</td></tr>'
-        + '<tr><td>Account (als je er een maakt): e-mailadres, naam, telefoon, bewaarde adressen en een versleutelde vorm van je wachtwoord</td><td>Sneller bestellen en je bestellingen terugzien</td><td>Uitvoering van de overeenkomst (je kiest zelf voor een account)</td></tr>'
-        + '<tr><td>Bestelling en betaalstatus</td><td>Je bestelling afhandelen, terugbetalen en onze administratie</td><td>Uitvoering van de overeenkomst en wettelijke verplichting (fiscale bewaarplicht)</td></tr>'
-        + '</tbody></table><p>Bij de bezorging controleren we je identiteitsbewijs. Daarvan maken of bewaren we geen kopie. Je betaalgegevens voer je in bij Mollie; die zien wij niet.</p>'
-        + '<h2>Met wie we gegevens delen</h2><ul><li><strong>Mollie</strong> verwerkt je betaling: het bedrag, het bestelnummer en wat je zelf bij Mollie invult.</li><li><strong>PDOK (Kadaster)</strong>: om je adres aan te vullen sturen we je postcode en huisnummer vanaf onze server naar de adresdienst van de overheid.</li><li><strong>Google en Apple</strong>: kies je voor inloggen met Google of Apple, dan krijgen wij van hen je naam, e-mailadres en een vaste code voor je account. Wij sturen hen niets over je bestellingen.</li><li><strong>Onze e-maildienst</strong> verstuurt de bevestigingsmails, <strong>onze hostingpartij</strong> beheert de server.</li></ul><p>We verkopen je gegevens nooit en gebruiken ze niet voor reclame van anderen.</p>'
-        + '<h2>Hoe lang we gegevens bewaren</h2><p>Bestellingen en de bijbehorende gegevens bewaren we 7 jaar, omdat de fiscale bewaarplicht dat vereist. Je account bewaren we tot je het verwijdert; dat kan zelf onder Mijn account.</p>'
-        + '<h2 id="cookies">Cookies</h2><p>We gebruiken alleen <strong>functionele cookies</strong>. Daarvoor is geen toestemming nodig, maar we vertellen je graag wat ze doen.</p><table><thead><tr><th>Naam</th><th>Waarvoor</th><th>Bewaartermijn</th></tr></thead><tbody>'
-        + '<tr><td><code>hw_age</code></td><td>Onthoudt dat je hebt bevestigd 18 jaar of ouder te zijn</td><td>1 jaar</td></tr>'
-        + '<tr><td><code>hw_customer</code></td><td>Houdt je ingelogd in Mijn account (alleen als je inlogt)</td><td>Tot je uitlogt, of 30 dagen</td></tr>'
-        + '</tbody></table><p>Je winkelwagen bewaren we in je eigen browser (lokale opslag), niet op onze server. We gebruiken <strong>geen</strong> tracking- of advertentiecookies. Onze bezoekersstatistieken zijn anoniem en zonder cookies. Lettertypes laden we vanaf onze eigen server.</p>'
-        + '<h2>Je rechten</h2><p>Je mag je gegevens inzien, laten verbeteren of laten verwijderen (voor zover we ze niet wettelijk moeten bewaren), en bezwaar maken tegen het gebruik ervan. Mail daarvoor naar <a href="mailto:info@bierbaasdelft.nl">info@bierbaasdelft.nl</a>. We reageren binnen een maand. Ben je het niet eens met hoe we met je gegevens omgaan? Dan kun je een klacht indienen bij de <a href="https://www.autoriteitpersoonsgegevens.nl" rel="noopener">Autoriteit Persoonsgegevens</a>.</p>' } },
+      { type: 'richtext', data: { width: 'wide', html: PRIVACY_HTML } },
     ], { sort: 5, description: 'Welke gegevens Bier Baas Delft gebruikt, waarom, met wie we ze delen en welke cookies we gebruiken. Geen tracking.' });
 
     // fixed blocks: the 18+ bar above the header and the footer text
@@ -321,6 +324,15 @@ module.exports = {
   migrations: [{
     id: 'bierbaas_001_import', version: '1.12.0', order: 100, description: 'Bier Baas Delft: catalog, photos, delivery areas, pages, menus, theme and shop settings',
     up(d, { log } = {}) { importAll(d, log || console.log); },
+  }, {
+    id: 'bierbaas_002_privacy_tables', version: '1.12.0', order: 101, description: 'Bier Baas Delft: the tables of the privacy statement back (they had been flattened into one line of text)',
+    up(d) {
+      const p = d.prepare("SELECT id, draft, published FROM pages WHERE slug = 'privacy' AND parent_id IS NULL").get();
+      if (!p) return;
+      // only the imported text whose tables were lost; a privacy statement the owner wrote stays as it is
+      const fix = (json) => { const list = JSON.parse(json || '[]'); let hit = false; for (const b of list) if (b.type === 'richtext' && /GegevensWaarvoorGrondslag/.test(b.data && b.data.html || '')) { b.data.html = PRIVACY_HTML; hit = true; } return hit ? JSON.stringify(list) : json; };
+      d.prepare('UPDATE pages SET draft = ?, published = ? WHERE id = ?').run(fix(p.draft), p.published == null ? null : fix(p.published), p.id);
+    },
   }],
   blocks: SITE_BLOCKS,
   assetsDir: path.join(__dirname, 'assets'),

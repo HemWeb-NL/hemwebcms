@@ -131,3 +131,17 @@ test('phones: the closed menu’s submenu (the categories) cannot be tapped thro
   assert.match(mobile, /\.nav-sub, \.has-sub:hover > \.nav-sub, \.has-sub:focus-within > \.nav-sub \{[^}]*visibility: inherit/);
   assert.doesNotMatch(mobile.slice(0, mobile.indexOf('}\n}')), /\.nav-sub \{[^}]*visibility: visible/);
 });
+
+test('phones: no sideways scrolling (footer, checkout steps, privacy tables)', async () => {
+  // the privacy statement keeps its tables (rich text allows plain tables now) and they scroll inside the text
+  const priv = (await anon().get('/privacy')).text;
+  assert.match(priv, /<table><thead><tr><th>Gegevens<\/th><th>Waarvoor<\/th><th>Grondslag<\/th><\/tr><\/thead>/);
+  assert.doesNotMatch(priv, /GegevensWaarvoorGrondslag/);
+  const t = (await anon().get('/cart')).text;
+  const site = (await anon().get(/href="(\/theme\/hemweb\/site\.css\?v=[^"]+)"/.exec(t)[1])).text;
+  const shop = (await anon().get(/href="(\/theme\/hemweb\/shop\.css\?v=[^"]+)"/.exec(t)[1])).text;
+  assert.match(site, /\.foot-brand \{ flex-wrap: wrap; \}/, 'footer blocks go below each other');
+  assert.match(site, /\.prose table \{ display: block; max-width: 100%; overflow-x: auto;/);
+  assert.match(shop, /@media \(max-width: 64rem\) \{\s*\.ck-grid \{ grid-template-columns: minmax\(0, 1fr\)/, 'the checkout column cannot grow past the screen');
+  assert.match(shop, /\.ck-grid\.is-empty \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+});

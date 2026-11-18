@@ -204,7 +204,9 @@ function throttle(key, max = 8, windowMs = 15 * 60 * 1000) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // Allow-list sanitizer for rich text produced by the editor.
-const ALLOWED = { p: [], br: [], strong: [], b: [], em: [], i: [], u: [], s: [], h2: [], h3: [], h4: [], ul: [], ol: [], li: [], blockquote: [], a: ['href', 'target'], span: [], code: [] };
+const ALLOWED = { p: [], br: [], strong: [], b: [], em: [], i: [], u: [], s: [], h2: [], h3: [], h4: [], ul: [], ol: [], li: [], blockquote: [], a: ['href', 'target'], span: [], code: [],
+  // tables (a privacy statement, opening hours, a price list); without attributes
+  table: [], thead: [], tbody: [], tr: [], th: [], td: [] };
 function sanitizeHtml(html) {
   return String(html || '')
     .replace(/<(script|style|iframe|object|embed|template)[\s\S]*?<\/\1>/gi, '')
