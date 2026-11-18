@@ -78,12 +78,14 @@ function linkGuestOrders(c) {
 }
 
 // ---------- addresses ----------
-const ADDR = ['name', 'street', 'postal_code', 'city', 'country'];
+const ADDR = ['name', 'street', 'address2', 'district', 'postal_code', 'city', 'region', 'country'];
 function cleanAddress(a) {
   const o = {};
   for (const k of ADDR) o[k] = String((a && a[k]) || '').trim().slice(0, 150);
   o.country = (o.country || 'NL').toUpperCase().slice(0, 2);
-  return o.street && o.postal_code && o.city ? o : null;
+  for (const k of ['address2', 'district', 'region']) if (!o[k]) delete o[k];
+  // some countries have no postal codes (Hong Kong, the Emirates …)
+  return o.street && o.city ? o : null;
 }
 // adds (or moves to the front) an address; at most 10
 function rememberAddress(customerId, a) {

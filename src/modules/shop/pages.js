@@ -31,6 +31,9 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     countries, points: points || null,
     // local selling (./local.js)
     ordering, min_age: s.min_age || 0, phone_required: !!s.phone_required, lookup: !!s.address_lookup, areas_only: !!s.areas_only,
+    // the address form per country (./address-formats.js) and the address suggestions (./address-lookup.js)
+    address: { suggest: s.address_provider || '', by: s.address_provider ? (require('./address-lookup').get(s.address_provider) || {}).name || '' : '',
+      formats: Object.fromEntries(Object.entries(require('./address-formats').formats(countries)).map(([cc, f]) => [cc, { ...f, labels: Object.fromEntries(Object.entries(f.labels).map(([k, v]) => [k, T(v)])) }])) },
   };
   const lookup = cfg.lookup;
   const maxBirth = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - (cfg.min_age || 0)); return d.toISOString().slice(0, 10); })();
@@ -85,22 +88,14 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
         </div>
         <div data-address>
           <label class="ck-field" data-saved-wrap hidden><span>${T('Saved addresses')}</span><select data-saved></select></label>
-          ${lookup ? `<div class="grid3 ck-lookup" data-lookup>
-            ${field('postal_code', T('Postal code'), 'autocomplete="postal-code" required placeholder="2611 AB" maxlength="8"')}
-            ${field('house_number', T('House number'), 'inputmode="numeric" autocomplete="off" required maxlength="5"')}
-            ${field('house_addition', T('Addition'), 'autocomplete="off" maxlength="6"')}
-          </div>
+          <label class="ck-field" data-country-wrap${countries.length > 1 ? '' : ' hidden'}><span>${T('Country')}</span><select name="country" autocomplete="country">${countryOptions(countries, lang, countries[0])}</select></label>
+          ${cfg.address.suggest ? `<div class="ck-ac" data-ac>
+            <label class="ck-field"><span>${T('Find your address')}</span><input data-ac-input type="search" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="ck-ac-list" placeholder="${T('Start typing your street and house number')}"></label>
+            <ul class="ck-ac__list" id="ck-ac-list" role="listbox" data-ac-list hidden></ul>
+            <p class="note ck-ac__by">${T('Pick your address to fill in the fields below, or fill them in yourself.')} <span>${h.esc(cfg.address.by)}</span></p>
+          </div>` : ''}
+          <div class="ck-addr" data-addr></div>
           <p class="ck-lookup-msg" data-lookup-msg aria-live="polite"></p>
-          <div class="grid2">
-            ${field('street_name', T('Street'), 'autocomplete="address-line1" required')}
-            ${field('city', T('City'), 'autocomplete="address-level2" required')}
-            <input type="hidden" name="street"><input type="hidden" name="country" value="${h.esc(countries[0] || 'NL')}">
-          </div>` : `<div class="grid2">
-            ${field('street', T('Street and number'), 'autocomplete="street-address" required', 'span2')}
-            ${field('postal_code', T('Postal code'), 'autocomplete="postal-code" required')}
-            ${field('city', T('City'), 'autocomplete="address-level2" required')}
-            <label class="ck-field span2"><span>${T('Country')}</span><select name="country" autocomplete="country">${countryOptions(countries, lang, countries[0])}</select></label>
-          </div>`}
           ${cfg.areas_only ? `<p class="note ck-area" data-area-msg></p>` : ''}
         </div>
         ${cfg.points ? `<div class="ck-points" data-points hidden>

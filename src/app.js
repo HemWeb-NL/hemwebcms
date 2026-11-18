@@ -271,7 +271,7 @@ async function start({ port = config.PORT, log = console.log, serve = null } = {
     const status = e.status || (e.type === 'entity.too.large' ? 413 : 500);
     if (status >= 500) console.error(e);
     const message = status >= 500 && config.PRODUCTION ? 'Something went wrong' : e.message;
-    if (req.path.startsWith('/admin/api') || req.path.startsWith('/shop-api') || req.xhr) return res.status(status).json({ error: message, ...(e.current ? { current: e.current } : {}) });
+    if (req.path.startsWith('/admin/api') || req.path.startsWith('/shop-api') || req.xhr) return res.status(status).json({ error: message, ...(e.current ? { current: e.current } : {}), ...(e.field ? { field: e.field } : {}) });
     try { render.custom(req, res, { title: 'Error', status, noindex: true, html: `<section class="page-head"><div class="wrap"><h1>Something went wrong</h1><p class="lead">${security.esc(message)}</p></div></section>` }); }
     catch { res.status(status).type('text').send(message); }
   });

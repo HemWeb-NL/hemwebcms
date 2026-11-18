@@ -19,7 +19,8 @@
     'We sent the link again.': 'We hebben de link opnieuw gestuurd.', 'Order summary': 'Overzicht', 'Phone': 'Telefoon',
     'Today {}': 'Vandaag {}', 'Closed today': 'Vandaag gesloten', 'No pick-up points found near this postal code.': 'Geen afhaalpunten gevonden bij deze postcode.',
     'Searching…': 'Zoeken…', 'Choose a pick-up point': 'Kies een afhaalpunt', 'Pick-up point': 'Afhaalpunt',
-    'Payment costs': 'Transactiekosten', 'Not available for this amount': 'Niet beschikbaar voor dit bedrag',
+    'Payment costs': 'Transactiekosten', '(optional)': '(optioneel)', 'Choose': 'Kies', 'Enter your {}': 'Vul je {} in', 'Enter a valid {}, like {}': 'Vul een geldige {} in, zoals {}',
+    'Enter the house number in digits': 'Vul het huisnummer in cijfers in', 'Not available for this amount': 'Niet beschikbaar voor dit bedrag',
     'Deposit': 'Statiegeld', '{} per {}': '{} per {}', '+ {} deposit': '+ {} statiegeld', 'Enter your phone number, for the delivery': 'Vul je telefoonnummer in, voor de bezorger',
     'Enter your date of birth': 'Vul je geboortedatum in', 'You must be {} or older to order.': 'Je moet {} jaar of ouder zijn om te bestellen.',
     'Confirm that you will show your ID at delivery': 'Bevestig dat je bij de bezorging je ID laat zien', 'Enter your house number': 'Vul je huisnummer in',
@@ -290,25 +291,78 @@
         $$('.ck-point', dform).forEach(function (l) { l.classList.toggle('is-on', l.contains(e.target)); });
       });
     }
-    // the address fields: "Street and number", or (address lookup) postal code + house number → street and city
+    // ---------- the address: drawn per country (cfg.address.formats, see address-formats.js on the server) ----------
+    // NL with the address lookup: postal code + house number fill street and city (PDOK). Elsewhere, and in NL too,
+    // "Find your address" suggests full addresses worldwide when the shop has an address service.
     var fv = function (k) { var el = $('[name=' + k + ']', dform); return el ? el.value.trim() : ''; };
     var setv = function (k, v) { var el = $('[name=' + k + ']', dform); if (el) el.value = v || ''; };
+    var AF = (cfg.address && cfg.address.formats) || {};
+    var country = function () { return (fv('country') || cfg.countries[0] || 'NL').toUpperCase(); };
+    var fmtOf = function (cc) { return AF[cc] || AF[cfg.countries[0]] || { rows: [['line1'], ['line2'], ['postal_code', 'city']], require: ['line1', 'city'], labels: { line1: 'Address', line2: '', postal_code: 'Postal code', city: 'City' }, autocomplete: {} }; };
+    var INPUT = { house_number: 'inputmode="numeric" maxlength="6"', house_addition: 'maxlength="6"', postal_code: 'maxlength="12"' };
+    function drawAddr(cc, keep) {
+      var f = fmtOf(cc), box = $('[data-addr]', dform), old = keep || {};
+      box.innerHTML = f.rows.map(function (row) {
+        return '<div class="ck-row ck-row--' + row.length + '">' + row.map(function (k) {
+          var label = f.labels[k] + (f.require.indexOf(k) < 0 && k !== 'line2' && k !== 'house_addition' ? ' ' + T('(optional)') : '');
+          var ac = (f.autocomplete || {})[k] ? ' autocomplete="' + f.autocomplete[k] + '"' : (k === 'house_number' || k === 'house_addition' ? ' autocomplete="off"' : '');
+          var ph = k === 'postal_code' && f.example ? ' placeholder="' + esc(f.example) + '"' : '';
+          var ctl = k === 'region' && f.regions
+            ? '<select name="region"' + ac + '><option value="">' + esc(T('Choose')) + '</option>' + f.regions.map(function (r) { return '<option value="' + esc(r[0]) + '">' + esc(r[1]) + '</option>'; }).join('') + '</select>'
+            : '<input name="' + k + '"' + ac + ph + ' ' + (INPUT[k] || 'maxlength="150"') + (f.require.indexOf(k) >= 0 ? ' required' : '') + '>';
+          return '<label class="ck-field ck-f-' + k + '"><span>' + esc(label) + '</span>' + ctl + '<small class="ck-err" data-err="' + k + '"></small></label>';
+        }).join('') + '</div>';
+      }).join('');
+      Object.keys(old).forEach(function (k) { setv(k, old[k]); });
+      bindLookup();
+    }
+    // a saved address (street, address2 …) into the fields of its country
     function setAddr(a) {
       a = a || {};
-      setv('postal_code', a.postal_code); setv('city', a.city); setv('street', a.street);
-      if (cfg.lookup) {
-        var m = /^(.*?)[\s,]+(\d{1,5})\s*[-\s]?\s*([a-zA-Z0-9]{0,6})\s*$/.exec(a.street || '');
-        setv('street_name', m ? m[1] : a.street); setv('house_number', m ? m[2] : ''); setv('house_addition', m ? m[3] : '');
-      }
+      var cs = $('[name=country]', dform), cc = a.country && cfg.countries.indexOf(a.country) >= 0 ? a.country : country();
+      if (cs) cs.value = cc;
+      var f = fmtOf(cc), split = f.rows.some(function (r) { return r.indexOf('street_name') >= 0; });
+      var v = { postal_code: a.postal_code, city: a.city, region: a.region, district: a.district, line2: a.address2 };
+      if (split) {
+        if (a.street_name) { v.street_name = a.street_name; v.house_number = a.house_number; v.house_addition = a.house_addition; }
+        else { var m = /^(.*?)[\s,]+(\d{1,6})\s*[-\s/]?\s*([a-zA-Z0-9]{0,6})\s*$/.exec(a.street || ''); v.street_name = m ? m[1] : a.street; v.house_number = m ? m[2] : ''; v.house_addition = m ? m[3] : ''; }
+      } else v.line1 = a.street;
+      drawAddr(cc, v);
+    }
+    // the address as its country writes it (like lines() in address-formats.js)
+    function addrLines(a) {
+      var cc = a.country || '', out = [a.street, a.address2, a.district].filter(Boolean), reg = a.region || '';
+      if (['US', 'CA', 'AU', 'IN'].indexOf(cc) >= 0) out.push([a.city, [reg, a.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', '));
+      else if (cc === 'GB' || cc === 'IE') out.push(a.city, reg, a.postal_code);
+      else { out.push([a.postal_code, a.city].filter(Boolean).join(' ')); if (reg) out.push(reg); }
+      out.push(cc);
+      return out.filter(Boolean);
     }
     function getAddr() {
-      var street = fv('street');
-      if (cfg.lookup) { var ad = fv('house_addition'); street = fv('street_name') + ' ' + fv('house_number') + (ad ? (/^\d/.test(ad) ? '-' : '') + ad.toUpperCase() : ''); }
-      return { street: street.trim(), postal_code: fv('postal_code'), city: fv('city'), country: fv('country') || (cfg.countries[0] || 'NL') };
+      var cc = country(), f = fmtOf(cc), o = { country: cc };
+      ['street_name', 'house_number', 'house_addition', 'line1', 'line2', 'district', 'city', 'region', 'postal_code'].forEach(function (k) { if ($('[name=' + k + ']', dform)) o[k] = fv(k); });
+      var split = f.rows.some(function (r) { return r.indexOf('street_name') >= 0; });
+      var ad = o.house_addition || '';
+      o.street = split ? (o.street_name + ' ' + o.house_number + (ad ? (/^\d/.test(ad) ? '-' : (cc === 'NL' ? '' : ' ')) + ad.toUpperCase() : '')).trim() : o.line1;
+      o.address2 = o.line2 || '';
+      return o;
+    }
+    // the same checks as the server: required fields of the country and its postal code pattern
+    function checkAddr() {
+      var f = fmtOf(country()), ok = true;
+      f.rows.forEach(function (row) { row.forEach(function (k) {
+        var v = fv(k), msg = '';
+        if (f.require.indexOf(k) >= 0 && !v) msg = T('Enter your {}', f.labels[k].toLowerCase());
+        else if (k === 'postal_code' && v && f.zip && !new RegExp(f.zip, 'i').test(v.replace(/\s+/g, ' '))) msg = T('Enter a valid {}, like {}', f.labels.postal_code.toLowerCase(), f.example);
+        else if (k === 'house_number' && v && !/^\d{1,6}[a-zA-Z]?$/.test(v)) msg = T('Enter the house number in digits');
+        ok = fieldError(dform, k, msg) && ok;
+      }); });
+      return ok;
     }
     var lk = 0;
     function lookup() {
       var msg = $('[data-lookup-msg]', dform), area = $('[data-area-msg]', dform);
+      if (country() !== 'NL') { if (msg) { msg.textContent = ''; msg.className = 'ck-lookup-msg'; } if (area) area.textContent = ''; return; }
       var pc = fv('postal_code').toUpperCase().replace(/\s+/g, ''), nr = fv('house_number');
       if (!/^[1-9]\d{3}[A-Z]{2}$/.test(pc)) { if (msg) msg.textContent = ''; if (area) area.textContent = ''; return; }
       if (!cfg.lookup || !/^\d+$/.test(nr)) {
@@ -329,12 +383,68 @@
       }).catch(function (e) { if (my === lk) msg.textContent = e.message; });
     }
     var lkTimer;
-    ['postal_code', 'house_number'].forEach(function (k) { var el = $('[name=' + k + ']', dform); if (el) el.addEventListener('input', function () { clearTimeout(lkTimer); lkTimer = setTimeout(lookup, 350); }); });
+    function bindLookup() { ['postal_code', 'house_number'].forEach(function (k) { var el = $('[name=' + k + ']', dform); if (el) el.addEventListener('input', function () { clearTimeout(lkTimer); lkTimer = setTimeout(lookup, 350); }); }); }
+    var cSel = $('[name=country]', dform);
+    if (cSel) cSel.addEventListener('change', function () {
+      var a = getAddr();
+      drawAddr(country(), { city: a.city, postal_code: a.postal_code, line2: a.line2, region: '' });
+      lookup(); acClose();
+    });
+
+    // ---------- "Find your address": suggestions from the shop's address service ----------
+    var acInput = $('[data-ac-input]', dform), acList = $('[data-ac-list]', dform), acItems = [], acAt = -1, acTimer, acSeq = 0;
+    var acSession = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+    function acClose() { if (!acList) return; acList.hidden = true; acList.innerHTML = ''; acItems = []; acAt = -1; acInput.setAttribute('aria-expanded', 'false'); acInput.removeAttribute('aria-activedescendant'); }
+    function acDraw() {
+      acList.innerHTML = acItems.map(function (s, i) { return '<li role="option" id="ck-ac-' + i + '" data-ac-i="' + i + '"' + (i === acAt ? ' aria-selected="true" class="is-on"' : '') + '>' + esc(s.label) + '</li>'; }).join('');
+      acList.hidden = !acItems.length; acInput.setAttribute('aria-expanded', acItems.length ? 'true' : 'false');
+      if (acAt >= 0) acInput.setAttribute('aria-activedescendant', 'ck-ac-' + acAt);
+    }
+    function acFill(a) {
+      var cc = a.country && cfg.countries.indexOf(a.country) >= 0 ? a.country : country();
+      if (cSel) cSel.value = cc;
+      var f = fmtOf(cc), v = { postal_code: a.postal_code, city: a.city, district: a.district, line2: a.line2 };
+      if (f.regions && a.region) { var r = f.regions.filter(function (x) { return x[0] === a.region || x[1].toLowerCase() === String(a.region).toLowerCase(); })[0]; v.region = r ? r[0] : ''; } else v.region = a.region;
+      if (f.rows.some(function (row) { return row.indexOf('street_name') >= 0; })) { v.street_name = a.street_name; v.house_number = a.house_number; } else v.line1 = a.line1 || [a.street_name, a.house_number].filter(Boolean).join(' ');
+      drawAddr(cc, v);
+      var missing = f.rows.reduce(function (x, row) { return x.concat(row); }, []).filter(function (k) { return f.require.indexOf(k) >= 0 && !fv(k); })[0];
+      var el = $('[name=' + (missing || 'line2') + ']', dform) || $('[name=house_number]', dform);
+      if (el) el.focus();
+      lookup();
+    }
+    function acPick(i) {
+      var s = acItems[i]; if (!s) return;
+      acInput.value = s.label; acClose();
+      if (s.address) return acFill(s.address);
+      call('GET', '/shop-api/address/place?id=' + encodeURIComponent(s.id) + '&session=' + acSession).then(function (r) { acFill(r.address || {}); acSession = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : acSession + '1'; }).catch(function () {});
+    }
+    if (acInput) {
+      acInput.addEventListener('input', function () {
+        clearTimeout(acTimer);
+        var q = acInput.value.trim();
+        if (q.length < 3) return acClose();
+        acTimer = setTimeout(function () {
+          var my = ++acSeq;
+          call('GET', '/shop-api/address/suggest?q=' + encodeURIComponent(q) + '&country=' + country() + '&session=' + acSession).then(function (r) {
+            if (my !== acSeq) return;
+            acItems = r.suggestions || []; acAt = -1; acDraw();
+          }).catch(function () { acClose(); });
+        }, 250);
+      });
+      acInput.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown' && acItems.length) { e.preventDefault(); acAt = (acAt + 1) % acItems.length; acDraw(); }
+        else if (e.key === 'ArrowUp' && acItems.length) { e.preventDefault(); acAt = (acAt - 1 + acItems.length) % acItems.length; acDraw(); }
+        else if (e.key === 'Enter' && acItems.length) { e.preventDefault(); acPick(acAt >= 0 ? acAt : 0); }
+        else if (e.key === 'Escape') acClose();
+      });
+      acList.addEventListener('mousedown', function (e) { var li = e.target.closest('[data-ac-i]'); if (li) { e.preventDefault(); acPick(+li.getAttribute('data-ac-i')); } });
+      acInput.addEventListener('blur', function () { setTimeout(acClose, 150); });
+    }
+
     function fillDelivery() {
       $$('[name=delivery]', dform).forEach(function (r) { r.checked = r.value === st.delivery; });
       var a = st.address;
       setAddr(a);
-      var cs = $('[name=country]', dform); if (cs && a.country && cfg.countries.indexOf(a.country) >= 0) cs.value = a.country;
       if (a.postal_code) lookup();
       var wrap = $('[data-saved-wrap]', dform), sel = $('[data-saved]', dform);
       var list = (me && me.addresses) || [];
@@ -348,9 +458,8 @@
     }
     $('[data-saved]', dform).addEventListener('change', function (e) {
       var x = me && me.addresses[+e.target.value];
-      setAddr(x || {});
-      if (x && cfg.countries.indexOf(x.country) >= 0 && $('[name=country]', dform)) $('[name=country]', dform).value = x.country;
-      if (x) lookup(); else $(cfg.lookup ? '[name=postal_code]' : '[name=street]', dform).focus();
+      setAddr(x || { country: country() });
+      if (x) lookup(); else { var first = $('[data-addr] input', dform); if (first) first.focus(); }
     });
     $$('[name=delivery]', dform).forEach(function (r) { r.addEventListener('change', function () { st.delivery = r.value; syncDelivery(); price(); save(); }); });
     dform.addEventListener('submit', function (e) {
@@ -358,11 +467,7 @@
       st.delivery = ($('[name=delivery]:checked', dform) || {}).value || 'ship';
       if (st.delivery === 'point' && !fieldError(dform, 'point', st.point ? '' : T('Choose a pick-up point'))) return firstError(dform);
       if (st.delivery === 'ship') {
-        var v = fv, ok;
-        if (cfg.lookup) ok = fieldError(dform, 'postal_code', /^[1-9]\d{3}\s?[a-zA-Z]{2}$/.test(v('postal_code')) ? '' : T('Enter a postal code like 2611 AB')) & fieldError(dform, 'house_number', /^\d+$/.test(v('house_number')) ? '' : T('Enter your house number')) &
-          fieldError(dform, 'street_name', v('street_name') ? '' : T('Enter your street')) & fieldError(dform, 'city', v('city') ? '' : T('Enter your city'));
-        else ok = fieldError(dform, 'street', v('street') ? '' : T('Enter your street and number')) & fieldError(dform, 'postal_code', v('postal_code') ? '' : T('Enter your postal code')) & fieldError(dform, 'city', v('city') ? '' : T('Enter your city'));
-        if (!ok) return firstError(dform);
+        if (!checkAddr()) return firstError(dform);
         var am = $('[data-area-msg]', dform);
         if (am && /is-bad/.test(am.className)) { fieldError(dform, 'postal_code', am.textContent); return firstError(dform); }
         st.address = getAddr();
@@ -393,7 +498,7 @@
       var pick = st.delivery === 'pickup' && cfg.pickup;
       $('[data-review]', app).innerHTML =
         '<div class="ck-rev"><div><h3>' + T('Contact') + '</h3><p>' + esc(d.name) + '<br>' + esc(d.email) + (d.phone ? '<br>' + esc(d.phone) : '') + '</p></div><button type="button" class="linklike" data-goto-step="details">' + T('Edit') + '</button></div>' +
-        '<div class="ck-rev"><div><h3>' + T('Delivery') + '</h3><p>' + (st.delivery === 'point' && st.point ? esc(cfg.points.label) + ':<br><b>' + esc(st.point.name) + '</b><br>' + esc(st.point.street + ' ' + st.point.number) + '<br>' + esc(st.point.postal_code + ' ' + st.point.city) : pick ? esc(cfg.pickup.label) + (cfg.pickup.address ? '<br>' + esc(cfg.pickup.address) : '') : esc(a.street) + '<br>' + esc(a.postal_code) + ' ' + esc(a.city) + '<br>' + esc(a.country)) + '</p></div><button type="button" class="linklike" data-goto-step="delivery">' + T('Edit') + '</button></div>' +
+        '<div class="ck-rev"><div><h3>' + T('Delivery') + '</h3><p>' + (st.delivery === 'point' && st.point ? esc(cfg.points.label) + ':<br><b>' + esc(st.point.name) + '</b><br>' + esc(st.point.street + ' ' + st.point.number) + '<br>' + esc(st.point.postal_code + ' ' + st.point.city) : pick ? esc(cfg.pickup.label) + (cfg.pickup.address ? '<br>' + esc(cfg.pickup.address) : '') : addrLines(a).map(esc).join('<br>')) + '</p></div><button type="button" class="linklike" data-goto-step="delivery">' + T('Edit') + '</button></div>' +
         '<div class="ck-rev"><div><h3>' + T('Payment') + '</h3><p>' + esc(p ? p.name : '') + '</p></div><button type="button" class="linklike" data-goto-step="payment">' + T('Edit') + '</button></div>';
       $('[name=note]', rform).value = st.note || '';
       var pay = $('[data-pay]', rform);

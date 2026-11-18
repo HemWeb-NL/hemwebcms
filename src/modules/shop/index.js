@@ -14,6 +14,8 @@ const pay = require('./payments');
 const customers = require('./customers');
 const ship = require('./shipping');
 const local = require('./local');
+const addr = require('./address-formats');
+const lookup = require('./address-lookup');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -31,6 +33,8 @@ const DEFAULTS = {
   areas: [], areas_only: false, map_box: '',
   min_age: 0, age_gate: true, age_text: '',
   address_lookup: false, phone_required: false,
+  // address suggestions worldwide at checkout (./address-lookup.js): '' | photon | geoapify | google | mapbox
+  address_provider: '', address_key: '',
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
 const countryList = (s) => String(s.countries || 'NL').split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
@@ -522,7 +526,9 @@ module.exports = {
       const s = settings();
       const t = security.decrypt(s.test_key), l = security.decrypt(s.live_key);
       const base = baseUrl(req || { protocol: 'http', get: () => 'localhost:' + config.PORT });
+      const ak = security.decrypt(s.address_key || '');
       return { ...s, test_key: '', live_key: '', payments: undefined, test_key_set: !!t, live_key_set: !!l, test_key_masked: security.mask(t), live_key_masked: security.mask(l),
+        address_key: '', address_key_masked: ak ? security.mask(ak) : '', address_providers: lookup.PROVIDERS,
         webhook_url: base + '/shop-api/pay/mollie/webhook', base_url: base, public: isPublic(base),
         providers: pay.view(s).map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/pay/${p.id}/webhook` : '' })),
         payment_methods: pay.methodsView(s),
@@ -547,6 +553,11 @@ module.exports = {
           next_.countries = [...new Set(list)].join(',');
         }
         if (b.public_url !== undefined) next_.public_url = String(b.public_url).trim().replace(/\/$/, '').slice(0, 200);
+        if (b.address_provider !== undefined) {
+          if (b.address_provider && !lookup.get(b.address_provider)) throw err(400, 'Unknown address service');
+          next_.address_provider = b.address_provider || '';
+        }
+        if (typeof b.address_key === 'string' && b.address_key.trim()) next_.address_key = b.address_key.trim() === '-' ? '' : security.encrypt(b.address_key.trim().slice(0, 500));
         if (b.public_url && !/^https?:\/\//.test(next_.public_url)) throw err(400, 'The public URL must start with https://');
         // the old Mollie fields (test_key, live_key) still work
         if (typeof b.test_key === 'string' || typeof b.live_key === 'string') next_ = pay.save(next_, 'mollie', { test_key: b.test_key, live_key: b.live_key });
@@ -597,6 +608,14 @@ module.exports = {
     });
 
     // Checks a provider's details for test or live (Mollie also lists its switched-on payment methods)
+    // checks the address service with one search
+    api.post('/shop/settings/address-test', gate, rbac.requirePerm('shop.settings'), async (req, res, next) => {
+      try {
+        const s = settings();
+        if (!s.address_provider) throw err(400, 'Choose an address service first');
+        res.json({ ok: true, ...(await lookup.test(s, countryList(s)[0] || 'NL')) });
+      } catch (e) { next(e.status ? e : err(502, e.message)); }
+    });
     api.post('/shop/settings/test', gate, rbac.requirePerm('shop.settings'), async (req, res, next) => {
       try {
         const s = settings();
@@ -914,6 +933,29 @@ module.exports = {
       const area = local.areaFor(s.areas, pc);
       res.json({ postcode: local.formatPostcode(pc), delivers: !s.areas_only || !!area, area: area ? area.name : null });
     });
+    // address suggestions worldwide (./address-lookup.js); throttled per visitor
+    const addressThrottle = (req) => { const t = security.throttle('addr-suggest:' + req.ip, 120, 10 * 60 * 1000); if (t.blocked) throw err(429, T('Too many requests. Please try again later.')); t.hit(); };
+    const langOf = () => String((db.getSetting('site', {}) || {}).language || 'en').slice(0, 2);
+    shopApi.get('/address/suggest', async (req, res, next) => {
+      try {
+        const s = settings();
+        if (!s.address_provider) return res.status(404).json({ error: 'Not found' });
+        addressThrottle(req);
+        const country = String(req.query.country || '').toUpperCase();
+        if (country && !countryList(s).includes(country)) return res.json({ suggestions: [] });
+        const session = /^[\w-]{8,64}$/.test(String(req.query.session || '')) ? String(req.query.session) : '';
+        res.json({ suggestions: await lookup.suggest(s, { q: req.query.q, country, lang: langOf(), session }) });
+      } catch (e) { if (!e.status) console.warn('[shop] address suggestions:', e.message); res.status(e.status === 429 || e.status === 404 ? e.status : 200).json(e.status === 429 || e.status === 404 ? { error: e.message } : { suggestions: [], unavailable: true }); }
+    });
+    shopApi.get('/address/place', async (req, res, next) => {
+      try {
+        const s = settings();
+        if (!s.address_provider) return res.status(404).json({ error: 'Not found' });
+        addressThrottle(req);
+        const session = /^[\w-]{8,64}$/.test(String(req.query.session || '')) ? String(req.query.session) : '';
+        res.json(await lookup.place(s, { id: req.query.id, lang: langOf(), session }));
+      } catch (e) { next(e.status ? e : err(502, e.message)); }
+    });
     shopApi.get('/address', async (req, res, next) => {
       try {
         const s = settings();
@@ -971,9 +1013,13 @@ module.exports = {
       if (!customer.name) throw err(400, 'Enter your name');
       if (!customers.EMAIL.test(customer.email)) throw err(400, 'Enter a valid email address');
       if (delivery === 'ship') {
-        if (!customer.street || !customer.postal_code || !customer.city) throw err(400, 'Enter your address');
         customer.country = (customer.country || countryList(s)[0] || 'NL').toUpperCase();
         if (!countryList(s).includes(customer.country)) throw err(400, 'We do not deliver to this country');
+        // the address as its country writes it (./address-formats.js): the fields of that country, its postal code
+        const { address, errors } = addr.compose(customer.country, c || {});
+        if (errors.length) throw Object.assign(err(400, T(errors[0].message, ...(errors[0].args || []).map((x) => T(x)))), { field: errors[0].field });
+        for (const k of ['street', 'address2', 'district', 'city', 'region', 'postal_code']) customer[k] = address[k] || '';
+        for (const k of ['address2', 'district', 'region']) if (!customer[k]) delete customer[k];
       } else if (customer.street) customer.country = (customer.country || 'NL').toUpperCase().slice(0, 2);
       return customer;
     };

@@ -113,18 +113,29 @@
         { name: 'accounts', type: 'checkbox', label: 'Customers can create an account (order history, saved addresses)' },
         { name: 'guest_checkout', type: 'checkbox', label: 'Customers can also order without an account', when: { field: 'accounts', is: ['true'] } },
         { type: 'html', html: '<p class="small muted ss-social">' + (s.login_providers.length ? esc(App.t('Sign in with {} on the shop uses the same settings as the CMS (Admin → Login providers).', s.login_providers.map(function (p) { return p.label; }).join(', '))) : esc(App.t('Customers sign in with an email address and a password. To offer Google, Microsoft or Apple, switch them on under Admin → Login providers.'))) + '</p>' },
+        { type: 'html', html: '<h3 class="ss-h">' + esc(App.t('Addresses at checkout')) + '</h3><p class="small muted">' + esc(App.t('The address form follows the customer’s country: its fields, their names and the way postal codes are written. With an address service, customers type a few letters of their address and pick it.')) + '</p>' },
+        { name: 'address_provider', type: 'select', label: 'Address suggestions worldwide', options: [['', 'Off']].concat((s.address_providers || []).map(function (p) { return [p.id, p.name + (p.key ? '' : ' · ' + App.t('free, no key'))]; })),
+          hint: (s.address_providers || []).map(function (p) { return p.name + ': ' + App.t(p.about); }).join(' ') },
+        { name: 'address_key', type: 'text', label: 'Key or access token of the address service', placeholder: s.address_key_masked ? App.t('Stored: {}', s.address_key_masked) : '', hint: 'Only for Geoapify, Google Places and Mapbox. Type - to remove it.', when: { field: 'address_provider', is: ['geoapify', 'google', 'mapbox'] } },
+        { type: 'html', html: '<div class="row"><button type="button" class="btn btn-sm" data-address-test>' + esc(App.t('Test the address service')) + '</button><span class="small" data-address-result></span></div>' },
         { name: 'terms_url', type: 'text', label: 'Terms and conditions page (optional)', placeholder: '/terms', hint: 'Customers tick that they accept them before paying.' },
         { type: 'html', html: '<h3 class="ss-h">General</h3>' },
         { name: 'public_url', type: 'text', input: 'url', label: 'Public address of the shop (optional)', placeholder: 'https://www.example.com', hint: 'Used for the return and status addresses of the payment providers. Empty: the address of the site.' },
         { name: 'order_prefix', type: 'text', label: 'Order number prefix' }, { name: 'description', type: 'text', label: 'Payment description', hint: '{number} is replaced by the order number.' },
       ];
       var values = { checkout_enabled: s.checkout_enabled, mode: s.mode, public_url: s.public_url, shipping: eur(s.shipping_cents), free_from: eur(s.free_shipping_from_cents), order_prefix: s.order_prefix, description: s.description,
-        terms_url: s.terms_url, countries: s.countries, pickup: !!s.pickup, pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false };
+        terms_url: s.terms_url, countries: s.countries, pickup: !!s.pickup, address_provider: s.address_provider || '', address_key: '', pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false };
       var ready = App.liveFields('form:shop-settings', $('#ss-form', c), fields, values, { avatars: '#ss-people' }).then(function (f) {
+        var at = $('[data-address-test]', c);
+        if (at) at.addEventListener('click', function (e) {
+          var out = $('[data-address-result]', c);
+          App.busy(e.currentTarget, App.api('POST', '/shop/settings/address-test', {}).then(function (x) { out.innerHTML = chip('Works', 'ok') + ' <span translate="no">' + esc(x.message) + '</span>'; })
+            .catch(function (err) { out.innerHTML = chip('Failed', 'red') + ' <span translate="no">' + esc(err.message) + '</span>'; }));
+        });
         $('[data-save]').addEventListener('click', function (e) {
           var v = f.data();
           App.busy(e.currentTarget, App.api('PUT', '/shop/settings', { checkout_enabled: v.checkout_enabled, mode: v.mode, public_url: v.public_url, shipping_cents: cents(v.shipping), free_shipping_from_cents: cents(v.free_from), order_prefix: v.order_prefix, description: v.description,
-            terms_url: v.terms_url, countries: v.countries, pickup: v.pickup, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
+            terms_url: v.terms_url, countries: v.countries, pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
             .then(function (res) { f.saved(values = v); s = res.settings; drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
         });
       });

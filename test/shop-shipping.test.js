@@ -141,7 +141,7 @@ test('MyParcel: home delivery, the street split into street and number, cancel',
   const sh = r.json.shipment;
   assert.equal(sh.provider, 'myparcel'); assert.match(sh.tracking_number, /^3SMYPA/); assert.match(sh.tracking_url, /myparcel\.me\/track-trace/);
   const req = sm.mp.get(sh.ref).request;
-  assert.deepEqual([req.recipient.street, req.recipient.number, req.recipient.number_suffix, req.recipient.postal_code], ['Kerkstraat', '12', 'a', '2611 AB']);
+  assert.deepEqual([req.recipient.street, req.recipient.number, req.recipient.number_suffix, req.recipient.postal_code], ['Kerkstraat', '12', 'A', '2611 AB']);
   assert.equal(req.carrier, 1); assert.equal(req.reference_identifier, o.number); assert.equal(req.options.delivery_type, undefined);
   // the status as MyParcel reports it
   sm.set('myparcel', sh.ref, 3);
@@ -169,7 +169,7 @@ test('PostNL direct: label with the contract details, product weights, status ch
   assert.equal(body.Customer.CustomerCode, 'DEVC'); assert.equal(body.Customer.Address.Street, 'Markt');
   const s0 = body.Shipments[0];
   assert.equal(s0.ProductCodeDelivery, '3085'); assert.equal(s0.Dimension.Weight, '840', 'two mugs of 420 g');
-  assert.deepEqual([s0.Addresses[0].Street, s0.Addresses[0].HouseNr, s0.Addresses[0].HouseNrExt, s0.Addresses[0].Zipcode, s0.Addresses[0].FirstName, s0.Addresses[0].Name], ['Kerkstraat', '12', 'a', '2611AB', 'Sanne', 'de Vries']);
+  assert.deepEqual([s0.Addresses[0].Street, s0.Addresses[0].HouseNr, s0.Addresses[0].HouseNrExt, s0.Addresses[0].Zipcode, s0.Addresses[0].FirstName, s0.Addresses[0].Name], ['Kerkstraat', '12', 'A', '2611AB', 'Sanne', 'de Vries']);
   assert.equal(sm.calls.find((c) => c.path === '/postnl/v1/shipment').query.confirm, 'true');
   // PostNL sends nothing: the CMS asks
   sm.set('postnl', sh.ref, { PhaseCode: '3', PhaseDescription: 'Distribution', StatusCode: '7', StatusDescription: 'Shipment out for delivery' });
@@ -206,7 +206,7 @@ test('DHL Parcel direct: label to the door or a ServicePoint, track & trace chec
   assert.match(sh.tracking_number, /^JVGL/); assert.match(sh.tracking_url, /dhlparcel\.nl\/nl\/volg-uw-zending-0\?tt=JVGL\d+&pc=2611AB/);
   const b = sm.dhl.get(sh.ref).request;
   assert.equal(b.accountId, '01234567'); assert.equal(b.parcelTypeKey, 'SMALL'); assert.deepEqual(b.options, [{ key: 'DOOR' }]);
-  assert.deepEqual([b.receiver.address.street, b.receiver.address.number, b.receiver.address.addition], ['Kerkstraat', '12', 'a']);
+  assert.deepEqual([b.receiver.address.street, b.receiver.address.number, b.receiver.address.addition], ['Kerkstraat', '12', 'A']);
   assert.equal(b.shipper.name.companyName, 'HemWeb B.V.');
   assert.match(sm.calls.find((c) => c.path === '/dhl/labels').headers.authorization, /^Bearer dhl-token-dhl-user$/, 'the API key is exchanged for a token');
   sm.set('dhl', sh.ref, 'IN_DELIVERY');
