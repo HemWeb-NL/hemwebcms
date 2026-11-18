@@ -75,6 +75,22 @@ async function send(key, to, vars = {}, opts = {}) {
   }
 }
 
+// A message that is already rendered (newsletter campaigns, webmail): extra headers (List-Unsubscribe …). Without SMTP
+// it is kept in the mail log when logAs is given, so it can still be checked.
+async function deliver({ to, subject, html, text, headers = {}, replyTo, fromName, logAs } = {}) {
+  if (!emailOk(to)) return { status: 'skipped', error: 'Invalid recipient' };
+  const s = settings();
+  const tr = transporter(s);
+  if (!tr) { if (logAs) log({ template: logAs, to, subject, html, status: 'logged', error: 'SMTP not configured: mail stored in the log only' }); return { status: 'logged' }; }
+  const fromEmail = s.from_email || s.user;
+  if (!emailOk(fromEmail)) return { status: 'failed', error: 'Set a valid sender address under Mail → SMTP settings' };
+  try {
+    const info = await tr.sendMail({ from: { name: fromName || s.from_name || siteVars().name, address: fromEmail }, to, subject, html, text: text || T.toText(html),
+      replyTo: replyTo || s.reply_to || undefined, headers: { 'X-Mailer': `HemWeb CMS ${config.CMS_VERSION}`, ...headers } });
+    return { status: 'sent', messageId: info.messageId };
+  } catch (e) { return { status: 'failed', error: e.message }; }
+}
+
 // ---- seeded system templates (installed by the migration) ----
 const header = { type: 'header', data: { title: '{{site.name}}', bg: '#17191E' } };
 const footer = { type: 'footer', data: { text: '{{site.name}} · {{site.address}}\n{{site.email}}' } };
@@ -83,13 +99,33 @@ const SAMPLE_ORDER = {
   order: { number: 'HW-2026-0042', url: 'https://example.com/order/abc', total: '€ 64,90', shipping: '€ 4,95', vat: '€ 11,26', status: 'paid',
     items: [{ qty: 2, name: 'Network H mug', total: '€ 29,90' }, { qty: 1, name: 'HemWeb hoodie', total: '€ 30,05' }] },
 };
+// a template added after 1.3.0: inserted once on sites that already have the template table, in the site's language
+function addTemplate(d, key) {
+  const t = typeof key === 'object' ? key : SEED.find((x) => x.key === key);
+  if (!t || d.prepare('SELECT 1 FROM mail_templates WHERE key = ?').get(t.key)) return;
+  const ui = require('../../core/ui-i18n');
+  const row = d.prepare("SELECT value FROM settings WHERE key = 'site'").get();
+  let lang = 'en';
+  try { lang = (JSON.parse(row && row.value) || {}).language || 'en'; } catch { /* no site settings yet */ }
+  d.prepare('INSERT INTO mail_templates (key, name, description, subject, preheader, design, variables, sample, system) VALUES (?,?,?,?,?,?,?,?,1)')
+    .run(t.key, t.name, t.description, ui.tr(lang, t.subject), ui.tr(lang, t.preheader), JSON.stringify(ui.deep(lang, T.normalizeDesign({ settings: {}, blocks: t.blocks }))), JSON.stringify(t.variables), JSON.stringify(t.sample));
+}
 const SEED = [
-  { key: 'order_paid', name: 'Order paid (customer)', description: 'Sent to the customer when the Mollie payment succeeds.',
+  { key: 'order_paid', name: 'Order paid (customer)', description: 'Sent to the customer when the payment succeeds (or the order is marked as paid).',
     subject: 'Thank you for your order {{order.number}}', preheader: 'We have received your payment.',
     variables: ['customer.name', 'customer.email', 'order.number', 'order.url', 'order.total', 'order.shipping', 'order.vat', 'order.items'],
     sample: SAMPLE_ORDER,
     blocks: [header, { type: 'heading', data: { text: 'Thank you, {{customer.name}}!' } },
       { type: 'text', data: { html: '<p>We have received your payment for order <strong>{{order.number}}</strong> and will start on it right away.</p>' } },
+      { type: 'order', data: { title: 'Order {{order.number}}' } },
+      { type: 'button', data: { button: { label: 'View your order', url: '{{order.url}}' } } }, footer] },
+  { key: 'order_shipped', name: 'Order shipped (customer)', description: 'Sent to the customer when a shipping label is made for the order, with the track & trace link.',
+    subject: 'Your order {{order.number}} is on its way', preheader: 'Follow your parcel with {{shipment.carrier}}.',
+    variables: ['customer.name', 'order.number', 'order.url', 'order.items', 'shipment.carrier', 'shipment.tracking_number', 'shipment.tracking_url', 'point.name', 'point.address'],
+    sample: { ...SAMPLE_ORDER, order: { ...SAMPLE_ORDER.order, status: 'shipped' }, shipment: { carrier: 'PostNL', tracking_number: '3SHEMW1234567', tracking_url: 'https://jouw.postnl.nl/track-and-trace/3SHEMW1234567-NL-2611AB' }, point: null },
+    blocks: [header, { type: 'heading', data: { text: 'Your order is on its way' } },
+      { type: 'text', data: { html: '<p>Good news, {{customer.name}}: order <strong>{{order.number}}</strong> has been handed to {{shipment.carrier}}.</p><p>Track &amp; trace code: <strong>{{shipment.tracking_number}}</strong></p>' } },
+      { type: 'button', data: { button: { label: 'Track your parcel', url: '{{shipment.tracking_url}}' } } },
       { type: 'order', data: { title: 'Order {{order.number}}' } },
       { type: 'button', data: { button: { label: 'View your order', url: '{{order.url}}' } } }, footer] },
   { key: 'order_admin', name: 'New order (shop owner)', description: 'Sent to the notification address when an order is paid.',
@@ -113,6 +149,29 @@ const SEED = [
     sample: { user: { name: 'Mark', email: 'mark@example.com' }, reset_url: 'https://example.com/admin/#/reset?token=…' },
     blocks: [header, { type: 'heading', data: { text: 'A new password' } },
       { type: 'text', data: { html: '<p>Someone asked for a new password for {{user.email}} on <strong>{{site.name}}</strong>. Choose one with the button below; the link works once, for an hour.</p><p>Did you not ask for this? Then you can ignore this e-mail; your password stays as it is.</p>' } },
+      { type: 'button', data: { button: { label: 'Choose a new password', url: '{{reset_url}}' } } }, footer] },
+  { key: 'order_bank_transfer', name: 'Order: pay by bank transfer (customer)', description: 'Sent to the customer who chose bank transfer: the amount, the account and the order number to mention.',
+    subject: 'Your order {{order.number}}: how to pay', preheader: 'Transfer {{bank.amount}} to complete your order.',
+    variables: ['customer.name', 'order.number', 'order.url', 'order.total', 'order.items', 'bank.amount', 'bank.name', 'bank.iban', 'bank.bic', 'bank.reference', 'bank.days'],
+    sample: { ...SAMPLE_ORDER, order: { ...SAMPLE_ORDER.order, status: 'pending_payment' }, bank: { amount: '€ 64,90', name: 'HemWeb B.V.', iban: 'NL91 ABNA 0417 1643 00', bic: 'ABNANL2A', reference: 'HW-2026-0042', days: 7 } },
+    blocks: [header, { type: 'heading', data: { text: 'Thank you for your order, {{customer.name}}' } },
+      { type: 'text', data: { html: '<p>Please transfer <strong>{{bank.amount}}</strong> within {{bank.days}} days to:</p><p>{{bank.name}}<br>IBAN <strong>{{bank.iban}}</strong><br>BIC {{bank.bic}}<br>Mention: <strong>{{bank.reference}}</strong></p><p>We send your order as soon as the payment is in.</p>' } },
+      { type: 'order', data: { title: 'Order {{order.number}}' } },
+      { type: 'button', data: { button: { label: 'View your order', url: '{{order.url}}' } } }, footer] },
+  { key: 'customer_welcome', name: 'Shop account: welcome', description: 'Sent when a customer creates an account in the webshop, with a link to confirm the email address.',
+    subject: 'Welcome to {{site.name}}', preheader: 'Confirm your email address.',
+    variables: ['customer.name', 'customer.email', 'verify_url', 'account_url'],
+    sample: { customer: { name: 'Sanne de Vries', email: 'sanne@example.com' }, verify_url: 'https://example.com/account/verify?token=…', account_url: 'https://example.com/account' },
+    blocks: [header, { type: 'heading', data: { text: 'Welcome, {{customer.name}}' } },
+      { type: 'text', data: { html: '<p>Your account at <strong>{{site.name}}</strong> is ready. Please confirm your email address with the button below; then your earlier orders with this address appear in your account too.</p>' } },
+      { type: 'button', data: { button: { label: 'Confirm my email address', url: '{{verify_url}}' } } },
+      { type: 'text', data: { html: '<p>Did you not create this account? Then you can ignore this e-mail.</p>' } }, footer] },
+  { key: 'customer_password_reset', name: 'Shop account: new password', description: 'Sent when a customer asks for a new password in the webshop. The link works once.',
+    subject: 'A new password for {{site.name}}', preheader: 'Choose a new password for your account.',
+    variables: ['customer.name', 'customer.email', 'reset_url'],
+    sample: { customer: { name: 'Sanne de Vries', email: 'sanne@example.com' }, reset_url: 'https://example.com/account/reset?token=…' },
+    blocks: [header, { type: 'heading', data: { text: 'A new password' } },
+      { type: 'text', data: { html: '<p>Someone asked for a new password for {{customer.email}} at <strong>{{site.name}}</strong>. Choose one with the button below; the link works once.</p><p>Did you not ask for this? Then you can ignore this e-mail; your password stays as it is.</p>' } },
       { type: 'button', data: { button: { label: 'Choose a new password', url: '{{reset_url}}' } } }, footer] },
   { key: 'test', name: 'Test message', description: 'Used by "Send test mail" in the SMTP settings.',
     subject: 'Test mail from {{site.name}}', preheader: 'Your mail settings work.', variables: [], sample: {},
@@ -155,18 +214,15 @@ module.exports = {
   }, {
     // templates added after 1.3.0: inserted once on sites that already have the template table, in the site's language
     id: 'mail_002_password_reset', version: '1.6.0', order: 20, description: 'Mail: template for the forgotten-password link',
-    up(d) {
-      const t = SEED.find((x) => x.key === 'user_password_reset');
-      if (d.prepare('SELECT 1 FROM mail_templates WHERE key = ?').get(t.key)) return;
-      const ui = require('../../core/ui-i18n');
-      const row = d.prepare("SELECT value FROM settings WHERE key = 'site'").get();
-      let lang = 'en';
-      try { lang = (JSON.parse(row && row.value) || {}).language || 'en'; } catch { /* no site settings yet */ }
-      d.prepare('INSERT INTO mail_templates (key, name, description, subject, preheader, design, variables, sample, system) VALUES (?,?,?,?,?,?,?,?,1)')
-        .run(t.key, t.name, t.description, ui.tr(lang, t.subject), ui.tr(lang, t.preheader), JSON.stringify(ui.deep(lang, T.normalizeDesign({ settings: {}, blocks: t.blocks }))), JSON.stringify(t.variables), JSON.stringify(t.sample));
-    },
+    up(d) { addTemplate(d, 'user_password_reset'); },
+  }, {
+    id: 'mail_003_shop_accounts', version: '1.11.0', order: 20, description: 'Mail: bank transfer instructions and the webshop’s account e-mails',
+    up(d) { for (const k of ['order_bank_transfer', 'customer_welcome', 'customer_password_reset']) addTemplate(d, k); },
+  }, {
+    id: 'mail_004_order_shipped', version: '1.11.0', order: 21, description: 'Mail: shipping notice with the track & trace link',
+    up(d) { addTemplate(d, 'order_shipped'); },
   }],
-  send, settings, loadTemplate, render: T.render, transporter, log, normalizeDesign: T.normalizeDesign, toText: T.toText, fill: T.fill,
+  send, deliver, addTemplate, siteVars: () => siteVars(), settings, loadTemplate, render: T.render, transporter, log, normalizeDesign: T.normalizeDesign, toText: T.toText, fill: T.fill,
 
   setup({ app, api, gate, live }) {
     const d = () => db.get();
@@ -236,7 +292,7 @@ module.exports = {
     api.get('/mail/block-types', gate, rbac.requirePerm('mail.templates'), (_req, res) => res.json({ types: T.list(), settings_fields: T.SETTINGS_FIELDS }));
 
     api.get('/mail/templates', gate, rbac.requirePerm('mail.templates'), (_req, res) => {
-      res.json({ templates: d().prepare('SELECT id, key, name, description, subject, system, enabled, updated_at FROM mail_templates ORDER BY system DESC, name').all().map(t => ({ ...t, system: !!t.system, enabled: !!t.enabled })) });
+      res.json({ templates: d().prepare("SELECT id, key, name, description, subject, system, enabled, updated_at FROM mail_templates WHERE key NOT LIKE 'campaign\\_%' ESCAPE '\\' ORDER BY system DESC, name").all().map(t => ({ ...t, system: !!t.system, enabled: !!t.enabled })) });
     });
     api.get('/mail/templates/:id', gate, rbac.requirePerm('mail.templates'), (req, res) => {
       const t = loadTemplate('id', +req.params.id);

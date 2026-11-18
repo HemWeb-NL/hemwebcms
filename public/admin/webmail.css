@@ -1,6 +1,7 @@
 /* Webmail (public/admin/webmail.js): three panes on a wide screen, one at a time on a phone. HemWeb house style. */
 .content.wm-full { padding: 0; max-width: none; }
-.wm { display: grid; grid-template-columns: 15rem minmax(20rem, 26rem) 1fr; height: calc(100vh - 69px); height: calc(100dvh - 69px); background: #fff; }
+.wm { display: grid; grid-template-columns: 15rem minmax(20rem, 26rem) minmax(0, 1fr); height: calc(100vh - var(--wm-top, 69px)); height: calc(100dvh - var(--wm-top, 69px)); background: #fff; }
+.wm > * { min-width: 0; }
 .wm-only-phone { display: none !important; }
 
 /* folders */
@@ -115,14 +116,48 @@
 kbd { font: 600 .78rem ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .3rem; background: #fff; }
 
 /* narrower screens: folders as a drawer; on a phone one pane at a time */
-@media (max-width: 1200px) { .wm { grid-template-columns: 13rem minmax(18rem, 22rem) 1fr; } }
+@media (max-width: 1200px) { .wm { grid-template-columns: 13rem minmax(18rem, 22rem) minmax(0, 1fr); } }
 @media (max-width: 900px) {
-  .wm { grid-template-columns: 1fr; height: calc(100dvh - 61px); }
+  /* minmax(0, …): a long subject or the search row never makes the screen wider than the phone */
+  .wm { grid-template-columns: minmax(0, 1fr); }
   .wm-only-phone { display: inline-grid !important; }
   .wm > section, .wm > aside { display: none; }
   .wm[data-pane="list"] .wm-list, .wm[data-pane="read"] .wm-read, .wm[data-pane="folders"] .wm-side { display: flex; }
   .wm-list { border-right: 0; }
   .wm-acc-form .grid2, .wm-acc-form .grid3 { grid-template-columns: 1fr; }
   .wm-read-bar .btn { padding: .35rem .55rem; }
+  /* reading: the whole message scrolls as one page; the mail itself gets the screen's height */
+  .wm-read { overflow-y: auto; overscroll-behavior: contain; }
+  .wm-read > * { flex-shrink: 0; }
+  .wm-body { flex: none; height: calc(100dvh - var(--wm-top, 69px) - 3rem); min-height: 20rem; }
+  .wm-head { padding: .85rem 1rem .6rem; }
+  .wm-images { margin: 0 1rem .5rem; } .wm-atts { padding: 0 1rem .6rem; }
+  .wm-meta-line > span:first-child { min-width: 2.6rem; }
+  .wm-images { flex-wrap: wrap; }
+}
+/* phones: writing and the mailbox settings fill the screen, the buttons stay on one line */
+@media (max-width: 640px) {
+  .overlay:has(.wm-compose-modal), .overlay:has(.wm-acc-modal) { padding: 0; }
+  .modal.wm-compose-modal, .modal.wm-acc-modal { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; display: flex; flex-direction: column; }
+  .wm-compose-modal .modal-body, .wm-acc-modal .modal-body { flex: 1; overflow: auto; padding: .75rem 1rem; }
+  .wm-compose-modal .modal-foot, .wm-acc-modal .modal-foot { padding: .6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); gap: .4rem; flex-wrap: nowrap; }
+  .wm-compose-modal .wm-lbl, .wm-compose-modal [data-c-status], .wm-acc-modal .wm-lbl { display: none; }
+  .wm-acc-modal .modal-foot .grow { display: none; }
+  .wm-acc-modal .modal-foot { flex-wrap: wrap; }
+  .wm-acc-modal .modal-foot .btn:not([data-a=del]) { flex: 1 1 auto; justify-content: center; }
+  .wm-acc-modal fieldset { padding-inline: .75rem; }
+  /* reading: Reply all and Forward as icons, everything on one row that can be swiped */
+  .wm-read-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .wm-read-bar::-webkit-scrollbar { display: none; }
+  .wm-read-bar > * { flex: none; }
+  .wm-read-bar [data-r=all] .wm-lbl, .wm-read-bar [data-r=forward] .wm-lbl { display: none; }
+  .wm-images span { flex: 1 1 11rem; }
+  .wm-head h2 { font-size: 1.15rem; }
+  .wm-c-row > span { width: 3.6rem; }
+  .wm-editor { min-height: 10rem; max-height: none; }
+  .wm-bar { padding: .6rem; gap: .4rem; }
+  .wm-row { padding: .65rem .6rem .65rem .8rem; }
 }
 @media print { .wm { display: block; height: auto; } .wm-side, .wm-list, .wm-read-bar { display: none !important; } .wm-body { height: 80vh; } }
+.wm-c-tpl select { flex: 1 1 auto; width: auto; min-width: 0; }
+.wm-tpl-preview { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 10px; background: #F5F6F8; }

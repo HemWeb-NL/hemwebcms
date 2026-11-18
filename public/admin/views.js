@@ -425,6 +425,29 @@
   } };
 
   // =========================== Orders ===========================
+  // shipping: labels, track & trace (an order with delivery to an address or a pick-up point)
+  function shipBox(o, r) {
+    if (o.delivery === 'pickup') return '';
+    var list = r.shipments || [], sh = r.shipping || {}, paid = ['paid', 'processing', 'shipped', 'completed'].indexOf(o.status) >= 0;
+    var tone = { delivered: 'ok', canceled: 'red', problem: 'red', returned: 'red', out_for_delivery: 'info', pickup_ready: 'info', in_transit: 'info' };
+    var rows = list.map(function (x) {
+      return '<div class="parcel"><div><b>' + esc(x.provider_name) + (x.carrier ? ' · ' + esc(x.carrier.toUpperCase()) : '') + '</b> ' + chip(App.t(x.status_label), tone[x.status] || '') + (x.sandbox ? ' ' + chip('test') : '') +
+        '<div class="small muted" translate="no">' + esc(x.tracking_number || '') + (x.status_text ? ' · ' + esc(x.status_text) : '') + '</div></div><div class="actions">' +
+        (x.status !== 'canceled' ? '<a class="btn btn-sm" href="/admin/api/shop/shipments/' + x.id + '/label" target="_blank" rel="noopener">' + I('download') + esc(App.t('Label')) + '</a>' : '') +
+        (x.tracking_url ? '<a class="btn btn-sm" href="' + esc(x.tracking_url) + '" target="_blank" rel="noopener">' + esc(App.t('Track & trace')) + '</a>' : '') +
+        (['canceled', 'delivered', 'returned'].indexOf(x.status) < 0 ? '<button class="btn btn-sm" data-ship="refresh" data-sid="' + x.id + '">' + I('refresh') + esc(App.t('Check')) + '</button><button class="btn btn-sm" data-ship="cancel" data-sid="' + x.id + '">' + esc(App.t('Cancel')) + '</button>' : '') +
+        '</div></div>';
+    }).join('');
+    var make = '';
+    if (paid && (sh.ready || []).length) {
+      make = '<div class="row" style="margin-top:.6rem;align-items:end;flex-wrap:wrap">' +
+        ((sh.ready || []).length > 1 ? '<label class="field" style="margin:0"><span>' + esc(App.t('With')) + '</span><select data-ship-provider>' + sh.ready.map(function (p) { return '<option value="' + p.id + '"' + (sh.provider && sh.provider.id === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></label>' : '') +
+        '<label class="field" style="margin:0;max-width:9rem"><span>' + esc(App.t('Weight (g)')) + '</span><input data-ship-weight inputmode="numeric" value="' + esc(sh.weight_grams || '') + '"></label>' +
+        '<button class="btn btn-red" data-ship="make">' + I('box') + esc(list.some(function (x) { return x.status !== 'canceled'; }) ? App.t('Make another label') : App.t('Make shipping label')) + '</button></div>';
+    } else if (paid && !list.length) make = '<p class="small muted">' + esc(App.t('Set up a shipping connection under Shop settings → Shipping to make labels here.')) + '</p>';
+    if (!rows && !make) return '';
+    return '<div class="o-ship"><h3>' + esc(App.t('Shipping')) + '</h3>' + rows + make + '</div>';
+  }
   function statusChip(s) { return chip(String(s).replace('_', ' '), { paid: 'ok', completed: 'ok', shipped: 'info', processing: 'info', pending_payment: 'warn', refunded: '', canceled: 'red', expired: 'red', failed: 'red' }[s]); }
   V.orders = { title: 'Orders', render: function (c, id) {
     var filter = '';
@@ -433,25 +456,52 @@
         App.toHandle = r.stats.to_handle || 0;
         c.innerHTML = '<div class="row" style="margin-bottom:1rem"><select id="filter" style="width:auto"><option value="">All orders</option>' + r.statuses.map(function (s) { return '<option value="' + s + '"' + (s === filter ? ' selected' : '') + '>' + s.replace('_', ' ') + '</option>'; }).join('') + '</select><span class="muted right">' + r.stats.orders + ' orders · ' + App.money(r.stats.revenue) + ' revenue</span></div>' +
           (r.orders.length ? '<table class="table"><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>' + r.orders.map(function (o) {
-            return '<tr data-id="' + o.id + '" style="cursor:pointer"><td><b>' + esc(o.number) + '</b></td><td>' + esc(App.date(o.created_at)) + '</td><td>' + esc(o.customer.name) + '<div class="small muted">' + esc(o.customer.email) + '</div></td><td>' + App.money(o.total_cents, o.currency) + '</td><td>' + statusChip(o.status) + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + '</td><td class="actions"><button class="btn btn-sm">Open</button></td></tr>';
+            return '<tr data-id="' + o.id + '" style="cursor:pointer"><td><b>' + esc(o.number) + '</b></td><td>' + esc(App.date(o.created_at)) + '</td><td>' + esc(o.customer.name) + '<div class="small muted">' + esc(o.customer.email) + '</div></td><td>' + App.money(o.total_cents, o.currency) + '</td><td>' + statusChip(o.status) + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + (o.provider_name ? '<div class="small muted" translate="no">' + esc(o.provider_name) + (o.delivery === 'pickup' ? ' · ' + esc(App.t('pick-up')) : '') + '</div>' : '') + '</td><td class="actions"><button class="btn btn-sm">Open</button></td></tr>';
           }).join('') + '</tbody></table>' : '<div class="card empty">No orders yet.</div>');
         $('#filter', c).addEventListener('change', function (e) { filter = e.target.value; load(); });
       });
     }
     function open(oid) {
       App.api('GET', '/shop/orders/' + oid).then(function (r) {
-        var o = r.order, cu = o.customer;
-        var m = App.modal('Order ' + o.number, '<div class="grid-2"><div><h3>Customer</h3><p>' + esc(cu.name) + '<br><a href="mailto:' + esc(cu.email) + '">' + esc(cu.email) + '</a><br>' + esc(cu.phone || '') + '</p><p>' + esc(cu.street) + '<br>' + esc(cu.postal_code) + ' ' + esc(cu.city) + '<br>' + esc(cu.country) + '</p>' + (o.note ? '<p class="unsaved-note">' + esc(o.note) + '</p>' : '') + '</div>' +
+        var o = r.order, cu = o.customer, pv = r.provider, paid = ['paid', 'processing', 'shipped', 'completed'].indexOf(o.status) >= 0;
+        var where = o.delivery === 'pickup' ? '<p>' + chip('Pick-up', 'info') + '</p>' : o.delivery === 'point' && o.point ? '<p>' + chip('Pick-up point', 'info') + '</p><p translate="no"><b>' + esc(o.point.name) + '</b> (' + esc((o.point.carrier || '').toUpperCase()) + ')<br>' + esc(o.point.street + ' ' + o.point.number) + '<br>' + esc(o.point.postal_code + ' ' + o.point.city) + '</p>' : '<p translate="no">' + esc(cu.street) + '<br>' + esc(cu.postal_code) + ' ' + esc(cu.city) + '<br>' + esc(cu.country) + '</p>';
+        var m = App.modal(App.t('Order {}', o.number), '<div class="grid-2"><div><h3>Customer</h3><p translate="no">' + esc(cu.name) + '<br><a href="mailto:' + esc(cu.email) + '">' + esc(cu.email) + '</a><br>' + esc(cu.phone || '') + '</p>' +
+          (r.account ? '<p class="small o-account">' + I('user') + ' <a href="#/customers/' + r.account.id + '" data-close>' + esc(App.t('Customer account')) + '</a></p>' : '<p class="small muted">' + esc(App.t('Ordered as a guest')) + '</p>') + where + (o.note ? '<p class="unsaved-note">' + esc(o.note) + '</p>' : '') + '</div>' +
           '<div><h3>Order</h3>' + o.items.map(function (l) { return '<div class="row"><span>' + l.qty + ' × ' + esc(l.name) + '</span><span class="right">' + App.money(l.total_cents, o.currency) + '</span></div>'; }).join('') +
-          '<div class="row"><span>Shipping</span><span class="right">' + App.money(o.shipping_cents, o.currency) + '</span></div><div class="row"><b>Total</b><b class="right">' + App.money(o.total_cents, o.currency) + '</b></div><p class="small muted">incl. ' + App.money(o.vat_cents, o.currency) + ' VAT · ' + statusChip(o.status) + ' · Mollie ' + esc(o.payment_id || '–') + ' (' + esc(o.payment_mode || '') + ')</p></div></div>' +
+          '<div class="row"><span>' + (o.delivery === 'pickup' ? 'Pick-up' : 'Shipping') + '</span><span class="right">' + App.money(o.shipping_cents, o.currency) + '</span></div><div class="row"><b>Total</b><b class="right">' + App.money(o.total_cents, o.currency) + '</b></div><p class="small muted">' + esc(App.t('incl. {} VAT', App.money(o.vat_cents, o.currency))) + ' · ' + statusChip(o.status) +
+          (pv ? ' · ' + esc(App.t(pv.name)) + '<span translate="no">' + (o.payment_method ? ' (' + esc(o.payment_method) + ')' : '') + (o.payment_id ? ' ' + esc(o.payment_id) : '') + '</span>' : '') + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + '</p></div></div>' +
+          shipBox(o, r) +
           '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + r.events.map(function (ev) { return '<tr><td class="small">' + esc(App.date(ev.created_at)) + '</td><td class="small">' + esc(ev.message) + '</td></tr>'; }).join('') + '</tbody></table>',
-          { wide: true, foot: '<button class="btn" data-o="sync">' + I('refresh') + 'Check with Mollie</button><button class="btn" data-o="refund">Refund</button><span class="grow"></span><select id="o-status" style="width:auto"><option value="">Set status…</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="completed">Completed</option><option value="canceled">Cancelled</option></select>' });
+          { wide: true, foot: (pv && pv.can_check ? '<button class="btn" data-o="sync">' + I('refresh') + esc(App.t('Check with {}', pv.name)) + '</button>' : '') +
+            (o.status === 'pending_payment' || (pv && pv.manual && ['canceled', 'expired'].indexOf(o.status) >= 0) ? '<button class="btn" data-o="paid">' + I('check') + 'Mark as paid</button>' : '') +
+            (paid && pv && pv.can_refund ? '<button class="btn" data-o="refund">Refund</button>' : '') + (paid && (!pv || !pv.can_refund) ? '<button class="btn" data-o="refunded">Mark as refunded</button>' : '') +
+            '<span class="grow"></span><select id="o-status" style="width:auto"><option value="">Set status…</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="completed">Completed</option><option value="canceled">Cancelled</option></select>' });
         $('#o-status', m.el).addEventListener('change', function (e) { if (e.target.value) App.api('PUT', '/shop/orders/' + o.id + '/status', { status: e.target.value }).then(function () { App.toast('Status updated'); m.close(); open(o.id); load(); }).catch(App.fail); });
+        var sb = $('.o-ship', m.el);
+        if (sb) sb.addEventListener('click', function (e) {
+          var b = e.target.closest('button[data-ship]'); if (!b) return;
+          var a = b.getAttribute('data-ship'), sid = b.getAttribute('data-sid');
+          var again = function () { m.close(); open(o.id); load(); };
+          if (a === 'make') {
+            var w = $('[data-ship-weight]', m.el), pv = $('[data-ship-provider]', m.el);
+            App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/shipments', { provider: pv ? pv.value : undefined, weight_grams: w ? +w.value || undefined : undefined }).then(function (x) {
+              App.toast(App.t('Label made: {}', x.shipment.tracking_number || x.shipment.provider_name));
+              window.open('/admin/api/shop/shipments/' + x.shipment.id + '/label', '_blank', 'noopener'); again();
+            }).catch(App.fail));
+          } else if (a === 'refresh') App.busy(b, App.api('POST', '/shop/shipments/' + sid + '/refresh').then(function (x) { App.toast(App.t(x.shipment.status_label)); again(); }).catch(App.fail));
+          else if (a === 'cancel') App.confirm(App.t('Cancel this shipment? Do not hand over the parcel with this label.'), 'Cancel shipment').then(function (ok) {
+            if (ok) App.busy(b, App.api('POST', '/shop/shipments/' + sid + '/cancel').then(again).catch(App.fail));
+          });
+        });
         $$('[data-o]', m.el).forEach(function (b) {
           b.addEventListener('click', function () {
-            if (b.getAttribute('data-o') === 'sync') App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/sync').then(function (x) { App.toast('Mollie says: ' + x.payment.status); m.close(); open(o.id); load(); }).catch(App.fail));
-            else App.prompt('Refund ' + o.number, [{ name: 'amount', label: 'Amount in euros', value: eur(o.total_cents), hint: 'Full amount by default.' }], 'Refund via Mollie').then(function (v) {
-              if (v) App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/refund', { amount_cents: cents(v.amount) }).then(function () { App.toast('Refund requested at Mollie'); m.close(); open(o.id); load(); }).catch(App.fail));
+            var a = b.getAttribute('data-o');
+            if (a === 'sync') App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/sync').then(function (x) { App.toast(App.t('{} says: {}', x.payment.provider, x.payment.status)); m.close(); open(o.id); load(); }).catch(App.fail));
+            else if (a === 'paid' || a === 'refunded') App.confirm(a === 'paid' ? App.t('Mark order {} as paid? The customer gets the order confirmation and the stock goes down.', o.number) : App.t('Mark order {} as refunded? Refund the money yourself in your {} account.', o.number, pv ? pv.name : ''), a === 'paid' ? 'Mark as paid' : 'Mark as refunded').then(function (ok) {
+              if (ok) App.busy(b, App.api('PUT', '/shop/orders/' + o.id + '/status', { status: a }).then(function () { App.toast('Status updated'); m.close(); open(o.id); load(); }).catch(App.fail));
+            });
+            else App.prompt('Refund ' + o.number, [{ name: 'amount', label: 'Amount in euros', value: eur(o.total_cents), hint: 'Full amount by default.' }], App.t('Refund via {}', pv.name)).then(function (v) {
+              if (v) App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/refund', { amount_cents: cents(v.amount) }).then(function () { App.toast(App.t('Refund requested at {}', pv.name)); m.close(); open(o.id); load(); }).catch(App.fail));
             });
           });
         });
@@ -459,7 +509,7 @@
     }
     c.addEventListener('click', function (e) { var tr = e.target.closest('tr[data-id]'); if (tr) open(+tr.getAttribute('data-id')); });
     listen(function (ev) { if (/^order:/.test(ev)) load(); });
-    return load().then(function () { if (id) open(+id); });
+    return load().then(function () { if (id && typeof id !== 'object') open(+id); });
   } };
 
   // =========================== Products ===========================
@@ -480,19 +530,20 @@
       { name: 'stock', type: 'text', label: 'Stock', hint: 'Leave empty for unlimited.' }, { name: 'image', type: 'image', label: 'Image' },
       { name: 'compare', type: 'text', label: 'Was price in euros (optional)', hint: 'Shown crossed out next to the price, with a sale label.' },
       { name: 'category', type: 'text', label: 'Category', hint: 'Products blocks can show one category.' },
+      { name: 'weight', type: 'text', label: 'Weight in grams (optional)', hint: 'Used for shipping labels. Empty: the default weight from the shop settings.' },
       { name: 'active', type: 'checkbox', label: 'Show in the shop' }, { name: 'featured', type: 'checkbox', label: 'Featured product' }, { name: 'sort', type: 'number', label: 'Sort order' },
     ];
     function edit(p) {
       var box = document.createElement('div');
       var m = App.modal(p ? 'Edit product' : 'New product', box, { wide: true, foot: '<div class="presence" id="pr-people"></div><span class="grow"></span><button class="btn" data-close>Cancel</button>' + saveBtn() });
-      var values = p ? { name: p.name, slug: p.slug, summary: p.summary, description: p.description, price: eur(p.price_cents), vat_rate: String(p.vat_rate), stock: p.stock == null ? '' : String(p.stock), image: p.image, active: !!p.active, sort: p.sort, compare: p.compare_cents ? eur(p.compare_cents) : '', category: p.category || '', featured: !!p.featured }
-        : { name: '', slug: '', summary: '', description: '', price: '0.00', vat_rate: '21', stock: '', image: '', active: true, sort: 0, compare: '', category: '', featured: false };
+      var values = p ? { name: p.name, slug: p.slug, summary: p.summary, description: p.description, price: eur(p.price_cents), vat_rate: String(p.vat_rate), stock: p.stock == null ? '' : String(p.stock), image: p.image, active: !!p.active, sort: p.sort, compare: p.compare_cents ? eur(p.compare_cents) : '', category: p.category || '', featured: !!p.featured, weight: p.weight_grams ? String(p.weight_grams) : '' }
+        : { name: '', slug: '', summary: '', description: '', price: '0.00', vat_rate: '21', stock: '', image: '', active: true, sort: 0, compare: '', category: '', featured: false, weight: '' };
       App.liveFields('form:product:' + (p ? p.id : 'new-' + App.user.id + '-' + Date.now()), box, fields, values, { modal: m, avatars: '#pr-people' }).then(function (f) {
         $('[data-save]', m.el).addEventListener('click', function (e) {
           var v = f.data();
-          var body = { name: v.name, slug: v.slug, summary: v.summary, description: v.description, price_cents: cents(v.price), vat_rate: +v.vat_rate, stock: v.stock === '' ? null : +v.stock, image: v.image, active: v.active, sort: v.sort, compare_cents: v.compare ? cents(v.compare) : null, category: v.category, featured: v.featured };
+          var body = { name: v.name, slug: v.slug, summary: v.summary, description: v.description, price_cents: cents(v.price), vat_rate: +v.vat_rate, stock: v.stock === '' ? null : +v.stock, image: v.image, active: v.active, sort: v.sort, compare_cents: v.compare ? cents(v.compare) : null, category: v.category, featured: v.featured, weight_grams: v.weight ? +String(v.weight).replace(/\D/g, '') || null : null };
           App.busy(e.currentTarget, App.api(p ? 'PUT' : 'POST', '/shop/products' + (p ? '/' + p.id : ''), body).then(function (r) {
-            var q = r.product; f.saved({ name: q.name, slug: q.slug, summary: q.summary, description: q.description, price: eur(q.price_cents), vat_rate: String(q.vat_rate), stock: q.stock == null ? '' : String(q.stock), image: q.image, active: q.active, sort: q.sort, compare: q.compare_cents ? eur(q.compare_cents) : '', category: q.category || '', featured: !!q.featured });
+            var q = r.product; f.saved({ name: q.name, slug: q.slug, summary: q.summary, description: q.description, price: eur(q.price_cents), vat_rate: String(q.vat_rate), stock: q.stock == null ? '' : String(q.stock), image: q.image, active: q.active, sort: q.sort, compare: q.compare_cents ? eur(q.compare_cents) : '', category: q.category || '', featured: !!q.featured, weight: q.weight_grams ? String(q.weight_grams) : '' });
             App.toast('Product saved'); f.leave(); m.close(); load();
           }).catch(App.fail));
         });
@@ -505,43 +556,6 @@
       if (d) App.confirm('Delete this product?', 'Delete', true).then(function (ok) { if (ok) App.api('DELETE', '/shop/products/' + d.getAttribute('data-del')).then(load).catch(App.fail); });
     });
     return load();
-  } };
-
-  // =========================== Shop settings (Mollie) ===========================
-  V['shop-settings'] = { title: 'Shop settings', render: function (c) {
-    return App.api('GET', '/shop/settings').then(function (r) {
-      var s = r.settings;
-      App.setTitle('Shop settings', '<div class="presence" id="ss-people"></div>' + saveBtn());
-      c.innerHTML = '<div class="grid-2"><div class="card" id="ss-form"><h2>Payments with Mollie</h2></div><div class="stack"><div class="card"><h3>Connection check</h3><p class="small muted">Lists the payment methods switched on in your Mollie dashboard.</p><div class="row"><button class="btn" data-test="test">Test the test key</button><button class="btn" data-test="live">Test the live key</button></div><div id="ss-methods" class="small" style="margin-top:.75rem"></div></div>' +
-        '<div class="card"><h3>Webhook</h3><p class="small muted">Mollie reports payment updates to this address. It only works on a public https address; on localhost the order page checks the status itself.</p><div class="copy"><input readonly value="' + esc(s.webhook_url) + '"></div></div></div></div>';
-      var keyInfo = function (set, masked) { return set ? 'Stored: ' + masked + ' (type a new key to replace it, or - to remove)' : 'Not set'; };
-      var fields = [
-        { name: 'checkout_enabled', type: 'checkbox', label: 'Checkout is open' },
-        { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']] },
-        { name: 'test_key', type: 'secret', label: 'Test API key', placeholder: 'test_…', hint: keyInfo(s.test_key_set, s.test_key_masked) },
-        { name: 'live_key', type: 'secret', label: 'Live API key', placeholder: 'live_…', hint: keyInfo(s.live_key_set, s.live_key_masked) },
-        { name: 'public_url', type: 'text', input: 'url', label: 'Public address of the shop (optional)', placeholder: 'https://www.example.com', hint: 'Overrides the site address for Mollie return and webhook URLs.' },
-        { name: 'shipping', type: 'text', label: 'Shipping costs (€)' }, { name: 'free_from', type: 'text', label: 'Free shipping from (€, 0 = never)' },
-        { name: 'order_prefix', type: 'text', label: 'Order number prefix' }, { name: 'description', type: 'text', label: 'Payment description', hint: '{number} is replaced by the order number.' },
-        { name: 'locale', type: 'select', label: 'Language of the Mollie payment page', options: [['nl_NL', 'Dutch'], ['en_US', 'English'], ['de_DE', 'German'], ['fr_FR', 'French']] },
-        { name: 'terms_url', type: 'text', label: 'Terms and conditions page (optional)', placeholder: '/terms' },
-      ];
-      var values = { checkout_enabled: s.checkout_enabled, mode: s.mode, public_url: s.public_url, shipping: eur(s.shipping_cents), free_from: eur(s.free_shipping_from_cents), order_prefix: s.order_prefix, description: s.description, locale: s.locale, terms_url: s.terms_url };
-      return App.liveFields('form:shop-settings', $('#ss-form', c), fields, values, { avatars: '#ss-people' }).then(function (f) {
-        $('[data-save]').addEventListener('click', function (e) {
-          var v = f.data();
-          App.busy(e.currentTarget, App.api('PUT', '/shop/settings', { checkout_enabled: v.checkout_enabled, mode: v.mode, test_key: v.test_key || '', live_key: v.live_key || '', public_url: v.public_url, shipping_cents: cents(v.shipping), free_shipping_from_cents: cents(v.free_from), order_prefix: v.order_prefix, description: v.description, locale: v.locale, terms_url: v.terms_url })
-            .then(function (res) { f.saved(values = Object.assign({}, v, { test_key: undefined, live_key: undefined })); App.toast('Shop settings saved'); App.go('#/shop-settings'); }).catch(App.fail));
-        });
-        $$('[data-test]', c).forEach(function (b) {
-          b.addEventListener('click', function () {
-            App.busy(b, App.api('POST', '/shop/settings/test', { mode: b.getAttribute('data-test') }).then(function (x) {
-              $('#ss-methods').innerHTML = chip('Connected (' + x.mode + ')', 'ok') + '<p>' + x.methods.map(function (mm) { return esc(mm.description); }).join(', ') + '</p>';
-            }).catch(function (err) { $('#ss-methods').innerHTML = chip('Failed', 'red') + '<p>' + esc(err.message) + '</p>'; }));
-          });
-        });
-      });
-    });
   } };
 
   // =========================== Mail ===========================

@@ -1,0 +1,20 @@
+/* newsletter: campaigns and subscribers */
+.nl-camp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.nl-camp .stack { display: grid; gap: 1rem; }
+.nl-preview { position: sticky; top: 80px; }
+.nl-preview iframe { width: 100%; height: 72vh; border: 1px solid var(--line); border-radius: 10px; background: #F5F6F8; }
+.nl-checks { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.nl-checks .check { display: inline-flex; align-items: center; gap: .35rem; font-weight: 500; }
+.nl-bar { height: 10px; background: var(--slab-2, #eef0f3); border-radius: 99px; overflow: hidden; }
+.nl-bar span { display: block; height: 100%; background: var(--red); transition: width .4s; }
+.nl-test input, .nl-send input { width: auto; flex: 1 1 12rem; min-width: 0; }
+.nl-send, .nl-test, .nl-more { flex-wrap: wrap; gap: .5rem; align-items: center; }
+.nl-head { gap: .5rem; align-items: center; }
+.nl-filter { gap: .5rem; flex-wrap: wrap; margin-bottom: 1rem; align-items: center; }
+.nl-filter input[type=search] { width: auto; flex: 1 1 14rem; }
+.nl-filter select { width: auto; }
+.nl-settings { margin-top: 1.2rem; }
+.nl-list-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto auto auto auto; gap: .5rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--line); }
+.red-text { color: var(--red); }
+@media (max-width: 900px) { .nl-camp { grid-template-columns: 1fr; } .nl-preview { position: static; } .nl-list-row { grid-template-columns: 1fr 1fr; } }
+.nl-counts { margin: -.4rem 0 .8rem; }

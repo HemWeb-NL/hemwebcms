@@ -82,10 +82,12 @@ async function exportSite() {
   copy(cfg.UPLOAD_DIR, path.join(dir, 'uploads'));
   copy(path.join(cfg.DATA_DIR, 'media-originals'), path.join(dir, 'media-originals'));
   copy(path.join(cfg.DATA_DIR, 'secrets.json'), path.join(dir, 'secrets.json'));
-  copy(path.join(cfg.ROOT, 'modules'), path.join(dir, 'modules'));
-  // the site's own themes (the CMS's built-in themes come with the CMS)
+  // the site's own modules and themes (the CMS's built-in themes come with the CMS). Not when the site is a project of
+  // its own in git (a HemWeb server: they come through its branches, develop → test → main)
+  const ownCode = !fs.existsSync(path.join(cfg.ROOT, '.git'));
+  if (ownCode) copy(path.join(cfg.ROOT, 'modules'), path.join(dir, 'modules'));
   const own = path.join(cfg.ROOT, 'themes');
-  if (fs.existsSync(own)) for (const t of fs.readdirSync(own)) if (t !== 'hemweb') copy(path.join(own, t), path.join(dir, 'themes', t));
+  if (ownCode && fs.existsSync(own)) for (const t of fs.readdirSync(own)) if (t !== 'hemweb') copy(path.join(own, t), path.join(dir, 'themes', t));
   const site = db.getSetting('site', {}) || {};
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, from: site.public_url || cfg.SITE_URL || '', cms: cfg.CMS_VERSION, at: new Date().toISOString() }, null, 2));
   // older snapshots: keep the last three
@@ -162,8 +164,10 @@ function applyPending(log = console.log) {
     copy(path.join(p.dir, 'uploads'), cfg.UPLOAD_DIR); fs.mkdirSync(cfg.UPLOAD_DIR, { recursive: true });
     copy(path.join(p.dir, 'media-originals'), path.join(cfg.DATA_DIR, 'media-originals'));
     copy(path.join(p.dir, 'secrets.json'), path.join(cfg.DATA_DIR, 'secrets.json'));
-    if (fs.existsSync(path.join(p.dir, 'modules'))) { fs.rmSync(mods, { recursive: true, force: true }); copy(path.join(p.dir, 'modules'), mods); }
-    copy(path.join(p.dir, 'themes'), path.join(cfg.ROOT, 'themes'));
+    if (!fs.existsSync(path.join(cfg.ROOT, '.git'))) {   // a site in git gets its code from its branch, not from the snapshot
+      if (fs.existsSync(path.join(p.dir, 'modules'))) { fs.rmSync(mods, { recursive: true, force: true }); copy(path.join(p.dir, 'modules'), mods); }
+      copy(path.join(p.dir, 'themes'), path.join(cfg.ROOT, 'themes'));
+    }
     // the live site's own settings back, its address, and no landing page
     const db = new Database(cfg.DB_FILE);
     const set = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');

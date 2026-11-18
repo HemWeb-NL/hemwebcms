@@ -8,22 +8,27 @@ const config = require('./config');
 const db = require('./db');
 
 const dir = () => path.join(config.ROOT, 'themes');
+// the site's own themes first, then the CMS's built-in ones (when the site is a project of its own, see config.CODE_DIR)
+const dirs = () => [...new Set([dir(), path.join(config.CODE_DIR || config.ROOT, 'themes')])];
+const where = (id) => dirs().find((d) => fs.existsSync(path.join(d, id, 'theme.js'))) || null;
 const cache = new Map();
 
 function load(id) {
   if (cache.has(id) && config.PRODUCTION) return cache.get(id);
-  const file = path.join(dir(), id, 'theme.js');
-  if (!fs.existsSync(file)) return null;
+  if (!/^[\w.-]+$/.test(String(id))) return null;
+  const base = where(id);
+  if (!base) return null;
+  const file = path.join(base, id, 'theme.js');
   const req = require('module').createRequire(__filename); // runtime require, also in the bundled build
   if (!config.PRODUCTION) delete req.cache[req.resolve(file)];
   const t = { id, menus: { main: 'Main menu' }, regions: {}, templates: { default: 'Default' }, ...req(file) };
-  t.assetDir = path.join(dir(), id, 'assets');
+  t.assetDir = path.join(base, id, 'assets');
   cache.set(id, t);
   return t;
 }
 function list() {
-  if (!fs.existsSync(dir())) return [];
-  return fs.readdirSync(dir()).map(load).filter(Boolean).map(t => ({ id: t.id, name: t.name || t.id, requires: t.requires || null, templates: t.templates, regions: t.regions, menus: t.menus }));
+  const ids = [...new Set(dirs().filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d)))];
+  return ids.map(load).filter(Boolean).map(t => ({ id: t.id, name: t.name || t.id, requires: t.requires || null, templates: t.templates, regions: t.regions, menus: t.menus }));
 }
 function active() {
   const id = (db.getSetting('site', {}) || {}).theme || 'hemweb';

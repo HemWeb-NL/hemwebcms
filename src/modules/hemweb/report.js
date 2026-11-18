@@ -91,13 +91,28 @@ function gitPart() {
   return { cms, site };
 }
 
+// the npm on this server (asked once in a while; the report never waits for it)
+let npmVersion = null, npmAsked = 0;
+function npmVer() {
+  if (Date.now() - npmAsked > 6 * 3600e3) {
+    npmAsked = Date.now();
+    try {
+      const win = process.platform === 'win32';
+      require('child_process').execFile(win ? 'npm.cmd' : 'npm', ['-v'], { timeout: 20000, shell: win, windowsHide: true }, (err, out) => {
+        const v = String(out || '').trim().split('\n').pop();
+        if (!err && /^\d+\.\d+/.test(v)) npmVersion = v;
+      });
+    } catch { /* no npm on the path */ }
+  }
+  return npmVersion;
+}
 function build() {
   const site = db.getSetting('site', {}) || {};
   let siteVersion = null;
   try { const u = require('../updates/site'); if (u.applies()) siteVersion = u.installed(); } catch {}
   return {
     site: { name: site.name || '', url: (site.public_url || config.SITE_URL || '').replace(/\/$/, ''), language: site.language || '' },
-    versions: { cms: config.CMS_VERSION, site: siteVersion, node: process.version, platform: process.platform },
+    versions: { cms: config.CMS_VERSION, site: siteVersion, node: process.version, npm: npmVer(), platform: process.platform },
     tests: testsPart(), security: securityPart(), updates: updatesPart(), git: gitPart(),
     maintenance: maintenanceAllowed(),
     environment: ['test', 'develop'].includes(process.env.HEMWEB_ENV) ? process.env.HEMWEB_ENV : 'live',
@@ -192,6 +207,7 @@ async function poll() {
 }
 
 function start() {
+  npmVer();   // ask npm early, so the first reports already have its version
   if (!enabled()) return;
   const first = setTimeout(() => { send(true).catch(() => {}); poll(); }, Number(process.env.HEMWEB_REPORT_FIRST_MS) || 20e3);
   const a = setInterval(() => send().catch(() => {}), EVERY());

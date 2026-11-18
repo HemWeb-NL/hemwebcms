@@ -1,0 +1,49 @@
+/* HemWeb CMS: shop settings (payment methods) and customers */
+.shop-set { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.shop-set-head h2 { margin: 0 0 .25rem; }
+.shop-set-head p { margin: 0 0 .4rem; }
+.ss-h { margin: 1rem 0 0; padding-top: .9rem; border-top: 1px solid var(--line); font-size: 1rem; }
+.ss-social { margin: 0; }
+.pay-card { padding: 0; }
+.pay-card > summary { display: flex; align-items: center; gap: .85rem; padding: .9rem 1.1rem; cursor: pointer; list-style: none; }
+.pay-card > summary::-webkit-details-marker { display: none; }
+.pay-card[open] > summary { border-bottom: 1px solid var(--line); }
+.pay-card.is-on { border-color: rgba(22, 163, 74, .35); }
+.pay-name { display: grid; flex: 1; min-width: 0; }
+.pay-name small { color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-order { display: flex; }
+.pay-order .icon-btn[disabled] { opacity: .25; }
+.pay-body { padding: 1rem 1.1rem 1.2rem; }
+.pay-modes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .9rem; }
+.pay-modes .field, .pay-body .field { min-width: 0; }
+.pay-modes input, .pay-body .field input:not([type=checkbox]):not([type=radio]) { width: 100%; min-width: 0; box-sizing: border-box; }
+.pay-body small { overflow-wrap: anywhere; }
+.pay-modes fieldset { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .8rem .8rem; margin: 0; display: grid; gap: .75rem; min-width: 0; }
+.pay-modes legend { font-weight: 700; font-size: .85rem; padding: 0 .3rem; }
+.pay-actions { flex-wrap: wrap; gap: .5rem; }
+.pay-result:not(:empty) { margin-top: .4rem; }
+.pay-logo { flex: none; width: 2.4rem; height: 2.4rem; border-radius: 9px; background: var(--slab-2) center / 60% no-repeat; }
+.pay-logo.is-mollie { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18' fill='none' stroke='%2322262D' stroke-width='2'/%3E%3C/svg%3E"); }
+.pay-logo.is-stripe { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18M6 15h4' fill='none' stroke='%23635BFF' stroke-width='2'/%3E%3C/svg%3E"); }
+.pay-logo.is-paypal { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 20l2-14h6a3.5 3.5 0 0 1 0 7h-4l-1 7z' fill='none' stroke='%23003087' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.pay-logo.is-skrill { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M17 7c-1-1.5-3-2-5-2-3 0-5 1.5-5 3.5 0 5 10 2.5 10 7.5 0 2-2 3.5-5 3.5-2.2 0-4-.8-5-2.3' fill='none' stroke='%23862165' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.pay-logo.is-bank { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18' fill='none' stroke='%2322262D' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+@media (max-width: 1100px) { .shop-set { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .pay-modes { grid-template-columns: 1fr; } .pay-card > summary { flex-wrap: wrap; } .pay-order { margin-left: auto; } }
+.shop-set-head .unsaved-note { display: flex; gap: .5rem; align-items: flex-start; }
+.shop-set-head .unsaved-note svg { width: 16px; height: 16px; flex: none; margin-top: .15rem; }
+
+.o-account { display: flex; align-items: center; gap: .35rem; }
+.o-account svg { width: 1.1em; height: 1.1em; flex: none; }
+.ss-ship-head { margin-top: 1.4rem; }
+.ship-fields { align-items: start; }
+.ship-fields .switch { align-self: end; }
+.warn-text { color: var(--warn, #b45309); }
+.pay-logo.is-sendcloud::before { content: 'SC'; } .pay-logo.is-myparcel::before { content: 'MP'; }
+.pay-logo.is-postnl::before { content: 'P'; } .pay-logo.is-dhl::before { content: 'DHL'; font-size: .62rem; }
+.o-ship { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.o-ship .parcel { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; padding: .5rem 0; }
+.o-ship .parcel + .parcel { border-top: 1px dashed var(--line); }
+.o-ship .parcel .actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.pay-logo.is-sendcloud, .pay-logo.is-myparcel, .pay-logo.is-postnl, .pay-logo.is-dhl { display: grid; place-items: center; font-weight: 800; font-size: .74rem; letter-spacing: -.02em; }
+.pay-logo.is-sendcloud { color: #1A6BDE; } .pay-logo.is-myparcel { color: #0F5C47; } .pay-logo.is-postnl { color: #ED7000; font-size: 1rem; } .pay-logo.is-dhl { color: #D40511; }

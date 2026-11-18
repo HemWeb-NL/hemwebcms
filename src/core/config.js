@@ -6,6 +6,11 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = process.env.HEMWEB_ROOT || process.cwd();
+// The CMS's own code folder (server.js, public/, themes/). Usually ROOT; on a HemWeb server the site is a project of its
+// own (HEMWEB_ROOT = the site's repository) and the CMS runs from its own checkout, so public files and the built-in
+// themes come from here when the site folder has none.
+const CODE_DIR = [process.env.HEMWEB_CODE_DIR, require.main && path.dirname(require.main.filename), path.join(__dirname, '..', '..')]
+  .filter(Boolean).map((d) => path.resolve(d)).find((d) => fs.existsSync(path.join(d, 'server.js')) && fs.existsSync(path.join(d, 'public'))) || path.resolve(__dirname, '..', '..');
 
 function loadEnv(file) {
   if (!fs.existsSync(file)) return;
@@ -64,7 +69,8 @@ module.exports = {
   DB_FILE: path.join(DATA_DIR, 'cms.sqlite'),
   UPLOAD_DIR,
   BACKUP_DIR: path.join(DATA_DIR, 'backups'),
-  PUBLIC_DIR: path.resolve(ROOT, process.env.PUBLIC_DIR || 'public'),
+  CODE_DIR,
+  PUBLIC_DIR: process.env.PUBLIC_DIR ? path.resolve(ROOT, process.env.PUBLIC_DIR) : fs.existsSync(path.join(ROOT, 'public')) ? path.join(ROOT, 'public') : path.join(CODE_DIR, 'public'),
   PORT: Number(process.env.PORT || 3000),
   SITE_URL: siteUrl(),
   // HEMWEB_BUILD_VERSION is replaced by the real version when building dist/

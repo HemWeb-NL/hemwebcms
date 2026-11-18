@@ -95,6 +95,10 @@ const clientSecret = (id, c) => id === 'apple' ? appleClientSecret(c) : security
 
 // ---- pending OAuth states (single process, 10 minutes) ----
 const pending = new Map();
+// Other sign-ins that use the same providers and redirect addresses (the webshop's customer accounts):
+// registerPurpose('shop', { allowed(req) → bool, async finish({ req, res, provider, claims, email, verified, name, next }) })
+const purposes = new Map();
+const registerPurpose = (name, handler) => purposes.set(name, handler);
 setInterval(() => { const now = Date.now(); for (const [k, v] of pending) if (v.exp < now) pending.delete(k); }, 60e3).unref();
 
 function stateCookie(req, value, maxAge) {
@@ -149,7 +153,9 @@ module.exports = {
   description: 'Sign in with Google, Microsoft, Apple or Firebase Authentication.',
   permissions: { 'auth.manage': 'Configure login providers and Firebase' },
   admin: [{ id: 'login-providers', label: 'Login providers', icon: 'key', perm: 'auth.manage', order: 85 }],
-  settings, resolveUser, PROVIDERS,
+  settings, resolveUser, PROVIDERS, registerPurpose,
+  // the providers that are switched on (for sign-in buttons elsewhere, such as the webshop)
+  enabledProviders: () => Object.entries(settings().providers).filter(([, c]) => c.enabled && c.client_id).map(([id]) => ({ id, label: PROVIDERS[id].label })),
 
   // Extra Content-Security-Policy sources needed for the Firebase popup on the login page
   cspExtras(req) {
@@ -188,29 +194,37 @@ module.exports = {
         const id = req.params.provider;
         const c = settings().providers[id];
         if (!PROVIDERS[id] || !c?.enabled || !c.client_id) throw err(404, 'This login provider is not enabled');
-        const linking = req.query.link === '1';
+        const purpose = req.query.for && purposes.has(String(req.query.for)) ? String(req.query.for) : null;
+        if (purpose && !purposes.get(purpose).allowed(req)) throw err(404, 'This sign-in is not available');
+        const next = purpose && /^\/(?!\/)[^\s]*$/.test(String(req.query.next || '')) ? String(req.query.next) : null;
+        const linking = !purpose && req.query.link === '1';
         if (linking && !req.user) throw err(401, 'Sign in first to link an account');
         const doc = await discover(id, c);
         const state = crypto.randomBytes(24).toString('base64url');
         const nonce = crypto.randomBytes(16).toString('base64url');
         const verifier = crypto.randomBytes(32).toString('base64url');
-        pending.set(state, { id, nonce, verifier, link: linking ? req.user.id : null, exp: Date.now() + 600e3 });
+        pending.set(state, { id, nonce, verifier, link: linking ? req.user.id : null, purpose, next, exp: Date.now() + 600e3 });
         const p = new URLSearchParams({ client_id: c.client_id, redirect_uri: redirectUri(req, id), response_type: 'code', scope: PROVIDERS[id].scope, state, nonce, ...(PROVIDERS[id].extra || {}) });
         if (PROVIDERS[id].pkce) { p.set('code_challenge', crypto.createHash('sha256').update(verifier).digest('base64url')); p.set('code_challenge_method', 'S256'); }
         if (PROVIDERS[id].formPost) p.set('response_mode', 'form_post');
         res.setHeader('Set-Cookie', stateCookie(req, state, 600));
         res.redirect(doc.authorization_endpoint + '?' + p);
-      } catch (e) { finishPage(res, { ok: false, message: e.message }); }
+      } catch (e) {
+        if (req.query.for && purposes.has(String(req.query.for))) return purposes.get(String(req.query.for)).fail(req, res, e.message);
+        finishPage(res, { ok: false, message: e.message });
+      }
     });
 
     // ----- OIDC: callback (GET for Google/Microsoft, POST form_post for Apple) -----
     app.all('/admin/auth/callback/:provider', express.urlencoded({ extended: false, limit: '20kb' }), async (req, res) => {
       const q = { ...req.query, ...(req.body || {}) };
+      let purposeFailed = null;
       try {
         const id = req.params.provider;
-        if (q.error) throw err(400, `${PROVIDERS[id]?.label || 'Provider'}: ${q.error_description || q.error}`);
         const st = pending.get(String(q.state || ''));
         pending.delete(String(q.state || ''));
+        if (st && st.purpose) purposeFailed = purposes.get(st.purpose);
+        if (q.error) throw err(400, `${PROVIDERS[id]?.label || 'Provider'}: ${q.error_description || q.error}`);
         const cookie = security.parseCookies(req.headers.cookie).hw_oauth;
         if (!st || st.id !== id || st.exp < Date.now() || cookie !== q.state) throw err(400, 'The sign-in request expired or was not started here. Please try again.');
         res.setHeader('Set-Cookie', stateCookie(req, '', 0));
@@ -225,6 +239,10 @@ module.exports = {
         const claims = await jwt.verify(tokens.id_token, { keysUrl: doc.jwks_uri, issuer, audience: c.client_id, nonce: st.nonce });
         let name = claims.name || '';
         if (id === 'apple' && q.user) { try { const u = JSON.parse(q.user); name = [u.name?.firstName, u.name?.lastName].filter(Boolean).join(' '); } catch {} }
+        if (st.purpose) {
+          res.setHeader('Set-Cookie', stateCookie(req, '', 0));
+          return await purposes.get(st.purpose).finish({ req, res, provider: id, claims, email: (PROVIDERS[id].email || (p => p.email))(claims), verified: PROVIDERS[id].verified(claims, c), name, next: st.next });
+        }
         const user = resolveUser({ provider: id, subject: claims.sub, email: (PROVIDERS[id].email || (p => p.email))(claims), verified: PROVIDERS[id].verified(claims, c), name }, st.link);
         const { token } = security.createSession(user.id, req, id);
         db.get().prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(user.id);
@@ -232,6 +250,8 @@ module.exports = {
         finishPage(res, { ok: true, to: st.link ? '/admin/#/account' : '/admin/' });
       } catch (e) {
         console.warn('[auth] callback:', e.message);
+        // a failed sign-in for the webshop goes back to the shop, not to the CMS
+        if (purposeFailed) return purposeFailed.fail(req, res, e.message);
         finishPage(res, { ok: false, message: e.message });
       }
     });

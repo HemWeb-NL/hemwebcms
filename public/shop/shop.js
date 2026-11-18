@@ -1,9 +1,26 @@
-// Webshop front end: cart (localStorage), cart page, checkout via Mollie and order status.
+// Webshop front end: the cart (localStorage), the checkout in five steps (cart → details → delivery → payment →
+// check and pay), the customer's account pages and the order page.
 (function () {
   'use strict';
   // Dutch for the texts of this script (the page language decides)
-  var NL = /^nl/i.test(document.documentElement.lang || ''), D = {"added to your cart": "toegevoegd aan je winkelwagen", "View cart": "Winkelwagen bekijken", "Your cart is empty.": "Je winkelwagen is leeg.", "Continue shopping": "Verder winkelen", "Quantity": "Aantal", "Remove": "Verwijderen", "Subtotal": "Subtotaal", "Shipping": "Verzending", "Included": "Inbegrepen", "Total": "Totaal", "Including": "Inclusief", "VAT": "btw", "Connecting to Mollie…": "Verbinden met Mollie…", "Something went wrong": "Er ging iets mis", "Free shipping from": "Gratis verzending vanaf"};
-  var T = function (x) { return (NL && D[x]) || x; };
+  var NL = /^nl/i.test(document.documentElement.lang || ''), D = {
+    'added to your cart': 'toegevoegd aan je winkelwagen', 'View cart': 'Winkelwagen bekijken', 'Your cart is empty.': 'Je winkelwagen is leeg.', 'Continue shopping': 'Verder winkelen',
+    'Quantity': 'Aantal', 'Remove': 'Verwijderen', 'Subtotal': 'Subtotaal', 'Shipping': 'Verzending', 'Free': 'Gratis', 'Total': 'Totaal', 'Including {} VAT': 'Inclusief {} btw',
+    'Something went wrong': 'Er ging iets mis', 'each': 'per stuk', 'Less': 'Minder', 'More': 'Meer', 'Pick-up': 'Afhalen',
+    'Add {} more for free shipping': 'Nog {} voor gratis verzending', 'You get free shipping': 'Je krijgt gratis verzending',
+    'Enter your email address': 'Vul je e-mailadres in', 'Enter a valid email address': 'Vul een geldig e-mailadres in', 'Enter your name': 'Vul je naam in',
+    'Enter your street and number': 'Vul je straat en huisnummer in', 'Enter your postal code': 'Vul je postcode in', 'Enter your city': 'Vul je woonplaats in',
+    'Choose how you want to pay': 'Kies hoe je wilt betalen', 'Please accept the terms and conditions': 'Ga akkoord met de algemene voorwaarden',
+    'Choose a password of at least 8 characters': 'Kies een wachtwoord van minstens 8 tekens', 'Enter your password': 'Vul je wachtwoord in',
+    'Contact': 'Contact', 'Delivery': 'Bezorging', 'Payment': 'Betaling', 'Edit': 'Wijzigen', 'Delivery to': 'Bezorgen op',
+    'Pay {}': '{} betalen', 'Place order': 'Bestelling plaatsen', 'Please wait…': 'Even geduld…', 'Signed in as {}': 'Ingelogd als {}',
+    'New address': 'Nieuw adres', 'Saved': 'Opgeslagen', 'We sent you an email with a link, if there is an account for this address.': 'We hebben je een e-mail met een link gestuurd, als er een account is voor dit adres.',
+    'Your password has been changed.': 'Je wachtwoord is gewijzigd.', 'Delete your account? This cannot be undone.': 'Je account verwijderen? Dit kan niet ongedaan worden.',
+    'We sent the link again.': 'We hebben de link opnieuw gestuurd.', 'Order summary': 'Overzicht', 'Phone': 'Telefoon',
+    'Today {}': 'Vandaag {}', 'Closed today': 'Vandaag gesloten', 'No pick-up points found near this postal code.': 'Geen afhaalpunten gevonden bij deze postcode.',
+    'Searching…': 'Zoeken…', 'Choose a pick-up point': 'Kies een afhaalpunt', 'Pick-up point': 'Afhaalpunt',
+  };
+  var T = function (x) { var s = (NL && D[x]) || x; for (var i = 1; i < arguments.length; i++) s = s.replace('{}', arguments[i]); return s; };
 
   var KEY = 'hw_cart';
   function read() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } }
@@ -12,16 +29,21 @@
     var n = read().reduce(function (a, i) { return a + i.qty; }, 0);
     document.querySelectorAll('[data-cart-count]').forEach(function (el) { el.textContent = n; el.hidden = !n; });
   }
-  function money(c, cur) { return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: cur || 'EUR' }).format(c / 100); }
+  var cur = 'EUR';
+  function money(c) { return new Intl.NumberFormat(NL ? 'nl-NL' : 'en-IE', { style: 'currency', currency: cur || 'EUR' }).format((c || 0) / 100); }
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+  function $(s, r) { return (r || document).querySelector(s); }
+  function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
   function toast(html) {
     var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.innerHTML = html;
     document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200);
   }
-  function post(url, body) {
-    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || T('Something went wrong')); return j; }); });
+  function call(method, url, body) {
+    return fetch(url, { method: method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || T('Something went wrong')); e.status = r.status; throw e; } return j; }); });
   }
+  var post = function (url, body) { return call('POST', url, body); };
+  var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-add-to-cart]');
@@ -34,56 +56,350 @@
     toast(esc(b.getAttribute('data-name')) + ' ' + T('added to your cart') + ' <a href="/cart">' + T('View cart') + '</a>');
   });
 
-  // ---- cart page ----
-  var cart = document.querySelector('[data-cart]');
-  if (cart) {
-    var linesEl = cart.querySelector('[data-cart-lines]'), totalsEl = cart.querySelector('[data-cart-totals]'), form = cart.querySelector('[data-checkout]'), errEl = cart.querySelector('[data-error]');
-    var cur = cart.getAttribute('data-currency');
-    var render = function () {
-      var items = read();
-      if (!items.length) { linesEl.innerHTML = '<p>' + T('Your cart is empty.') + ' <a href="/">' + T('Continue shopping') + '</a></p>'; totalsEl.innerHTML = ''; form.hidden = true; return; }
-      form.hidden = false;
-      post('/shop-api/cart', { items: items }).then(function (c) {
-        // drop products that no longer exist
-        if (c.lines.length !== items.length) write(c.lines.map(function (l) { return { id: l.id, qty: l.qty }; }));
-        linesEl.innerHTML = c.lines.map(function (l) {
-          return '<div class="cart-line">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') +
-            '<div><strong>' + esc(l.name) + '</strong><div class="note">' + money(l.unit_cents, cur) + ' each</div></div>' +
-            '<input type="number" min="1" max="99" value="' + l.qty + '" data-qty="' + l.id + '" aria-label="' + T('Quantity') + '">' +
-            '<button type="button" data-remove="' + l.id + '" aria-label="' + T('Remove') + '">×</button></div>';
-        }).join('');
-        totalsEl.innerHTML = '<div class="line"><span>' + T('Subtotal') + '</span><span>' + money(c.subtotal_cents, cur) + '</span></div>' +
-          '<div class="line"><span>' + T('Shipping') + '</span><span>' + (c.shipping_cents ? money(c.shipping_cents, cur) : T('Included')) + '</span></div>' +
-          '<div class="line total"><span>' + T('Total') + '</span><span>' + money(c.total_cents, cur) + '</span></div><p class="note">Including ' + money(c.vat_cents, cur) + ' VAT</p>';
-      }).catch(function (e) { linesEl.innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
-    };
-    linesEl.addEventListener('change', function (e) {
-      var id = +e.target.getAttribute('data-qty'); if (!id) return;
-      write(read().map(function (i) { return i.id === id ? { id: id, qty: Math.max(1, Math.min(99, +e.target.value || 1)) } : i; })); render();
-    });
-    linesEl.addEventListener('click', function (e) {
-      var id = +e.target.getAttribute('data-remove'); if (!id) return;
-      write(read().filter(function (i) { return i.id !== id; })); render();
-    });
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      errEl.hidden = true;
-      if (!form.reportValidity()) return;
-      var btn = form.querySelector('button'); btn.disabled = true; var label = btn.textContent; btn.textContent = T('Connecting to Mollie…');
-      var fd = new FormData(form), customer = {};
-      ['name', 'email', 'phone', 'street', 'postal_code', 'city', 'country'].forEach(function (k) { customer[k] = fd.get(k) || ''; });
-      post('/shop-api/checkout', { items: read(), customer: customer, note: fd.get('note') || '' })
-        .then(function (r) { location.href = r.checkoutUrl || r.orderUrl; })
-        .catch(function (err) { errEl.textContent = err.message; errEl.hidden = false; btn.disabled = false; btn.textContent = label; });
-    });
-    render();
-  }
+  // ======================= checkout =======================
+  var app = $('[data-checkout-app]');
+  if (app) (function () {
+    var cfg = JSON.parse($('#hw-checkout').textContent);
+    cur = cfg.currency;
+    var STEPS = ['cart', 'details', 'delivery', 'payment', 'review'];
+    var SK = 'hw_checkout', st = {};
+    try { st = JSON.parse(sessionStorage.getItem(SK)) || {}; } catch (e) {}
+    st.details = st.details || {}; st.address = st.address || {}; st.delivery = st.delivery || 'ship';
+    var save = function () { try { sessionStorage.setItem(SK, JSON.stringify({ details: st.details, address: st.address, delivery: st.delivery, point: st.point, provider: st.provider, note: st.note, reached: st.reached })); } catch (e) {} };
+    var me = cfg.customer, priced = null, step = 'cart';
+    st.reached = Math.min(st.reached || 0, STEPS.length - 1);
 
-  // ---- order page: clear the cart once paid, poll while waiting ----
-  var order = document.querySelector('[data-order]');
+    var sec = function (id) { return $('[data-step="' + id + '"]', app); };
+    var form = function (id) { return $('[data-form="' + id + '"]', app); };
+    function fieldError(root, name, msg) {
+      var el = $('[data-err="' + name + '"]', root), input = $('[name="' + name + '"]', root);
+      if (el) el.textContent = msg || '';
+      if (input) { if (msg) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); }
+      return !msg;
+    }
+    function firstError(root) { var i = $('[aria-invalid="true"]', root); if (i) i.focus(); }
+
+    // ---------- steps ----------
+    function show(id, push) {
+      if (!read().length) id = 'cart';
+      var i = STEPS.indexOf(id); if (i < 0 || i > st.reached) { id = STEPS[Math.min(st.reached, STEPS.length - 1)]; i = STEPS.indexOf(id); }
+      step = id;
+      STEPS.forEach(function (s, k) {
+        sec(s).hidden = s !== id;
+        var li = $('[data-step-tab="' + s + '"]');
+        li.classList.toggle('is-now', s === id); li.classList.toggle('is-done', k < i);
+        var b = $('button', li); b.disabled = k > st.reached || !read().length; if (s === id) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+      });
+      if (id === 'details') fillDetails();
+      if (id === 'delivery') fillDelivery();
+      if (id === 'payment') fillPayment();
+      if (id === 'review') review();
+      if (push !== false) { try { history[push === 'replace' ? 'replaceState' : 'pushState']({ step: id }, '', '#' + id); } catch (e) {} }
+      var h = $('h2', sec(id)); if (h && push !== 'replace') { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+      var top = $('.ck-head') ? $('.ck-head').getBoundingClientRect().top + window.scrollY : 0;
+      if (push !== 'replace' && window.scrollY > top) window.scrollTo({ top: top, behavior: 'smooth' });
+      save();
+    }
+    function next(from) { var i = STEPS.indexOf(from) + 1; st.reached = Math.max(st.reached, i); show(STEPS[i]); }
+    window.addEventListener('popstate', function () { show((location.hash || '#cart').slice(1), false); });
+    $$('[data-goto]').forEach(function (b) { b.addEventListener('click', function () { show(b.getAttribute('data-goto')); }); });
+    $$('[data-back]', app).forEach(function (b) { b.addEventListener('click', function () { show(STEPS[STEPS.indexOf(step) - 1]); }); });
+
+    // ---------- the cart, the summary and the totals ----------
+    function totalsHtml(c) {
+      return '<div class="line"><span>' + T('Subtotal') + '</span><span>' + money(c.subtotal_cents) + '</span></div>' +
+        '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? money(c.shipping_cents) : T('Free')) + '</span></div>' +
+        '<div class="line total"><span>' + T('Total') + '</span><span>' + money(c.total_cents) + '</span></div><p class="note">' + T('Including {} VAT', money(c.vat_cents)) + '</p>';
+    }
+    function price() {
+      var items = read();
+      if (!items.length) {
+        $('[data-cart-lines]', app).innerHTML = '<p class="ck-empty">' + T('Your cart is empty.') + '</p>';
+        $('[data-summary-lines]', app).innerHTML = ''; $('[data-cart-totals]', app).innerHTML = ''; $('[data-summary-total]', app).textContent = '';
+        $('[data-free]', app).hidden = true; $('[data-next]', app).disabled = true; app.classList.add('is-empty'); priced = null;
+        show('cart', 'replace');
+        return Promise.resolve(null);
+      }
+      app.classList.remove('is-empty');
+      return post('/shop-api/cart', { items: items, delivery: st.delivery }).then(function (c) {
+        priced = c;
+        if (c.lines.length !== items.length || c.lines.some(function (l, i) { return l.qty !== items[i].qty; })) write(c.lines.map(function (l) { return { id: l.id, qty: l.qty }; }));
+        $('[data-cart-lines]', app).innerHTML = c.lines.map(function (l) {
+          var max = l.stock == null ? 99 : Math.min(99, l.stock);
+          return '<div class="ck-line">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') +
+            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + '">' + esc(l.name) + '</a><small>' + money(l.unit_cents) + ' ' + T('each') + '</small></div>' +
+            '<div class="ck-qty"><button type="button" data-dec="' + l.id + '" aria-label="' + T('Less') + '"' + (l.qty <= 1 ? ' disabled' : '') + '>−</button><input type="number" min="1" max="' + max + '" value="' + l.qty + '" data-qty="' + l.id + '" aria-label="' + T('Quantity') + '"><button type="button" data-inc="' + l.id + '" aria-label="' + T('More') + '"' + (l.qty >= max ? ' disabled' : '') + '>+</button></div>' +
+            '<b class="ck-line__total">' + money(l.total_cents) + '</b><button type="button" class="ck-remove" data-remove="' + l.id + '" aria-label="' + T('Remove') + ': ' + esc(l.name) + '">×</button></div>';
+        }).join('');
+        $('[data-summary-lines]', app).innerHTML = c.lines.map(function (l) {
+          return '<div class="ck-sline">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') + '<span class="ck-sline__q">' + l.qty + '</span><span>' + esc(l.name) + '</span><b>' + money(l.total_cents) + '</b></div>';
+        }).join('');
+        $('[data-cart-totals]', app).innerHTML = totalsHtml(c);
+        $('[data-summary-total]', app).textContent = money(c.total_cents);
+        var free = $('[data-free]', app);
+        if (c.free_shipping_from_cents && c.delivery !== 'pickup') {
+          var pct = Math.min(100, Math.round(c.subtotal_cents / c.free_shipping_from_cents * 100));
+          free.hidden = false;
+          free.innerHTML = '<span>' + (c.to_free_cents > 0 ? T('Add {} more for free shipping', money(c.to_free_cents)) : T('You get free shipping')) + '</span><i style="--p:' + pct + '%"></i>';
+        } else free.hidden = true;
+        $('[data-next]', app).disabled = !cfg.open;
+        var sp = $('[data-ship-price]', app); if (sp) { var full = cfg.free_from_cents && c.subtotal_cents >= cfg.free_from_cents ? 0 : cfg.shipping_cents; sp.textContent = full ? money(full) : T('Free'); }
+        var pp = $('[data-point-price]', app); if (pp && cfg.points) { var pf = cfg.free_from_cents && c.subtotal_cents >= cfg.free_from_cents ? 0 : cfg.points.cents; pp.textContent = (pf ? money(pf) : T('Free')) + (cfg.points.carriers ? ' · ' + cfg.points.carriers : ''); }
+        if (step === 'review') review();
+        return c;
+      }).catch(function (e) { $('[data-cart-lines]', app).innerHTML = '<p class="form-error">' + esc(e.message) + '</p>'; });
+    }
+    var setQty = function (id, q) { write(read().map(function (i) { return i.id === id ? { id: id, qty: Math.max(1, Math.min(99, q || 1)) } : i; })); price(); };
+    var lines = $('[data-cart-lines]', app);
+    lines.addEventListener('change', function (e) { var id = +e.target.getAttribute('data-qty'); if (id) setQty(id, +e.target.value); });
+    lines.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      var it = function (id) { return read().find(function (i) { return i.id === id; }) || { qty: 1 }; };
+      if (b.hasAttribute('data-inc')) setQty(+b.getAttribute('data-inc'), it(+b.getAttribute('data-inc')).qty + 1);
+      if (b.hasAttribute('data-dec')) setQty(+b.getAttribute('data-dec'), it(+b.getAttribute('data-dec')).qty - 1);
+      if (b.hasAttribute('data-remove')) { var id = +b.getAttribute('data-remove'); write(read().filter(function (i) { return i.id !== id; })); price(); }
+    });
+    $('[data-next]', app).addEventListener('click', function () { if (read().length && cfg.open) next('cart'); });
+    var tg = $('[data-summary-toggle]', app);
+    tg.addEventListener('click', function () { var open = tg.getAttribute('aria-expanded') !== 'true'; tg.setAttribute('aria-expanded', String(open)); app.classList.toggle('summary-open', open); });
+
+    // ---------- details (and signing in) ----------
+    function accountUi() {
+      var box = $('[data-account-box]', app); if (!box) return;
+      $('[data-when-guest]', box).hidden = !!me; $('[data-when-signed-in]', box).hidden = !me;
+      if (me) $('[data-signed-as]', box).textContent = T('Signed in as {}', me.email);
+      var em = $('[name=email]', form('details')); em.readOnly = !!me;
+      var ca = $('[data-create-account]', app); if (ca) ca.hidden = !!me;
+    }
+    function fillDetails() {
+      var f = form('details'), d = st.details;
+      $('[name=email]', f).value = me ? me.email : (d.email || '');
+      $('[name=name]', f).value = d.name || (me && me.name) || '';
+      $('[name=phone]', f).value = d.phone || (me && me.phone) || '';
+      accountUi();
+    }
+    form('details').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = form('details'), email = $('[name=email]', f).value.trim(), name = $('[name=name]', f).value.trim();
+      var ok = fieldError(f, 'email', !email ? T('Enter your email address') : !EMAIL.test(email) ? T('Enter a valid email address') : '') & fieldError(f, 'name', name ? '' : T('Enter your name'));
+      if (!ok) return firstError(f);
+      st.details = { email: email, name: name, phone: $('[name=phone]', f).value.trim() };
+      next('details');
+    });
+    var login = $('[data-ck-login]', app);
+    if (login) login.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var em = $('[name=login_email]', login).value.trim(), pw = $('[name=login_password]', login).value;
+      if (!fieldError(login, 'login_email', EMAIL.test(em) ? '' : T('Enter a valid email address')) || !fieldError(login, 'login_password', pw ? '' : T('Enter your password'))) return firstError(login);
+      var b = $('button', login); b.disabled = true;
+      post('/shop-api/account/login', { email: em, password: pw }).then(function (r) {
+        me = { name: r.customer.name, email: r.customer.email, phone: r.customer.phone, addresses: r.customer.addresses };
+        st.details.email = me.email; if (!st.details.name) st.details.name = me.name;
+        if (me.addresses[0] && !st.address.street) st.address = me.addresses[0];
+        fillDetails(); save();
+      }).catch(function (err) { $('[data-err="login"]', login).textContent = err.message; }).then(function () { b.disabled = false; });
+    });
+    var lo = $('[data-ck-logout]', app);
+    if (lo) lo.addEventListener('click', function () { post('/shop-api/account/logout', {}).then(function () { me = null; st.details.email = ''; fillDetails(); save(); }); });
+
+    // ---------- delivery ----------
+    var dform = form('delivery');
+    function syncDelivery() {
+      var pickup = st.delivery === 'pickup', pt = st.delivery === 'point';
+      $('[data-address]', dform).hidden = pickup || pt;
+      var note = $('[data-pickup-note]', dform); if (note) note.hidden = !pickup;
+      var box = $('[data-points]', dform);
+      if (box) {
+        box.hidden = !pt;
+        if (pt && !box.getAttribute('data-loaded')) {
+          var pc = $('[name=point_postal]', dform), nr = $('[name=point_number]', dform);
+          if (!pc.value) pc.value = (st.point && st.point.postal_code) || st.address.postal_code || (me && me.addresses && me.addresses[0] && me.addresses[0].postal_code) || '';
+          if (!nr.value) nr.value = ((st.address.street || '').match(/\s(\d+)\s*\S*$/) || [])[1] || '';
+          if (pc.value) searchPoints();
+        }
+      }
+    }
+    // ---------- pick-up points ----------
+    var DAY = NL ? ['', 'ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'] : ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    var found = [];
+    function today(p) {
+      var d = new Date().getDay() || 7;
+      var t = (p.hours || []).filter(function (x) { return x.day === d; });
+      return t.length ? T('Today {}', t.map(function (x) { return x.open + '–' + x.close; }).join(', ')) : (p.hours && p.hours.length ? T('Closed today') : '');
+    }
+    function km(m) { return m == null ? '' : m < 1000 ? m + ' m' : (m / 1000).toFixed(1).replace('.', NL ? ',' : '.') + ' km'; }
+    function drawPoints() {
+      var list = $('[data-point-list]', dform);
+      if (!found.length) { list.innerHTML = '<p class="note">' + T('No pick-up points found near this postal code.') + '</p>'; return; }
+      list.innerHTML = found.map(function (p, i) {
+        var on = st.point && String(st.point.id) === String(p.id);
+        return '<label class="ck-choice ck-point' + (on ? ' is-on' : '') + '"><input type="radio" name="point" value="' + i + '"' + (on ? ' checked' : '') + '><span class="ck-choice__body"><b>' + esc(p.name) + '</b>' +
+          '<small>' + esc(p.street + ' ' + p.number + ', ' + p.city) + '</small><small class="ck-point__meta">' + esc([km(p.distance), today(p), (p.carrier || '').toUpperCase()].filter(Boolean).join(' · ')) + '</small></span></label>';
+      }).join('');
+    }
+    function searchPoints() {
+      var box = $('[data-points]', dform); if (!box) return Promise.resolve();
+      var pc = $('[name=point_postal]', dform).value.trim(), nr = $('[name=point_number]', dform).value.trim(), cc = $('[name=point_country]', dform);
+      if (!fieldError(dform, 'point', pc ? '' : T('Enter your postal code'))) return Promise.resolve();
+      var list = $('[data-point-list]', dform); list.innerHTML = '<p class="note">' + T('Searching…') + '</p>';
+      box.setAttribute('data-loaded', '1');
+      var q = '?postal_code=' + encodeURIComponent(pc) + '&number=' + encodeURIComponent(nr) + (cc ? '&country=' + encodeURIComponent(cc.value) : '');
+      return call('GET', '/shop-api/points' + q).then(function (r) { found = r.points || []; drawPoints(); })
+        .catch(function (e) { found = []; list.innerHTML = ''; fieldError(dform, 'point', e.message); });
+    }
+    if ($('[data-points]', dform)) {
+      $('[data-point-search]', dform).addEventListener('click', searchPoints);
+      ['point_postal', 'point_number'].forEach(function (n) { $('[name=' + n + ']', dform).addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); searchPoints(); } }); });
+      $('[data-point-list]', dform).addEventListener('change', function (e) {
+        if (e.target.name !== 'point') return;
+        var p = found[+e.target.value]; if (!p) return;
+        st.point = p; fieldError(dform, 'point', ''); save();
+        $$('.ck-point', dform).forEach(function (l) { l.classList.toggle('is-on', l.contains(e.target)); });
+      });
+    }
+    function fillDelivery() {
+      $$('[name=delivery]', dform).forEach(function (r) { r.checked = r.value === st.delivery; });
+      var a = st.address;
+      ['street', 'postal_code', 'city'].forEach(function (k) { $('[name=' + k + ']', dform).value = a[k] || ''; });
+      var cs = $('[name=country]', dform); if (a.country && cfg.countries.indexOf(a.country) >= 0) cs.value = a.country;
+      var wrap = $('[data-saved-wrap]', dform), sel = $('[data-saved]', dform);
+      var list = (me && me.addresses) || [];
+      wrap.hidden = !list.length;
+      if (list.length) {
+        sel.innerHTML = list.map(function (x, i) { return '<option value="' + i + '">' + esc([x.street, x.postal_code + ' ' + x.city, x.country].join(', ')) + '</option>'; }).join('') + '<option value="new">' + T('New address') + '</option>';
+        var match = list.findIndex(function (x) { return x.street === a.street && x.postal_code === a.postal_code; });
+        sel.value = match >= 0 ? String(match) : 'new';
+      }
+      syncDelivery();
+    }
+    $('[data-saved]', dform).addEventListener('change', function (e) {
+      var x = me && me.addresses[+e.target.value];
+      ['street', 'postal_code', 'city'].forEach(function (k) { $('[name=' + k + ']', dform).value = x ? x[k] : ''; });
+      if (x && cfg.countries.indexOf(x.country) >= 0) $('[name=country]', dform).value = x.country;
+      if (!x) $('[name=street]', dform).focus();
+    });
+    $$('[name=delivery]', dform).forEach(function (r) { r.addEventListener('change', function () { st.delivery = r.value; syncDelivery(); price(); save(); }); });
+    dform.addEventListener('submit', function (e) {
+      e.preventDefault();
+      st.delivery = ($('[name=delivery]:checked', dform) || {}).value || 'ship';
+      if (st.delivery === 'point' && !fieldError(dform, 'point', st.point ? '' : T('Choose a pick-up point'))) return firstError(dform);
+      if (st.delivery === 'ship') {
+        var v = function (k) { return $('[name=' + k + ']', dform).value.trim(); };
+        var ok = fieldError(dform, 'street', v('street') ? '' : T('Enter your street and number')) & fieldError(dform, 'postal_code', v('postal_code') ? '' : T('Enter your postal code')) & fieldError(dform, 'city', v('city') ? '' : T('Enter your city'));
+        if (!ok) return firstError(dform);
+        st.address = { street: v('street'), postal_code: v('postal_code'), city: v('city'), country: $('[name=country]', dform).value };
+      }
+      price(); next('delivery');
+    });
+
+    // ---------- payment ----------
+    var pform = form('payment');
+    function fillPayment() {
+      var radios = $$('[name=provider]', pform);
+      if (st.provider && radios.some(function (r) { return r.value === st.provider; })) radios.forEach(function (r) { r.checked = r.value === st.provider; });
+    }
+    pform.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var r = $('[name=provider]:checked', pform);
+      if (!fieldError(pform, 'provider', r ? '' : T('Choose how you want to pay'))) return;
+      st.provider = r.value; next('payment');
+    });
+
+    // ---------- check and pay ----------
+    var rform = form('review');
+    var provider = function () { return cfg.providers.find(function (p) { return p.id === st.provider; }) || cfg.providers[0]; };
+    function review() {
+      var d = st.details, a = st.address, p = provider();
+      var pick = st.delivery === 'pickup' && cfg.pickup;
+      $('[data-review]', app).innerHTML =
+        '<div class="ck-rev"><div><h3>' + T('Contact') + '</h3><p>' + esc(d.name) + '<br>' + esc(d.email) + (d.phone ? '<br>' + esc(d.phone) : '') + '</p></div><button type="button" class="linklike" data-goto-step="details">' + T('Edit') + '</button></div>' +
+        '<div class="ck-rev"><div><h3>' + T('Delivery') + '</h3><p>' + (st.delivery === 'point' && st.point ? esc(cfg.points.label) + ':<br><b>' + esc(st.point.name) + '</b><br>' + esc(st.point.street + ' ' + st.point.number) + '<br>' + esc(st.point.postal_code + ' ' + st.point.city) : pick ? esc(cfg.pickup.label) + (cfg.pickup.address ? '<br>' + esc(cfg.pickup.address) : '') : esc(a.street) + '<br>' + esc(a.postal_code) + ' ' + esc(a.city) + '<br>' + esc(a.country)) + '</p></div><button type="button" class="linklike" data-goto-step="delivery">' + T('Edit') + '</button></div>' +
+        '<div class="ck-rev"><div><h3>' + T('Payment') + '</h3><p>' + esc(p ? p.name : '') + '</p></div><button type="button" class="linklike" data-goto-step="payment">' + T('Edit') + '</button></div>';
+      $('[name=note]', rform).value = st.note || '';
+      var pay = $('[data-pay]', rform);
+      pay.textContent = p && p.manual ? T('Place order') : T('Pay {}', priced ? money(priced.total_cents) : '');
+      var sec = $('.ck-secure', rform); if (sec) sec.hidden = !!(p && p.manual);
+      accountUi();
+    }
+    app.addEventListener('click', function (e) { var b = e.target.closest('[data-goto-step]'); if (b) show(b.getAttribute('data-goto-step')); });
+    var ca = $('[name=create_account]', rform);
+    if (ca) ca.addEventListener('change', function () { $('[data-create-fields]', rform).hidden = !ca.checked; if (ca.checked) $('[name=password]', rform).focus(); });
+    $('[name=note]', rform).addEventListener('input', function (e) { st.note = e.target.value; save(); });
+    rform.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var errEl = $('[data-error]', rform); errEl.hidden = true;
+      var terms = $('[name=terms]', rform), create = ca && ca.checked && !me, pw = create ? $('[name=password]', rform).value : '';
+      var ok = (!terms || fieldError(rform, 'terms', terms.checked ? '' : T('Please accept the terms and conditions'))) & (!create || fieldError(rform, 'password', pw.length >= 8 ? '' : T('Choose a password of at least 8 characters')));
+      if (!ok) return firstError(rform);
+      var b = $('[data-pay]', rform), label = b.textContent; b.disabled = true; b.textContent = T('Please wait…');
+      var customer = Object.assign({}, st.details, st.delivery === 'ship' ? st.address : {});
+      var pt = st.delivery === 'point' && st.point ? { id: st.point.id, postal_code: st.point.postal_code, number: st.point.number, country: st.point.country } : undefined;
+      post('/shop-api/checkout', { items: read(), customer: customer, delivery: st.delivery, point: pt, provider: (provider() || {}).id, note: st.note || '', terms: terms ? terms.checked : undefined,
+        create_account: create, password: pw || undefined, marketing: create && $('[name=marketing]', rform).checked })
+        .then(function (r) { location.href = r.redirect || r.checkoutUrl || r.orderUrl; })
+        .catch(function (err) {
+          errEl.textContent = err.message; errEl.hidden = false; b.disabled = false; b.textContent = label;
+          if (err.status === 409) price();
+        });
+    });
+
+    // ---------- start ----------
+    accountUi();
+    price().then(function () {
+      var want = (location.hash || '').slice(1);
+      show(STEPS.indexOf(want) >= 0 ? want : 'cart', 'replace');
+    });
+  })();
+
+  // ======================= account pages =======================
+  var acct = $('[data-account-page]');
+  if (acct) (function () {
+    var nextUrl = acct.getAttribute('data-next') || '/account';
+    var data = {}; try { data = JSON.parse(acct.getAttribute('data-account') || '{}'); } catch (e) {}
+    var f = function (name) { return $('[data-account-form="' + name + '"]', acct); };
+    var vals = function (form) { var o = {}; $$('input, select, textarea', form).forEach(function (i) { if (i.name) o[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim ? (i.type === 'password' ? i.value : i.value.trim()) : i.value; }); return o; };
+    function handle(name, fn) {
+      var form = f(name); if (!form) return;
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var err = $('[data-error]', form), ok = $('[data-ok]', form), b = $('button:not([type=button])', form);
+        if (err) err.hidden = true; if (ok) ok.hidden = true;
+        b.disabled = true;
+        Promise.resolve().then(function () { return fn(vals(form), form); }).then(function (msg) {
+          if (msg && ok) { ok.textContent = msg; ok.hidden = false; }
+        }).catch(function (x) { if (err) { err.textContent = x.message; err.hidden = false; } }).then(function () { b.disabled = false; });
+      });
+    }
+    var need = function (cond, msg) { if (!cond) throw new Error(msg); };
+    handle('login', function (v) { need(EMAIL.test(v.email), T('Enter a valid email address')); need(v.password, T('Enter your password')); return post('/shop-api/account/login', v).then(function () { location.href = nextUrl; }); });
+    handle('register', function (v) { need(v.name, T('Enter your name')); need(EMAIL.test(v.email), T('Enter a valid email address')); need(v.password.length >= 8, T('Choose a password of at least 8 characters')); return post('/shop-api/account/register', v).then(function () { location.href = nextUrl; }); });
+    handle('forgot', function (v) { need(EMAIL.test(v.email), T('Enter a valid email address')); return post('/shop-api/account/forgot', v).then(function () { return T('We sent you an email with a link, if there is an account for this address.'); }); });
+    handle('reset', function (v) { need(v.password.length >= 8, T('Choose a password of at least 8 characters')); return post('/shop-api/account/reset', v).then(function () { location.href = '/account'; }); });
+    handle('details', function (v) { return call('PUT', '/shop-api/account', { name: v.name, phone: v.phone, marketing: v.marketing }).then(function () { return T('Saved'); }); });
+    handle('password', function (v, form) { need(v.password.length >= 8, T('Choose a password of at least 8 characters')); return post('/shop-api/account/password', v).then(function () { $$('input', form).forEach(function (i) { i.value = ''; }); return T('Your password has been changed.'); }); });
+    handle('address', function (v) {
+      need(v.street, T('Enter your street and number')); need(v.postal_code, T('Enter your postal code')); need(v.city, T('Enter your city'));
+      return call('PUT', '/shop-api/account', { addresses: [v].concat(data.addresses || []) }).then(function () { location.reload(); });
+    });
+    handle('delete', function (v) { if (!window.confirm(T('Delete your account? This cannot be undone.'))) return; return call('DELETE', '/shop-api/account', v).then(function () { location.href = '/'; }); });
+    acct.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-show-forgot') || b.hasAttribute('data-show-login')) { var fg = b.hasAttribute('data-show-forgot'); f('login').hidden = fg; f('forgot').hidden = !fg; $('input', fg ? f('forgot') : f('login')).focus(); }
+      if (b.hasAttribute('data-logout')) post('/shop-api/account/logout', {}).then(function () { location.href = '/'; });
+      if (b.hasAttribute('data-verify-again')) post('/shop-api/account/verify-again', {}).then(function () { b.replaceWith(document.createTextNode(T('We sent the link again.'))); });
+      if (b.hasAttribute('data-remove-address')) {
+        var i = +b.getAttribute('data-remove-address');
+        call('PUT', '/shop-api/account', { addresses: (data.addresses || []).filter(function (_, k) { return k !== i; }) }).then(function () { location.reload(); });
+      }
+    });
+    if (/[?&]forgot=1/.test(location.search) && f('forgot')) { f('login').hidden = true; f('forgot').hidden = false; }
+  })();
+
+  // ======================= order page: clear the cart once ordered, poll while waiting =======================
+  var order = $('[data-order]');
   if (order) {
-    if (order.hasAttribute('data-clear-cart')) write([]);
-    if (order.getAttribute('data-status') === 'pending_payment') {
+    if (order.hasAttribute('data-clear-cart')) { write([]); try { sessionStorage.removeItem('hw_checkout'); } catch (e) {} }
+    if (order.getAttribute('data-status') === 'pending_payment' && !order.querySelector('.bank-box')) {
       var tries = 0;
       var poll = function () {
         if (++tries > 20) return;

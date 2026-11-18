@@ -42,6 +42,7 @@ ${c.noindex ? '<meta name="robots" content="noindex">' : ''}
 <link rel="stylesheet" href="${c.asset('site.css')}">
 <link rel="stylesheet" href="${c.asset('variants.css')}">
 <link rel="stylesheet" href="${c.asset('blocks.css')}">
+${c.shopEnabled ? `<link rel="stylesheet" href="${c.asset('shop.css')}">` : ''}
 <style id="theme-preset">${presets.css(preset)}</style>
 ${c.head}
 </head>

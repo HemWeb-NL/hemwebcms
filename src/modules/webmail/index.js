@@ -183,14 +183,38 @@ async function original(a, folder, uid) {
   return p;
 }
 
+// A mail template around the message: the text goes where the template has {{message}} (or above its footer).
+// Variables: recipient.name / .email (the first "To"), sender.name / .email, site.*. The message itself is the
+// sanitized HTML from the editor; the template is the shop owner's own design.
+function inTemplate(a, b, html) {
+  const mail = require('../mail');
+  const t = mail.loadTemplate('id', parseInt(b.template_id, 10));
+  if (!t || /^campaign_/.test(t.key)) throw err(400, 'This template does not exist');
+  const first = M.parseList(b.to)[0] || {};
+  const mark = 'HWMSG' + require('crypto').randomBytes(8).toString('hex');
+  let design = t.design;
+  if (!JSON.stringify(design).includes('{{message}}')) {
+    const blocks = design.blocks.slice();
+    const at = blocks.map((x) => x.type).lastIndexOf('footer');
+    blocks.splice(at >= 0 ? at : blocks.length, 0, { id: 'msg', type: 'text', data: { html: '{{message}}' } });
+    design = { ...design, blocks };
+  }
+  const vars = { site: mail.siteVars(), message: mark, recipient: { name: first.name || '', email: first.address || '' }, sender: { name: a.from_name || '', email: a.email } };
+  const subject = String(b.subject || '').trim() || mail.fill(t.subject, vars, { raw: true });
+  const out = mail.render(design, vars, { subject, preheader: t.preheader }).split(mark).join(html || '');
+  return { html: out, subject };
+}
+
 // the message from the compose form (multipart: fields + files)
-async function compose(a, req) {
+async function compose(a, req, { wrap = false } = {}) {
   const b = req.body || {};
   const to = M.parseList(b.to), cc = M.parseList(b.cc), bcc = M.parseList(b.bcc);
   const bad = [...to, ...cc, ...bcc].find((x) => !M.emailOk(x.address));
   if (bad) throw err(400, `“${bad.address}” is not a valid email address`);
   if (to.length + cc.length + bcc.length > 100) throw err(400, 'At most 100 recipients');
-  const html = security.sanitizeHtml(String(b.html || '')).slice(0, 2000000);
+  let html = security.sanitizeHtml(String(b.html || '')).slice(0, 2000000);
+  let subj = String(b.subject || '');
+  if (wrap && b.template_id) { const w = inTemplate(a, b, html); html = w.html; subj = w.subject; }
   const files = req.files || [];
   let total = files.reduce((n, f) => n + f.size, 0);
   const attachments = files.map((f) => ({ filename: String(f.originalname || 'attachment').replace(/[\r\n"]/g, ' ').slice(0, 200), content: f.buffer, contentType: f.mimetype || 'application/octet-stream' }));
@@ -212,7 +236,7 @@ async function compose(a, req) {
   if (total > MAX_TOTAL) throw err(400, 'The attachments are larger than 25 MB together');
   return {
     from: { name: a.from_name || '', address: a.email }, to, cc, bcc,
-    subject: String(b.subject || '').replace(/[\r\n]+/g, ' ').slice(0, 500),
+    subject: subj.replace(/[\r\n]+/g, ' ').slice(0, 500),
     html: html || undefined, text: html ? M.toText(html) : '',
     attachments, headers, date: new Date(),
   };
@@ -509,7 +533,7 @@ module.exports = {
       const a = mine(req);
       const t = security.throttle('webmail-send:' + req.user.id, 100, 60 * 60 * 1000);
       if (t.blocked) throw err(429, 'You sent a lot of email in the last hour. Wait a moment and try again.');
-      const msg = await compose(a, req);
+      const msg = await compose(a, req, { wrap: true });
       if (!msg.to.length && !msg.cc.length && !msg.bcc.length) throw err(400, 'Add at least one recipient');
       if (!msg.subject && !msg.text && !msg.attachments.length) throw err(400, 'The message is empty');
       const tr = transporter(a);
@@ -530,6 +554,16 @@ module.exports = {
       security.audit('webmail_sent', { userId: req.user.id, ip: req.ip, detail: `${a.email} → ${msg.to.length + msg.cc.length + msg.bcc.length}` });
       changed(a, { folder: sent || '' });
       res.json({ ok: true, saved_to: sent });
+    }));
+    // mail templates to write with (not the newsletter campaigns)
+    api.get('/webmail/templates', gate, use, (_req, res) => {
+      const rows = db.get().prepare("SELECT id, key, name, subject, description, design FROM mail_templates WHERE enabled = 1 AND key NOT LIKE 'campaign\\_%' ESCAPE '\\' ORDER BY system, name").all();
+      res.json({ templates: rows.map((t) => ({ id: t.id, key: t.key, name: t.name, subject: t.subject, description: t.description, has_message: String(t.design).includes('{{message}}') })) });
+    });
+    api.post(R + '/template-preview', gate, use, files, wrap(async (req, res) => {
+      const a = mine(req);
+      const html = security.sanitizeHtml(String((req.body || {}).html || '')).slice(0, 2000000);
+      res.json(inTemplate(a, req.body || {}, html));
     }));
     api.post(R + '/drafts', gate, use, files, wrap(async (req, res) => {
       const a = mine(req);

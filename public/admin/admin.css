@@ -206,7 +206,7 @@ legend { font-weight: 700; padding: 0 .4rem; }
 .modal-head { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.25rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #fff; z-index: 2; }
 .modal-head h2 { margin: 0; font-size: 1.15rem; }
 .modal-body { padding: 1.25rem; }
-.modal-foot { display: flex; justify-content: flex-end; gap: .5rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: #fff; }
+.modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); position: sticky; bottom: 0; background: #fff; }
 @keyframes fade { from { opacity: 0; } }
 .toasts { position: fixed; z-index: 200; bottom: 1.25rem; right: 1.25rem; display: grid; gap: .5rem; }
 .toast { background: var(--dark); color: #fff; padding: .7rem 1rem; border-radius: 10px; box-shadow: var(--shadow-lift); font-weight: 500; max-width: 26rem; animation: slide .2s; border-left: 4px solid var(--ok); }

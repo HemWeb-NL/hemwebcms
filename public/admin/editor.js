@@ -607,7 +607,13 @@
     if (!isMail) { loads.push(App.api('GET', '/pages')); loads.push(App.api('GET', '/fixed')); }
     return Promise.all(loads).then(function (r) {
       types = r[0].types; types.forEach(function (t) { typeMap[t.type] = t; });
-      if (isMail) { meta = r[1].template; meta.settingsFields = r[0].settings_fields; $('#ed-name').textContent = meta.name; $('#ed-sub').textContent = 'Email template · ' + meta.key; }
+      if (isMail) {
+        meta = r[1].template; meta.settingsFields = r[0].settings_fields; $('#ed-name').textContent = meta.name;
+        var camp = /^campaign_(\d+)$/.exec(meta.key || '');
+        $('#ed-sub').textContent = camp ? App.t('News campaign') : 'Email template · ' + meta.key;
+        // a campaign's design: back to its campaign, not to the email templates
+        if (camp) { var bk = $('a[href="#/mail-templates"]'); if (bk) bk.setAttribute('href', '#/campaigns/' + camp[1]); }
+      }
       else if (isPage) { meta = r[1].page; unpublished = meta.has_changes; $('#ed-name').textContent = meta.title; $('#ed-sub').textContent = meta.path + ' · ' + (meta.status === 'published' ? 'published' : 'draft (not visible to visitors)'); }
       else { meta = r[1].fixed; unpublished = meta.has_changes; $('#ed-name').textContent = meta.name; $('#ed-sub').textContent = 'Fixed block · shared on every page that uses it'; }
       if (!isMail) {

@@ -1,6 +1,6 @@
 {
   "name": "hemweb-cms",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "HemWeb CMS – modular CMS by HemWeb",
   "main": "server.js",
   "scripts": {
@@ -14,9 +14,11 @@
   "dependencies": {
     "better-sqlite3": "^13.2.0",
     "compression": "^1.8.2",
+    "esbuild": "^0.28.2",
     "express": "^4.22.3",
     "html-to-text": "^10.0.1",
     "imapflow": "^2.12.1",
+    "javascript-obfuscator": "^5.10.1",
     "mailparser": "^3.14.5",
     "multer": "^2.5.0",
     "nodemailer": "^10.6.0",
@@ -38,8 +40,6 @@
     "@fontsource/space-grotesk": "^5.3.0",
     "@fontsource/syne": "^5.3.0",
     "@fontsource/unbounded": "^5.3.0",
-    "esbuild": "^0.28.2",
-    "javascript-obfuscator": "^5.10.1",
     "socket.io-client": "^4.8.4",
     "terser": "^5.51.2"
   },

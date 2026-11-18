@@ -1,5 +1,5 @@
 'use strict';
-// A small in-memory mail server for the webmail tests: IMAP4rev1 (with IDLE, MOVE, UIDPLUS, SPECIAL-USE) and SMTP
+// A small in-memory mail server for the webmail tests (and HemWeb's local server simulation): IMAP4rev1 (with IDLE, MOVE, UIDPLUS, SPECIAL-USE) and SMTP
 // (AUTH PLAIN/LOGIN). Mail sent over SMTP to a known user lands in that user's INBOX, so a test can follow a message
 // from sending to reading. Plain connections only (no TLS): use it on 127.0.0.1.
 //
@@ -357,6 +357,8 @@ function mailServer({ users = {}, folders = ['Sent', 'Drafts', 'Trash', 'Junk', 
   return Promise.all([listen(imapSrv), listen(smtpSrv)]).then(([imapPort, smtpPort]) => ({
     imapPort, smtpPort, sent, log, store,
     deliver: (u, raw, flags) => add(u, 'INBOX', raw, flags),
+    // a new mailbox (or a new password) while running: HemWeb's local server simulation adds the owner's addresses
+    addUser: (u, p) => { users[u] = p; if (!store[u]) { store[u] = { mailboxes: {} }; for (const n of ['INBOX', ...folders]) store[u].mailboxes[n] = { uidValidity: 1, uidNext: 1, messages: [] }; } },
     add, box,
     close: () => { for (const s of sessions) s.send = () => {}; imapSrv.close(); smtpSrv.close(); for (const c of [imapSrv, smtpSrv]) c.unref(); },
   }));

@@ -220,3 +220,26 @@
   .b-audio__box { grid-template-columns: 1fr; padding: 1.1rem; gap: 1.2rem; }
   .b-audio__cover { max-width: 14rem; }
 }
+
+/* newsletter sign-up */
+.b-news__grid { display: grid; gap: 1.6rem 3rem; align-items: center; }
+.b-news--band .b-news__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.b-news--card .b-news__grid { padding: 2rem; }
+.b-news--card .b-news__text { text-align: center; }
+.b-news__text .sec-title, .b-news__text .sec-lead { margin-left: 0; margin-right: 0; }
+.b-news--card .b-news__text .sec-title, .b-news--card .b-news__text .sec-lead { margin-left: auto; margin-right: auto; }
+.b-news--inline .b-news__grid { grid-template-columns: minmax(0, 1fr); text-align: center; }
+.b-news--inline .b-news__form { max-width: 34rem; margin: 0 auto; width: 100%; }
+.b-news--inline .hw-form__grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+.b-news--inline [data-field="email"] label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.b-news--inline .hw-field--consent { text-align: left; }
+.b-news .hw-form__done { text-align: left; }
+.sec-dark.b-news { background: var(--ink, #17191E); color: #fff; }
+.sec-dark.b-news .sec-title { color: #fff; }
+.sec-dark.b-news .sec-lead, .sec-dark.b-news .hw-check span { color: rgba(255, 255, 255, .78); }
+.sec-dark.b-news label { color: #fff; }
+.sec-dark.b-news .hw-check a { color: #fff; }
+@media (max-width: 860px) { .b-news--band .b-news__grid { grid-template-columns: 1fr; } .b-news--card .b-news__grid { padding: 1.4rem; } }
+/* the newsletter's own pages (confirmed, unsubscribe) */
+.news-page { padding: 3rem 0; }
+.news-page form { margin-top: 1.4rem; }

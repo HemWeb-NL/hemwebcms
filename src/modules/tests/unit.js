@@ -576,12 +576,13 @@ test('Shop', 'Amounts are shown as money', () => {
   const { money } = require('../../core/blocks').helpers;
   assert.match(money(12345), /123,45/); assert.match(money(0), /0,00/);
 });
-test('Shop', 'Payment settings are complete when the shop takes payments', () => {
+test('Shop', 'A payment method is set up', () => {
   if (!require('../../core/modules').isEnabled('shop')) throw skip('The shop module is off');
-  const s = require('../shop').settings(), dec = require('../../core/security').decrypt;
-  if (!dec(s.live_key) && !dec(s.test_key)) throw warn('No Mollie API key: customers cannot pay yet');
-  if (s.mode !== 'live') throw warn('Mollie is in test mode: payments are not real');
-  return 'live'
+  const s = require('../shop').settings(), pay = require('../shop/payments');
+  const on = pay.available(s);
+  if (!on.length) throw warn('No payment method is set up for ' + s.mode + ' mode: customers cannot pay yet (Shop settings → Payment methods)');
+  if (s.mode !== 'live') throw warn(`The shop is in test mode: payments are not real (${on.map((p) => p.id).join(', ')})`);
+  return on.map((p) => p.id).join(', ');
 });
 
 // ===================== Database =====================
@@ -719,10 +720,15 @@ test('Maintenance', 'The CMS packages load', () => {
   // the CMS's own packages, and the site's when the site is a project of its own (packages for the browser only,
   // such as leaflet, are installed but not loaded here)
   const m = require('../security/maintenance');
-  const cms = path.resolve(__dirname, '..', '..', '..');
+  // the CMS's folder: the nearest package.json of hemweb-cms above this file (src/modules/tests, or dist/ when built)
+  let cms = __dirname;
+  for (let d = __dirname, i = 0; i < 6; i++, d = path.dirname(d)) {
+    try { if (JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')).name === 'hemweb-cms') { cms = d; break; } } catch { /* not here */ }
+  }
   const root = path.resolve(require('../../core/config').ROOT);
   const bad = m.verifyCms(cms);
-  assert.equal(bad, null, bad);
+  const missing = require('../../core/preflight').missing(cms);
+  assert.equal(bad, null, bad && (missing.length ? `${bad}\n${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not installed: run npm install in ${cms}, or restart the CMS (it installs missing packages when it starts).` : bad));
   if (root === cms || !fs.existsSync(path.join(root, 'package.json'))) return '';
   const site = m.verifyCms(root);
   assert.equal(site, null, site && `The site's packages: ${site}`);

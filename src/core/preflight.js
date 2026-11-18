@@ -35,26 +35,55 @@ function queue({ dir: folder, args = ['install', '--no-audit', '--no-fund'], by 
 const pending = () => read(file('pending.json')) || [];
 const last = () => read(file('last.json'));
 
-/** At the very start: runs the queued installs (npm, or the script in HEMWEB_NPM in tests). */
-function run(log = console.log) {
+function npm(folder, args) {
+  const fake = process.env.HEMWEB_NPM;
+  const r = spawnSync(fake ? process.execPath : (process.platform === 'win32' ? 'npm.cmd' : 'npm'), fake ? [fake, ...args] : args, {
+    cwd: folder, encoding: 'utf8', windowsHide: true, shell: !fake && process.platform === 'win32', timeout: 30 * 60e3, maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, npm_config_cache: path.join(dataDir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', TEMP: os.tmpdir(), TMP: os.tmpdir() } });
+  return { code: r.status, out: `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}` };
+}
+
+/** The packages in package.json's dependencies that are not in node_modules (code pulled without npm install). */
+function missing(folder) {
+  let pkg; try { pkg = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')); } catch { return []; }
+  return Object.keys(pkg.dependencies || {}).filter((n) => !fs.existsSync(path.join(folder, 'node_modules', n, 'package.json'))).sort();
+}
+
+/**
+ * At the very start: runs the queued installs (npm, or the script in HEMWEB_NPM in tests). With { root } (the CMS's
+ * own folder) it also installs packages that package.json needs but node_modules lacks: after a git pull, a copy from
+ * Sourcetree or an update by hand. Tried once per set of missing packages, so a failing install never blocks every start.
+ */
+function run(log = console.log, { root } = {}) {
   let list;
-  try { list = read(file('pending.json')); } catch { return null; }
-  if (!Array.isArray(list) || !list.length) return null;
-  fs.rmSync(file('pending.json'), { force: true });   // once: a failing install never blocks every start
+  try { list = read(file('pending.json')); } catch { list = null; }
   const results = [];
-  for (const x of list) {
-    if (!x || !x.dir || !fs.existsSync(path.join(x.dir, 'package.json'))) continue;
-    log(`[update] installing the packages in ${x.dir} (npm ${x.args.join(' ')})`);
-    const fake = process.env.HEMWEB_NPM;
-    const r = spawnSync(fake ? process.execPath : (process.platform === 'win32' ? 'npm.cmd' : 'npm'), fake ? [fake, ...x.args] : x.args, {
-      cwd: x.dir, encoding: 'utf8', windowsHide: true, shell: !fake && process.platform === 'win32', timeout: 30 * 60e3, maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, npm_config_cache: path.join(dataDir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', TEMP: os.tmpdir(), TMP: os.tmpdir() } });
-    const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`;
-    results.push({ dir: x.dir, args: x.args, by: x.by, reason: x.reason, code: r.status, out: out.slice(-20000) });
-    log(r.status === 0 ? '[update] packages installed' : `[update] installing the packages failed (exit code ${r.status}):\n${out.slice(-2000)}`);
+  if (Array.isArray(list) && list.length) {
+    fs.rmSync(file('pending.json'), { force: true });   // once: a failing install never blocks every start
+    for (const x of list) {
+      if (!x || !x.dir || !fs.existsSync(path.join(x.dir, 'package.json'))) continue;
+      log(`[update] installing the packages in ${x.dir} (npm ${x.args.join(' ')})`);
+      const r = npm(x.dir, x.args);
+      results.push({ dir: x.dir, args: x.args, by: x.by, reason: x.reason, code: r.code, out: r.out.slice(-20000) });
+      log(r.code === 0 ? '[update] packages installed' : `[update] installing the packages failed (exit code ${r.code}):\n${r.out.slice(-2000)}`);
+    }
   }
+  if (root && process.env.HEMWEB_NO_AUTO_INSTALL !== '1') {
+    const miss = missing(root);
+    const tried = read(file('auto.json'));
+    if (miss.length && !(tried && tried.missing && tried.missing.join() === miss.join() && Date.now() - Date.parse(tried.at) < 864e5)) {
+      write(file('auto.json'), { at: new Date().toISOString(), missing: miss });
+      log(`[packages] ${miss.join(', ')} ${miss.length === 1 ? 'is' : 'are'} missing (package.json changed without npm install): installing`);
+      const args = ['install', '--omit=dev', '--no-audit', '--no-fund'];
+      const r = npm(root, args);
+      const still = missing(root);
+      results.push({ dir: root, args, by: 'start', reason: 'missing packages: ' + miss.join(', '), code: r.code, out: r.out.slice(-20000) });
+      log(r.code === 0 && !still.length ? '[packages] installed' : `[packages] could not install ${still.join(', ') || 'the packages'}: run npm install in ${root}\n${r.out.slice(-1500)}`);
+    } else if (miss.length) log(`[packages] ${miss.join(', ')} still missing: run npm install in ${root}`);
+  }
+  if (!results.length) return null;
   write(file('last.json'), { at: new Date().toISOString(), results });
   return results;
 }
 
-module.exports = { queue, run, pending, last };
+module.exports = { queue, run, pending, last, missing };

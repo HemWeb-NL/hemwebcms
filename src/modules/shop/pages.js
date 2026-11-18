@@ -1,0 +1,283 @@
+'use strict';
+// The webshop's public pages (rendered inside the theme): the checkout in steps, the order page, sign in / sign up,
+// a new password and "My account". Behaviour: /shop-assets/shop.js. Texts in the site's language through T().
+const db = require('../../core/db');
+
+const ICON = {
+  google: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>',
+  microsoft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#F25022" d="M1 1h10.5v10.5H1z"/><path fill="#7FBA00" d="M12.5 1H23v10.5H12.5z"/><path fill="#00A4EF" d="M1 12.5h10.5V23H1z"/><path fill="#FFB900" d="M12.5 12.5H23V23H12.5z"/></svg>',
+  apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.7c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-4.2zM13.9 5.2c.7-.8 1.2-2 1-3.2-1 0-2.2.7-3 1.5-.6.7-1.2 1.9-1 3.1 1.1.1 2.3-.6 3-1.4z"/></svg>',
+};
+const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
+
+function countryOptions(codes, lang, current) {
+  let names = null;
+  try { names = new Intl.DisplayNames([lang === 'nl' ? 'nl' : 'en'], { type: 'region' }); } catch { /* old runtime */ }
+  return codes.map((c) => `<option value="${c}"${c === current ? ' selected' : ''}>${names ? names.of(c) : c}</option>`).join('');
+}
+const socialButtons = (social, T, h, next) => social.length ? `<div class="acct-social">${social.map((p) => `<a class="btn btn-social is-${h.esc(p.id)}" href="/account/auth/${h.esc(p.id)}?next=${encodeURIComponent(next)}">${ICON[p.id] || ''}<span>${T('Continue with {}', p.label)}</span></a>`).join('')}</div><p class="acct-or"><span>${T('or')}</span></p>` : '';
+
+const STEPS = [['cart', 'Cart'], ['details', 'Details'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['review', 'Check and pay']];
+
+// ---------- checkout ----------
+function checkout({ s, T, h, customer, providers, social, lang, points }) {
+  const countries = require('./index').countryList(s);
+  const cfg = {
+    currency: s.currency, mode: s.mode, open: !!s.checkout_enabled, terms: s.terms_url || '',
+    shipping_cents: s.shipping_cents, free_from_cents: s.free_shipping_from_cents || 0,
+    pickup: s.pickup ? { label: s.pickup_label || T('Pick up'), address: s.pickup_address || '', note: s.pickup_note || '' } : null,
+    providers, accounts: s.accounts !== false, guest: s.guest_checkout !== false,
+    customer: customer ? { name: customer.name, email: customer.email, phone: customer.phone || '', addresses: db.json.parse(customer.addresses, []) } : null,
+    countries, points: points || null,
+  };
+  const field = (name, label, attrs = '', cls = '') => `<label class="ck-field${cls ? ' ' + cls : ''}"><span>${label}</span><input name="${name}" ${attrs}><small class="ck-err" data-err="${name}"></small></label>`;
+  const steps = STEPS.map(([id, label], i) => `<li data-step-tab="${id}"><button type="button" data-goto="${id}" disabled><span class="ck-num">${i + 1}</span><span class="ck-label">${T(label)}</span></button></li>`).join('');
+  return `<section class="page-head ck-head"><div class="wrap"><h1>${T('Checkout')}</h1></div></section>
+<section class="sec ck"><div class="wrap ck-grid" data-checkout-app>
+  <nav class="ck-progress" aria-label="${T('Steps')}"><ol class="ck-steps">${steps}</ol></nav>
+  <script type="application/json" id="hw-checkout">${json(cfg)}</script>
+  <div class="ck-main">
+    <section class="ck-step card" data-step="cart" aria-labelledby="ck-h-cart">
+      <h2 id="ck-h-cart">${T('Your cart')}</h2>
+      <div class="ck-lines" data-cart-lines><p>${T('Loading…')}</p></div>
+      <div class="ck-free" data-free hidden></div>
+      <div class="ck-actions"><a class="btn btn-ghost-dark" href="/">${T('Continue shopping')}</a><button type="button" class="btn btn-red" data-next ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? T('Checkout') : T('Checkout is closed')}</button></div>
+    </section>
+
+    <section class="ck-step card" data-step="details" hidden aria-labelledby="ck-h-details">
+      <h2 id="ck-h-details">${T('Your details')}</h2>
+      ${cfg.accounts ? `<div class="ck-account" data-account-box>
+        <div data-when-guest>
+          <p class="ck-hint">${T('Have an account? Sign in to use your saved addresses and see your orders.')}</p>
+          ${socialButtons(social, T, h, '/cart#details')}
+          <form class="ck-signin" data-ck-login novalidate>
+            <div class="grid2">${field('login_email', T('Email'), 'type="email" autocomplete="email"')}${field('login_password', T('Password'), 'type="password" autocomplete="current-password"')}</div>
+            <p class="ck-err" data-err="login"></p>
+            <div class="ck-row"><button class="btn btn-ghost-dark btn-sm">${T('Sign in')}</button><a class="small" href="/account?forgot=1">${T('Forgot your password?')}</a></div>
+          </form>
+          ${cfg.guest ? `<p class="acct-or"><span>${T('or continue as a guest')}</span></p>` : `<p class="note">${T('Sign in or create an account to order.')} <a href="/account?next=%2Fcart%23details">${T('Create an account')}</a></p>`}
+        </div>
+        <div data-when-signed-in hidden class="ck-signed"><span data-signed-as></span> <button type="button" class="linklike" data-ck-logout>${T('Sign out')}</button></div>
+      </div>` : ''}
+      <form class="ck-form" data-form="details" novalidate>
+        <div class="grid2">
+          ${field('email', T('Email'), 'type="email" autocomplete="email" required', 'span2')}
+          ${field('name', T('Name'), 'autocomplete="name" required')}
+          ${field('phone', T('Phone (optional)'), 'type="tel" autocomplete="tel"')}
+        </div>
+        <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red">${T('Continue')}</button></div>
+      </form>
+    </section>
+
+    <section class="ck-step card" data-step="delivery" hidden aria-labelledby="ck-h-delivery">
+      <h2 id="ck-h-delivery">${T('Delivery')}</h2>
+      <form class="ck-form" data-form="delivery" novalidate>
+        <div class="ck-choices" data-delivery-choices>
+          <label class="ck-choice"><input type="radio" name="delivery" value="ship" checked><span class="ck-choice__body"><b>${T('Delivery to your address')}</b><small data-ship-price></small></span></label>
+          ${cfg.points ? `<label class="ck-choice"><input type="radio" name="delivery" value="point"><span class="ck-choice__body"><b>${h.esc(cfg.points.label)}</b><small data-point-price></small></span></label>` : ''}
+          ${cfg.pickup ? `<label class="ck-choice"><input type="radio" name="delivery" value="pickup"><span class="ck-choice__body"><b>${h.esc(cfg.pickup.label)}</b><small>${T('Free')}${cfg.pickup.address ? ' · ' + h.esc(cfg.pickup.address) : ''}</small></span></label>` : ''}
+        </div>
+        <div data-address>
+          <label class="ck-field" data-saved-wrap hidden><span>${T('Saved addresses')}</span><select data-saved></select></label>
+          <div class="grid2">
+            ${field('street', T('Street and number'), 'autocomplete="street-address" required', 'span2')}
+            ${field('postal_code', T('Postal code'), 'autocomplete="postal-code" required')}
+            ${field('city', T('City'), 'autocomplete="address-level2" required')}
+            <label class="ck-field span2"><span>${T('Country')}</span><select name="country" autocomplete="country">${countryOptions(countries, lang, countries[0])}</select></label>
+          </div>
+        </div>
+        ${cfg.points ? `<div class="ck-points" data-points hidden>
+          <div class="ck-points__search">
+            <label class="ck-field"><span>${T('Postal code')}</span><input name="point_postal" autocomplete="postal-code" inputmode="text"></label>
+            <label class="ck-field"><span>${T('House number')}</span><input name="point_number" inputmode="numeric" autocomplete="off"></label>
+            ${countries.length > 1 ? `<label class="ck-field"><span>${T('Country')}</span><select name="point_country">${countryOptions(countries, lang, countries[0])}</select></label>` : ''}
+            <button type="button" class="btn btn-ghost-dark" data-point-search>${T('Search')}</button>
+          </div>
+          <p class="ck-err" data-err="point" role="alert"></p>
+          <div class="ck-point-list" data-point-list aria-live="polite"></div>
+        </div>` : ''}
+        ${cfg.pickup && cfg.pickup.note ? `<p class="note" data-pickup-note hidden>${h.esc(cfg.pickup.note)}</p>` : ''}
+        <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red">${T('Continue')}</button></div>
+      </form>
+    </section>
+
+    <section class="ck-step card" data-step="payment" hidden aria-labelledby="ck-h-payment">
+      <h2 id="ck-h-payment">${T('Payment')}</h2>
+      <form class="ck-form" data-form="payment" novalidate>
+        ${providers.length ? `<div class="ck-choices">${providers.map((p, i) => `<label class="ck-choice"><input type="radio" name="provider" value="${h.esc(p.id)}"${i === 0 ? ' checked' : ''}><span class="ck-choice__body"><b>${h.esc(T(p.name))}</b><small>${h.esc(T(p.methods))}</small></span><span class="ck-pay-logo is-${h.esc(p.id)}" aria-hidden="true"></span></label>`).join('')}</div>`
+          : `<p class="form-error">${T('Payments are not set up yet.')}</p>`}
+        <p class="ck-err" data-err="provider"></p>
+        <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red"${providers.length ? '' : ' disabled'}>${T('Continue')}</button></div>
+      </form>
+    </section>
+
+    <section class="ck-step card" data-step="review" hidden aria-labelledby="ck-h-review">
+      <h2 id="ck-h-review">${T('Check and pay')}</h2>
+      <div class="ck-review" data-review></div>
+      <form class="ck-form" data-form="review" novalidate>
+        <label class="ck-field"><span>${T('Note (optional)')}</span><textarea name="note" rows="2" maxlength="1000"></textarea></label>
+        ${cfg.accounts ? `<div data-create-account hidden class="ck-create">
+          <label class="check"><input type="checkbox" name="create_account"> ${T('Create an account with these details, so you can follow your orders')}</label>
+          <div data-create-fields hidden>${field('password', T('Choose a password (at least 8 characters)'), 'type="password" autocomplete="new-password" minlength="8"')}
+          <label class="check"><input type="checkbox" name="marketing"> ${T('Send me news and offers now and then')}</label></div>
+        </div>` : ''}
+        ${s.terms_url ? `<label class="check ck-terms"><input type="checkbox" name="terms"> ${T('I accept the')} <a href="${h.esc(s.terms_url)}" target="_blank" rel="noopener">${T('terms and conditions')}</a></label><p class="ck-err" data-err="terms"></p>` : ''}
+        <p class="form-error" data-error hidden></p>
+        <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red ck-pay" data-pay>${T('Pay')}</button></div>
+        ${s.mode === 'test' ? `<p class="note ck-test">${T('Test mode: no real money is charged.')}</p>` : ''}
+        <p class="note ck-secure"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>${T('You pay on the secure page of the payment provider.')}</p>
+      </form>
+    </section>
+  </div>
+  <aside class="ck-side">
+    <div class="card ck-summary">
+      <button type="button" class="ck-summary__toggle" data-summary-toggle aria-expanded="false"><span>${T('Order summary')}</span><b data-summary-total></b></button>
+      <div class="ck-summary__body" data-summary-body>
+        <h3>${T('Order summary')}</h3>
+        <div data-summary-lines></div>
+        <div class="cart__totals" data-cart-totals></div>
+      </div>
+    </div>
+  </aside>
+</div></section>`;
+}
+
+// ---------- order ----------
+function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], carrierName = (x) => x }) {
+  const [title, text] = copy;
+  const ok = ['paid', 'processing', 'shipped', 'completed'].includes(o.status);
+  const steps = ['pending_payment', 'paid', 'processing', 'shipped', 'completed'];
+  const at = steps.indexOf(o.status);
+  const track = at >= 0 && o.delivery !== 'pickup' ? `<ol class="order-track">${[['paid', 'Paid'], ['processing', 'Being prepared'], ['shipped', 'Shipped'], ['completed', 'Delivered']].map(([k, l]) => `<li class="${steps.indexOf(k) <= at ? 'is-done' : ''}${k === o.status ? ' is-now' : ''}"><span></span>${T(l)}</li>`).join('')}</ol>` : '';
+  return `<section class="page-head"><div class="wrap"><p class="eyebrow">${T('Order')} ${h.esc(o.number)}</p><h1>${h.esc(title)}</h1></div></section>
+<section class="sec"><div class="wrap wrap-narrow" data-order="${h.esc(o.token)}" data-status="${h.esc(o.status)}" ${ok || bank ? 'data-clear-cart' : ''}>
+  <p class="lead">${h.esc(bank ? T('Thank you for your order. Transfer the amount below and we will send your order as soon as the payment is in.') : text)}</p>
+  ${track}
+  ${bank ? `<div class="card bank-box"><h2>${T('Bank transfer')}</h2><dl>
+    <dt>${T('Amount')}</dt><dd><b>${h.money(o.total_cents, o.currency)}</b></dd>
+    <dt>${T('To')}</dt><dd>${h.esc(bank.name)}</dd>
+    <dt>IBAN</dt><dd><b class="mono">${h.esc(bank.iban)}</b></dd>
+    ${bank.bic ? `<dt>BIC</dt><dd class="mono">${h.esc(bank.bic)}</dd>` : ''}
+    <dt>${T('Mention')}</dt><dd><b class="mono">${h.esc(bank.reference)}</b></dd></dl>
+    <p class="note">${T('Please pay within {} days. We also sent these details by email.', bank.days)}</p></div>` : ''}
+  ${parcels.length ? `<div class="card order-parcels"><h2>${T('Track your parcel')}</h2>${parcels.map((x) => `<div class="parcel"><div><b>${h.esc(T(x.status_label))}</b><small>${h.esc(carrierName(x.carrier))}${x.tracking_number ? ' · <span class="mono">' + h.esc(x.tracking_number) + '</span>' : ''}</small></div>${x.tracking_url ? `<a class="btn btn-red btn-sm" href="${h.esc(x.tracking_url)}" target="_blank" rel="noopener">${T('Track & trace')}</a>` : ''}</div>`).join('')}</div>` : ''}
+  ${o.point ? `<div class="card order-point"><h2>${T('Your pick-up point')}</h2><p><b>${h.esc(o.point.name)}</b><br>${h.esc(o.point.street)} ${h.esc(o.point.number)}<br>${h.esc(o.point.postal_code)} ${h.esc(o.point.city)}</p><p class="note">${T('We let you know when your parcel is ready to collect.')}</p></div>` : ''}
+  ${pickup && ok ? `<div class="card"><h2>${h.esc(pickup.pickup_label || T('Pick up'))}</h2>${pickup.pickup_address ? `<p>${h.esc(pickup.pickup_address)}</p>` : ''}${pickup.pickup_note ? `<p class="note">${h.esc(pickup.pickup_note)}</p>` : ''}</div>` : ''}
+  <div class="card order-summary">
+    ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${h.money(l.total_cents, o.currency)}</span></div>`).join('')}
+    <div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>
+    <div class="line total"><span>${T('Total')}</span><span>${h.money(o.total_cents, o.currency)}</span></div>
+    <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}${provider ? ' · ' + h.esc(T(provider.name)) : ''}</p>
+  </div>
+  <div class="actions">${['canceled', 'expired', 'failed'].includes(o.status) ? `<a class="btn btn-red" href="/cart#review">${T('Try again')}</a>` : `<a class="btn btn-ghost-dark" href="/">${T('Back to the website')}</a>`}${signedIn ? `<a class="btn btn-ghost-dark" href="/account#orders">${T('My orders')}</a>` : ''}</div>
+</div></section>`;
+}
+
+// ---------- sign in / create an account ----------
+function signIn({ T, h, social, error, next }) {
+  const f = (name, label, attrs) => `<label class="ck-field"><span>${label}</span><input name="${name}" ${attrs}></label>`;
+  return `<section class="page-head"><div class="wrap"><h1>${T('Sign in')}</h1><p class="lead">${T('Follow your orders, save your addresses and check out faster.')}</p></div></section>
+<section class="sec"><div class="wrap acct" data-account-page data-next="${h.esc(next)}">
+  ${error ? `<p class="form-error acct-msg">${h.esc(error)}</p>` : ''}
+  <div class="acct-grid">
+    <div class="card acct-card">
+      <h2>${T('Sign in')}</h2>
+      ${socialButtons(social, T, h, next)}
+      <form data-account-form="login" novalidate>
+        ${f('email', T('Email'), 'type="email" autocomplete="email" required')}
+        ${f('password', T('Password'), 'type="password" autocomplete="current-password" required')}
+        <p class="form-error" data-error hidden></p>
+        <div class="ck-row"><button class="btn btn-red">${T('Sign in')}</button><button type="button" class="linklike" data-show-forgot>${T('Forgot your password?')}</button></div>
+      </form>
+      <form data-account-form="forgot" hidden novalidate>
+        <p class="note">${T('Enter your email address and we will send you a link to choose a new password.')}</p>
+        ${f('email', T('Email'), 'type="email" autocomplete="email" required')}
+        <p class="form-error" data-error hidden></p><p class="form-ok" data-ok hidden></p>
+        <div class="ck-row"><button class="btn btn-red">${T('Send the link')}</button><button type="button" class="linklike" data-show-login>${T('Back to sign in')}</button></div>
+      </form>
+    </div>
+    <div class="card acct-card">
+      <h2>${T('New here?')}</h2>
+      <form data-account-form="register" novalidate>
+        ${f('name', T('Name'), 'autocomplete="name" required')}
+        ${f('email', T('Email'), 'type="email" autocomplete="email" required')}
+        ${f('password', T('Choose a password (at least 8 characters)'), 'type="password" autocomplete="new-password" minlength="8" required')}
+        <label class="check"><input type="checkbox" name="marketing"> ${T('Send me news and offers now and then')}</label>
+        <p class="form-error" data-error hidden></p>
+        <button class="btn btn-red">${T('Create an account')}</button>
+      </form>
+    </div>
+  </div>
+</div></section>`;
+}
+
+function reset({ T, h, token }) {
+  return `<section class="page-head"><div class="wrap"><h1>${T('Choose a new password')}</h1></div></section>
+<section class="sec"><div class="wrap wrap-narrow acct" data-account-page data-next="/account">
+  <form class="card acct-card" data-account-form="reset" novalidate>
+    <input type="hidden" name="token" value="${h.esc(token)}">
+    <label class="ck-field"><span>${T('New password (at least 8 characters)')}</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <p class="form-error" data-error hidden></p>
+    <button class="btn btn-red">${T('Save and sign in')}</button>
+  </form>
+</div></section>`;
+}
+
+// ---------- my account ----------
+const STATUS = { pending_payment: 'Waiting for payment', paid: 'Paid', processing: 'Being prepared', shipped: 'Shipped', completed: 'Completed', canceled: 'Cancelled', expired: 'Expired', failed: 'Failed', refunded: 'Refunded' };
+function account({ data, T, h, s, countries, lang }) {
+  const c = data.customer;
+  const social = require('../auth').enabledProviders();
+  const linked = new Set(data.providers.map((p) => p.provider));
+  const date = (x) => { try { return new Date(String(x).replace(' ', 'T') + 'Z').toLocaleDateString(lang === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return x; } };
+  const addr = (a, i) => `<li class="acct-addr"><div>${a.name ? `<b>${h.esc(a.name)}</b><br>` : ''}${h.esc(a.street)}<br>${h.esc(a.postal_code)} ${h.esc(a.city)}<br>${h.esc(a.country)}</div><button type="button" class="linklike" data-remove-address="${i}">${T('Remove')}</button></li>`;
+  return `<section class="page-head"><div class="wrap"><p class="eyebrow">${T('My account')}</p><h1>${h.esc(c.name || c.email)}</h1></div></section>
+<section class="sec"><div class="wrap acct" data-account-page data-account='${h.esc(JSON.stringify({ addresses: c.addresses, email: c.email }))}'>
+  ${!c.verified ? `<p class="acct-msg note">${T('Please confirm your email address with the link we sent you.')} <button type="button" class="linklike" data-verify-again>${T('Send it again')}</button></p>` : ''}
+  <nav class="acct-tabs" aria-label="${T('My account')}"><a href="#orders">${T('Orders')}</a><a href="#details">${T('Details')}</a><a href="#addresses">${T('Addresses')}</a><a href="#security">${T('Password and sign-in')}</a><button type="button" class="linklike" data-logout>${T('Sign out')}</button></nav>
+  <div class="card acct-sec" id="orders"><h2>${T('Orders')}</h2>
+    ${data.orders.length ? `<div class="acct-orders">${data.orders.map((o) => `<a class="acct-order" href="/order/${h.esc(o.token)}"><span><b>${h.esc(o.number)}</b><small>${h.esc(date(o.created_at))}</small></span><span class="acct-status is-${h.esc(o.status)}">${T(STATUS[o.status] || o.status)}</span><b>${h.money(o.total_cents, o.currency)}</b></a>`).join('')}</div>` : `<p class="note">${T('No orders yet.')} <a href="/">${T('Start shopping')}</a></p>`}
+  </div>
+  <form class="card acct-sec" id="details" data-account-form="details" novalidate><h2>${T('Details')}</h2>
+    <div class="grid2">
+      <label class="ck-field"><span>${T('Name')}</span><input name="name" value="${h.esc(c.name)}" autocomplete="name"></label>
+      <label class="ck-field"><span>${T('Phone')}</span><input name="phone" value="${h.esc(c.phone)}" type="tel" autocomplete="tel"></label>
+      <label class="ck-field span2"><span>${T('Email')}</span><input value="${h.esc(c.email)}" disabled></label>
+    </div>
+    <label class="check"><input type="checkbox" name="marketing"${c.marketing ? ' checked' : ''}> ${T('Send me news and offers now and then')}</label>
+    <p class="form-error" data-error hidden></p><p class="form-ok" data-ok hidden></p>
+    <button class="btn btn-red">${T('Save')}</button>
+  </form>
+  <div class="card acct-sec" id="addresses"><h2>${T('Addresses')}</h2>
+    <ul class="acct-addrs" data-addresses>${c.addresses.map(addr).join('') || `<li class="note">${T('No saved addresses yet. They are added when you order.')}</li>`}</ul>
+    <details class="acct-add"><summary>${T('Add an address')}</summary>
+      <form data-account-form="address" novalidate><div class="grid2">
+        <label class="ck-field span2"><span>${T('Name (optional)')}</span><input name="name"></label>
+        <label class="ck-field span2"><span>${T('Street and number')}</span><input name="street" required autocomplete="street-address"></label>
+        <label class="ck-field"><span>${T('Postal code')}</span><input name="postal_code" required autocomplete="postal-code"></label>
+        <label class="ck-field"><span>${T('City')}</span><input name="city" required autocomplete="address-level2"></label>
+        <label class="ck-field span2"><span>${T('Country')}</span><select name="country">${countryOptions(countries, lang, countries[0])}</select></label>
+      </div><p class="form-error" data-error hidden></p><button class="btn btn-ghost-dark">${T('Add')}</button></form>
+    </details>
+  </div>
+  <div class="card acct-sec" id="security"><h2>${T('Password and sign-in')}</h2>
+    <form data-account-form="password" novalidate>
+      ${c.has_password ? `<label class="ck-field"><span>${T('Current password')}</span><input name="current" type="password" autocomplete="current-password"></label>` : `<p class="note">${T('You sign in with {}. You can also set a password.', data.providers.map((p) => p.provider[0].toUpperCase() + p.provider.slice(1)).join(', ') || T('a link'))}</p>`}
+      <label class="ck-field"><span>${c.has_password ? T('New password') : T('Password')} (${T('at least 8 characters')})</span><input name="password" type="password" autocomplete="new-password" minlength="8"></label>
+      <p class="form-error" data-error hidden></p><p class="form-ok" data-ok hidden></p>
+      <button class="btn btn-ghost-dark">${c.has_password ? T('Change password') : T('Set a password')}</button>
+    </form>
+    ${social.length ? `<div class="acct-linked"><h3>${T('Sign in with')}</h3>${social.map((p) => linked.has(p.id) ? `<p class="acct-link is-on">${ICON[p.id] || ''}<span>${h.esc(p.label)}</span><small>${T('Connected')}</small></p>` : `<a class="btn btn-social is-${h.esc(p.id)}" href="/account/auth/${h.esc(p.id)}?next=%2Faccount%23security">${ICON[p.id] || ''}<span>${T('Connect {}', p.label)}</span></a>`).join('')}</div>` : ''}
+    <details class="acct-delete"><summary>${T('Delete my account')}</summary>
+      <form data-account-form="delete" novalidate>
+        <p class="note">${T('Your account and saved addresses are removed. Orders stay in our books, as the law requires, but are no longer linked to an account.')}</p>
+        ${c.has_password ? `<label class="ck-field"><span>${T('Password')}</span><input name="password" type="password" autocomplete="current-password"></label>` : `<label class="ck-field"><span>${T('Type your email address')}</span><input name="email" type="email"></label>`}
+        <p class="form-error" data-error hidden></p>
+        <button class="btn btn-danger-site">${T('Delete my account')}</button>
+      </form>
+    </details>
+  </div>
+</div></section>`;
+}
+
+module.exports = { checkout, order, signIn, reset, account, ICON };

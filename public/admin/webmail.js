@@ -69,6 +69,10 @@
         '<div class="seg light" id="wm-filter"><button data-f="" class="on">All</button><button data-f="unseen">Unread</button><button data-f="flagged">Flagged</button></div></div>' +
         '<div class="wm-bulk" id="wm-bulk" hidden></div><div class="wm-rows" id="wm-rows" role="list"></div><div class="wm-pager" id="wm-pager"></div></section>' +
         '<section class="wm-read" id="wm-read"><div class="wm-none">' + App.icon('mail') + '<p>Choose a message to read it</p></div></section></div>';
+      // the panes fill the screen below the top bar (one or two rows high, depending on the screen)
+      var fit = function () { var w = $('.wm', c); if (w) w.style.setProperty('--wm-top', Math.max(0, Math.round(w.getBoundingClientRect().top + window.scrollY)) + 'px'); };
+      fit(); window.addEventListener('resize', fit); setTimeout(fit, 300);
+      App.onLeave(function () { window.removeEventListener('resize', fit); });
       var acSel = $('.wm-acc', c); if (acSel) acSel.addEventListener('change', function () { App.go('#/webmail/' + acSel.value); });
       $('#wm-newf', c).addEventListener('click', function () { newFolder(S); });
       $('#wm-show-folders', c).addEventListener('click', function () { pane('folders'); });
@@ -289,7 +293,7 @@
     var src = '/admin/api' + api(S.acc.id, '/messages/' + m.uid + '/body?folder=' + encodeURIComponent(S.folder) + (S.images ? '&images=1' : ''));
     var line = function (label, list) { return list && list.length ? '<div class="wm-meta-line"><span>' + esc(T(label)) + '</span><span translate="no">' + list.map(function (a) { return '<span class="wm-addr" title="' + esc(a.address) + '">' + esc(full(a)) + '</span>'; }).join(', ') + '</span></div>' : ''; };
     read.innerHTML = '<div class="wm-read-bar"><button class="icon-btn wm-only-phone" data-r="back" title="Back">' + App.icon('back') + '</button>' +
-      '<button class="btn btn-sm" data-r="reply">' + icon('reply') + 'Reply</button><button class="btn btn-sm" data-r="all">' + icon('replyAll') + 'Reply all</button><button class="btn btn-sm" data-r="forward">' + icon('forward') + 'Forward</button>' +
+      '<button class="btn btn-sm" data-r="reply" title="Reply">' + icon('reply') + '<span class="wm-lbl">Reply</span></button><button class="btn btn-sm" data-r="all" title="Reply all">' + icon('replyAll') + '<span class="wm-lbl">Reply all</span></button><button class="btn btn-sm" data-r="forward" title="Forward">' + icon('forward') + '<span class="wm-lbl">Forward</span></button>' +
       '<span class="grow"></span><button class="icon-btn' + (m.flagged ? ' on' : '') + '" data-r="flag" title="' + (m.flagged ? 'Remove flag' : 'Flag') + '">' + icon('flag') + '</button><button class="icon-btn" data-r="unread" title="Mark as unread">' + icon('unread') + '</button>' +
       '<button class="icon-btn" data-r="move" title="Move to…">' + icon('folder') + '</button>' + (curRole(S) !== 'junk' && role(S, 'junk') ? '<button class="icon-btn" data-r="junk" title="Junk">' + icon('junk') + '</button>' : '') +
       '<button class="icon-btn" data-r="del" title="Delete">' + App.icon('trash') + '</button><a class="icon-btn" href="/admin/api' + api(S.acc.id, '/messages/' + m.uid + '/source?folder=' + encodeURIComponent(S.folder)) + '" title="Download the original (.eml)" download>' + App.icon('download') + '</a></div>' +
@@ -349,12 +353,35 @@
       '<label class="wm-c-row" data-row="cc"' + (cc || bcc ? '' : ' hidden') + '><span>Cc</span><input name="cc" data-addr value="' + esc(cc) + '" translate="no"></label>' +
       '<label class="wm-c-row" data-row="bcc"' + (cc || bcc ? '' : ' hidden') + '><span>Bcc</span><input name="bcc" data-addr value="' + esc(bcc) + '" translate="no"></label>' +
       '<label class="wm-c-row"><span>Subject</span><input name="subject" value="' + esc(subj) + '" translate="no"></label>' +
+      '<label class="wm-c-row wm-c-tpl" hidden><span>Template</span><select name="template"><option value="">' + esc(T('No template')) + '</option></select><button type="button" class="btn btn-ghost btn-sm" data-c-preview hidden>' + App.icon('eye') + '<span class="wm-lbl">' + esc(T('Preview')) + '</span></button></label>' +
       '<div class="wm-rte"><div class="rte-bar">' + [['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['insertUnorderedList', '•', 'List'], ['insertOrderedList', '1.', 'Numbered list'], ['formatBlock:blockquote', '❝', 'Quote'], ['createLink', '🔗', 'Link'], ['removeFormat', '⌫', 'Clear formatting']]
         .map(function (b) { return '<button type="button" data-cmd="' + b[0] + '" title="' + b[2] + '">' + b[1] + '</button>'; }).join('') + '</div><div class="wm-editor" contenteditable="true" translate="no" role="textbox" aria-multiline="true" aria-label="Message"></div></div>' +
       '<div class="wm-c-atts"><div class="wm-c-list"></div><label class="btn btn-sm">' + icon('clip') + 'Attach files<input type="file" multiple hidden></label><small class="muted">Up to 20 MB per file, 25 MB in total. You can also drop files here.</small></div></form>';
-    var md = App.modal(title, body, { wide: true, foot: '<button class="btn btn-ghost" data-c="discard">' + App.icon('trash') + 'Discard</button><span class="grow"></span><span class="small muted" data-c-status></span><button class="btn" data-c="draft">' + icon('drafts') + 'Save draft</button><button class="btn btn-red" data-c="send">' + App.icon('send') + 'Send</button>', onClose: function () { document.removeEventListener('keydown', keyC, true); } });
+    var md = App.modal(title, body, { wide: true, foot: '<button class="btn btn-ghost" data-c="discard" title="Discard">' + App.icon('trash') + '<span class="wm-lbl">Discard</span></button><span class="grow"></span><span class="small muted" data-c-status></span><button class="btn" data-c="draft">' + icon('drafts') + 'Save draft</button><button class="btn btn-red" data-c="send">' + App.icon('send') + 'Send</button>', onClose: function () { document.removeEventListener('keydown', keyC, true); } });
     md.el.querySelector('.modal').classList.add('wm-compose-modal');
     var f = $('form', md.el), ed = $('.wm-editor', md.el);
+    // mail templates: the message is sent inside the chosen design (where it has {{message}}, else above its footer)
+    var tplSel = $('[name=template]', f), tplRow = $('.wm-c-tpl', f), tplList = [];
+    (S.templates ? Promise.resolve(S.templates) : App.api('GET', '/webmail/templates', undefined, { quiet: true }).then(function (r) { return (S.templates = r.templates); })).then(function (list) {
+      tplList = list || [];
+      if (!tplList.length) return;
+      tplSel.innerHTML += tplList.map(function (t) { return '<option value="' + t.id + '">' + esc(t.name) + '</option>'; }).join('');
+      tplRow.hidden = false;
+    }).catch(function () {});
+    tplSel.addEventListener('change', function () {
+      var t = tplList.find(function (x) { return String(x.id) === tplSel.value; });
+      $('[data-c-preview]', f).hidden = !t;
+      var sj = $('[name=subject]', f);
+      if (t && t.subject && !sj.value.trim() && t.subject.indexOf('{{') < 0) sj.value = t.subject;
+      dirty = true;
+    });
+    $('[data-c-preview]', f).addEventListener('click', function (e) {
+      var fd = new FormData(); fd.append('template_id', tplSel.value); fd.append('html', ed.innerHTML); fd.append('to', $('[name=to]', f).value); fd.append('subject', $('[name=subject]', f).value);
+      App.busy(e.currentTarget, App.api('POST', api(fromAcc().id, '/template-preview'), fd).then(function (r) {
+        var pm = App.modal(r.subject || T('Preview'), '<iframe class="wm-tpl-preview" sandbox title="Preview"></iframe>', { wide: true, foot: '<button class="btn" data-close>Close</button>' });
+        $('iframe', pm.el).srcdoc = r.html;
+      }).catch(App.fail));
+    });
     var setHtml = function (h) { ed.innerHTML = h; };
     if (mode === 'reply' || mode === 'all' || mode === 'forward') {
       // the original as quoted rich text (the server makes it safe)
@@ -403,6 +430,7 @@
       var fd = new FormData();
       ['to', 'cc', 'bcc', 'subject'].forEach(function (k) { fd.append(k, $('[name=' + k + ']', f).value); });
       fd.append('html', ed.innerHTML);
+      if (tplSel.value) fd.append('template_id', tplSel.value);
       if (reply) { fd.append('reply_uid', reply.uid); fd.append('reply_folder', reply.folder); }
       fd.append('mode', mode);
       if (source && keep.length) { fd.append('source_uid', source.uid); fd.append('source_folder', source.folder); fd.append('source_attachments', keep.join(',')); }
@@ -522,7 +550,8 @@
       (r.manage ? '<fieldset><legend>Access</legend><label class="field"><span>Belongs to</span><select name="owner_id" translate="no">' + opt((r.users || []).map(function (u) { return [u.id, u.name + ' (' + u.email + ')']; }), a.owner_id) + '</select></label>' +
         '<div class="field"><span>Shared with</span><div class="wm-share" translate="no">' + (r.users || []).map(function (u) { return '<label class="check"><input type="checkbox" name="share" value="' + u.id + '"' + (a.shared_with.indexOf(u.id) >= 0 ? ' checked' : '') + '><span>' + esc(u.name) + ' <small class="muted">' + esc(u.email) + '</small></span></label>'; }).join('') + '</div><small>People it is shared with can read and send with it, but not change these settings.</small></div></fieldset>' : '') +
       '<div class="wm-test" data-test hidden></div></form>';
-    var md = App.modal(edit ? T('Mailbox: {}', a.name) : 'Add a mailbox', html, { wide: true, foot: (edit ? '<button class="btn btn-danger" data-a="del">' + App.icon('trash') + 'Remove</button>' : '') + '<span class="grow"></span><button class="btn" data-a="test">' + App.icon('check') + 'Test the connection</button><button class="btn btn-red" data-a="save">Save</button>' });
+    var md = App.modal(edit ? T('Mailbox: {}', a.name) : 'Add a mailbox', html, { wide: true, foot: (edit ? '<button class="btn btn-danger" data-a="del" title="Remove">' + App.icon('trash') + '<span class="wm-lbl">Remove</span></button>' : '') + '<span class="grow"></span><button class="btn" data-a="test">' + App.icon('check') + 'Test the connection</button><button class="btn btn-red" data-a="save">Save</button>' });
+    md.el.querySelector('.modal').classList.add('wm-acc-modal');
     var f = $('form', md.el);
     var own = function () { $('[data-own]', f).hidden = f.smtp_mode.value !== 'own'; };
     f.smtp_mode.addEventListener('change', own); own();

@@ -66,6 +66,9 @@ function createApp() {
   app.disable('x-powered-by');
   // gzip for pages, styles, scripts and JSON (a dependency; an install without it still starts)
   try { app.use(require('compression')()); } catch { console.warn('[cms] The "compression" package is missing (run npm install): responses are sent uncompressed.'); }
+  // browser JavaScript goes out minified and obfuscated (src/core/obfuscate.js; HEMWEB_OBFUSCATE=off turns it off)
+  app.locals.obfuscator = require('./core/obfuscate').createObfuscator({ cacheDir: path.join(config.DATA_DIR, 'cache', 'js') });
+  app.use(app.locals.obfuscator.middleware());
   // TRUST_PROXY: a number of proxies (1 behind one Cloudflare tunnel or nginx), true/false, or addresses ("loopback, 10.0.0.1")
   const tp = String(process.env.TRUST_PROXY || 'loopback').trim();
   app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp === 'false' ? false : tp);
@@ -246,6 +249,14 @@ async function start({ port = config.PORT, log = console.log, serve = null } = {
   modules.list().find(m => m.id === 'setup').begin(log);
   // modules added while the CMS runs (written by the setup tools) are routed here, before the pages
   modules.attachRuntime(app, ctx);
+  // the scripts on disk are obfuscated in the background, a few seconds after start
+  if (app.locals.obfuscator.active) setTimeout(() => {
+    const sub = (base) => { try { return fs.readdirSync(base).flatMap((d) => ['public', 'assets', 'admin'].map((x) => path.join(base, d, x))); } catch { return []; } };
+    const dirs = [config.PUBLIC_DIR, path.join(config.CODE_DIR, 'public'), path.join(config.ROOT, 'public'),
+      ...sub(path.join(config.ROOT, 'themes')), ...sub(path.join(config.CODE_DIR, 'themes')), ...sub(path.join(config.ROOT, 'modules')),
+      ...modules.list().map((m) => m.assetsDir)];
+    app.locals.obfuscator.warm(dirs).catch(() => {});
+  }, Number(process.env.HEMWEB_OBFUSCATE_WARM_MS || 3000)).unref();
   const apps = require('./modules/hemweb/apps');
   apps.attachServer(server);
   apps.startAll(modules.list().filter((m) => modules.isEnabled(m.id)));
