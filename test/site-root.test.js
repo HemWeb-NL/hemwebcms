@@ -29,3 +29,16 @@ test('site folder apart from the CMS: admin, public files and built-in themes co
     assert.ok(fs.existsSync(path.join(site, 'data', 'cms.sqlite')), 'the data stays in the site folder');
   } finally { await srv.stop(); }
 });
+
+test('a site with a theme of its own offers only its own themes, not the built-in ones', async () => {
+  const site = tmpDir('site-own-theme');
+  fs.mkdirSync(path.join(site, 'themes', 'klant'), { recursive: true });
+  fs.mkdirSync(path.join(site, 'modules'), { recursive: true });
+  fs.writeFileSync(path.join(site, 'themes', 'klant', 'theme.js'), "module.exports = { name: 'Klant', layout: (c) => '<!doctype html><html><body>' + c.content + '</body></html>' };\n");
+  fs.writeFileSync(path.join(site, 'package.json'), JSON.stringify({ name: 'klant-nl', private: true, version: '1.0.0' }));
+  const srv = await startServer({ HEMWEB_ROOT: site, DATA_DIR: path.join(site, 'data') }, { dataDir: path.join(site, 'data') });
+  try {
+    const c = client(srv.base); await c.login();
+    assert.deepEqual((await c.get('/admin/api/settings')).json.themes.map((x) => x.id), ['klant']);
+  } finally { await srv.stop(); }
+});

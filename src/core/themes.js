@@ -8,7 +8,8 @@ const config = require('./config');
 const db = require('./db');
 
 const dir = () => path.join(config.ROOT, 'themes');
-// the site's own themes first, then the CMS's built-in ones (when the site is a project of its own, see config.CODE_DIR)
+// the site's own themes first, then the CMS's built-in ones (when the site is a project of its own, see config.CODE_DIR);
+// list() offers the built-in ones only to a site without themes of its own
 const dirs = () => [...new Set([dir(), path.join(config.CODE_DIR || config.ROOT, 'themes')])];
 const where = (id) => dirs().find((d) => fs.existsSync(path.join(d, id, 'theme.js'))) || null;
 const cache = new Map();
@@ -26,8 +27,12 @@ function load(id) {
   cache.set(id, t);
   return t;
 }
+// the themes in a folder (a folder with a theme.js)
+const idsIn = (d) => { try { return fs.readdirSync(d).filter((id) => fs.existsSync(path.join(d, id, 'theme.js'))); } catch { return []; } };
+// a site with themes of its own offers only those (its look is its own); without any, the CMS's built-in ones
 function list() {
-  const ids = [...new Set(dirs().filter((d) => fs.existsSync(d)).flatMap((d) => fs.readdirSync(d)))];
+  const own = idsIn(dir());
+  const ids = own.length ? own : [...new Set(dirs().flatMap(idsIn))];
   return ids.map(load).filter(Boolean).map(t => ({ id: t.id, name: t.name || t.id, requires: t.requires || null, templates: t.templates, regions: t.regions, menus: t.menus }));
 }
 function active() {
