@@ -386,7 +386,7 @@
       setConn(App.conn || 'ok');
       topTools();
     }
-    var groups = { AI: ['assistant'], Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'customers', 'shop-settings'], Mail: ['campaigns', 'subscribers', 'mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'security', 'tests', 'settings', 'system'] };
+    var groups = { AI: ['assistant'], Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'customers', 'payments', 'finance', 'shop-settings'], Mail: ['campaigns', 'subscribers', 'mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'security', 'tests', 'settings', 'system'] };
     var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b translate="no">' + esc(App.boot.site.name || 'HemWeb CMS') + '</b><small>HemWeb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
     html += '<a class="nav' + (active === 'dashboard' ? ' on' : '') + '" href="' + (App.boot.home ? '#/dashboard' : '#/') + '">' + App.icon('home') + (App.boot.home ? 'CMS dashboard' : 'Dashboard') + '</a>';
     // a module's section: its own view (#/<id>) or one of its server-rendered screens (#/s/<module><screen>)

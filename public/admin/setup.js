@@ -248,8 +248,8 @@
   function showChat(target, opts) {
     opts = opts || {};
     var nl = opts.lang ? opts.lang === 'nl' : S.site.language === 'nl';
-    var L = nl ? { title: 'Richt je site in met AI', lead: 'Vertel wat je wilt: je bedrijf, wat bezoekers moeten kunnen (bestellen, reserveren, bezorgen) en je huisstijl. De AI bouwt het: pagina’s, producten, formulieren en nieuwe functies. Stuur je logo, foto’s en documenten mee.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Klanten bestellen online en wij bezorgen in postcodes 2611 tot 2629, met live tracking. Mijn menukaart en logo stuur ik mee.', send: 'Versturen', view: 'Bekijk je website', finish: 'Klaar, naar de CMS', thinking: 'De AI is bezig…', building: 'De AI is aan het bouwen', attach: 'Bestanden toevoegen', files: 'Bijlagen', image: 'afbeelding', doc: 'document', uploading: 'Bestanden uploaden…', offline: 'De AI is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij' }
-      : { title: 'Set up your site with AI', lead: 'Tell the AI what you want: your business, what visitors should be able to do (order, book, delivery) and your branding. The AI builds it: pages, products, forms and new features. Attach your logo, photos and documents.', ph: 'For example: I run a bakery in Delft. Customers order online and we deliver in postal codes 2611 to 2629, with live tracking. I’m attaching my menu and logo.', send: 'Send', view: 'View your website', finish: 'Done, open the CMS', thinking: 'The AI is working…', building: 'The AI is building', attach: 'Add files', files: 'Attachments', image: 'image', doc: 'document', uploading: 'Uploading files…', offline: 'The AI can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You' };
+    var L = nl ? { title: 'Richt je site in met AI', lead: 'Vertel wat je wilt: je bedrijf, wat bezoekers moeten kunnen (bestellen, reserveren, bezorgen) en je huisstijl. De AI bouwt het: pagina’s, producten, formulieren en nieuwe functies. Stuur je logo, foto’s en documenten mee.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Klanten bestellen online en wij bezorgen in postcodes 2611 tot 2629, met live tracking. Mijn menukaart en logo stuur ik mee.', send: 'Versturen', view: 'Bekijk je website', finish: 'Klaar, naar de CMS', thinking: 'De AI is bezig…', building: 'De AI is aan het bouwen', attach: 'Bestanden toevoegen', files: 'Bijlagen', image: 'afbeelding', doc: 'document', uploading: 'Bestanden uploaden…', offline: 'De AI is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij', chats: 'Gesprekken', newChat: 'Nieuw gesprek', setup: 'Inrichting', untitled: 'Nieuw gesprek', empty: 'Nog geen gesprekken.', saved: 'Alle gesprekken worden bewaard en blijven hier zichtbaar, ook die van de inrichting.' }
+      : { title: 'Set up your site with AI', lead: 'Tell the AI what you want: your business, what visitors should be able to do (order, book, delivery) and your branding. The AI builds it: pages, products, forms and new features. Attach your logo, photos and documents.', ph: 'For example: I run a bakery in Delft. Customers order online and we deliver in postal codes 2611 to 2629, with live tracking. I’m attaching my menu and logo.', send: 'Send', view: 'View your website', finish: 'Done, open the CMS', thinking: 'The AI is working…', building: 'The AI is building', attach: 'Add files', files: 'Attachments', image: 'image', doc: 'document', uploading: 'Uploading files…', offline: 'The AI can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You', chats: 'Chats', newChat: 'New chat', setup: 'Setup', untitled: 'New chat', empty: 'No chats yet.', saved: 'Every chat is kept and stays visible here, the setup chat included.' };
     var html = '<div class="setup hw-chat"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>' + esc(S.site.name) + '</b><small>HemWeb CMS</small></div></div>' +
       '<h1>' + esc(L.title) + '</h1><p>' + esc(L.lead) + '</p><p><a class="btn" href="/" target="hw-preview" rel="noopener">' + esc(L.view) + '</a></p></aside>' +
       '<main class="setup-main"><div class="hw-log" data-log aria-live="polite"></div>' +
@@ -257,15 +257,50 @@
       '<input type="file" multiple hidden data-files accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.json,.html"><p class="hw-picked muted small" data-picked hidden></p>' +
       '<div class="acc-actions"><button type="button" class="btn" data-finish>' + esc(L.finish) + '</button><span class="grow"></span><button type="button" class="btn" data-attach>' + esc(L.attach) + '</button><button type="submit" class="btn btn-red" data-send>' + esc(L.send) + '</button></div>' +
       '<p class="form-error" data-err hidden></p></form></main></div>';
-    if (target) target.innerHTML = '<div class="hw-chat hw-assistant"><p class="lead-sm">' + esc(opts.lead) + '</p>' + html.slice(html.indexOf('<div class="hw-log"'), html.indexOf('</main>')) + '</div>';
+    if (target) target.innerHTML = '<div class="hw-chats-wrap"><aside class="hw-chats card"><div class="row"><b>' + esc(L.chats) + '</b><button type="button" class="btn btn-sm right" data-new-chat>+ ' + esc(L.newChat) + '</button></div><ul data-chat-list></ul><p class="small muted">' + esc(L.saved) + '</p></aside>' +
+      '<div class="hw-chat hw-assistant"><p class="lead-sm">' + esc(opts.lead) + '</p>' + html.slice(html.indexOf('<div class="hw-log"'), html.indexOf('</main>')) + '</div></div>';
     else $('#app').innerHTML = html;
     if (target) { var fb = $('[data-finish]'); if (fb) fb.remove(); }
-    // the Claude section keeps the conversation while you move around the CMS
-    var LOGKEY = 'hw-assistant-log';
-    var saveLog = function () { if (target) try { sessionStorage.setItem(LOGKEY, $('[data-log]').innerHTML); } catch (e) {} };
+    // every chat is kept by the CMS (src/modules/hemweb/chats.js): the page shows it from there
     var log = $('[data-log]'), msg = $('[data-msg]'), err = $('[data-err]'), send = $('[data-send]');
-    if (target) try { log.innerHTML = sessionStorage.getItem(LOGKEY) || ''; } catch (e) {}
-    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); if (!/wait/.test(cls || '')) saveLog(); return d; };
+    var chatId = null, fresh = false, me = App.user || {};
+    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); return d; };
+    var saveLog = function () {};
+    var show = function (m) {
+      if (m.role === 'user') return add(m.user_id && m.user_id !== me.id ? (m.user_name || L.you) : L.you, '<p>' + esc(m.text).replace(/\n/g, '<br>') + '</p>', 'me');
+      if (m.role === 'ai') return add('AI', md(m.text));
+      if (m.role === 'error') return add('', '<p class="muted small">' + esc(m.text) + '</p>', 'note');
+    };
+    var listBox = $('[data-chat-list]');
+    var drawList = function (list) {
+      if (!listBox) return;
+      listBox.innerHTML = list.length ? list.map(function (c) {
+        return '<li><button type="button" class="hw-chat-item' + (c.id === chatId ? ' on' : '') + '" data-chat="' + c.id + '"><b>' + esc(c.title || L.untitled) + '</b><small>' + (c.kind === 'setup' ? '<span class="chip">' + esc(L.setup) + '</span> ' : '') + esc(App.date ? App.date(c.updated_at) : c.updated_at) + ' · ' + c.count + (c.pending ? ' · …' : '') + '</small></button></li>';
+      }).join('') : '<li class="muted small">' + esc(L.empty) + '</li>';
+    };
+    var loadList = function () { return App.api('GET', '/hemweb/chats' + (target ? '' : '?kind=setup'), undefined, { quiet: true }).then(function (r) { drawList(r.chats); return r; }); };
+    var openChat = function (id) {
+      chatId = id; fresh = false; log.innerHTML = ''; err.hidden = true;
+      if (!id) { loadList(); return Promise.resolve(); }
+      return App.api('GET', '/hemweb/chats/' + id, undefined, { quiet: true }).then(function (r) {
+        log.innerHTML = '';
+        var open = null;
+        r.messages.forEach(function (m) { if (m.role === 'pending') open = m; else show(m); });
+        loadList();
+        // a reply that was still being built when the page was left: wait for it here
+        if (open && open.job) {
+          var wait = add('AI', '<p class="muted">' + esc(L.building) + '…</p>', 'wait');
+          send.disabled = true;
+          waitFor(open.job, wait, Date.parse(String(open.created_at).replace(' ', 'T') + 'Z') || Date.now())
+            .then(function (x) { wait.remove(); if (x.reply != null) add('AI', md(x.reply || '')); else if (x.error) add('', '<p class="muted small">' + esc(x.error) + '</p>', 'note'); loadList(); })
+            .catch(function () { wait.remove(); }).finally(function () { send.disabled = false; });
+        }
+      });
+    };
+    if (listBox) listBox.addEventListener('click', function (e) { var b = e.target.closest('[data-chat]'); if (b) openChat(+b.getAttribute('data-chat')); });
+    var nb = $('[data-new-chat]');
+    if (nb) nb.addEventListener('click', function () { openChat(null).then(function () { fresh = true; drawList([]); loadList(); msg.focus(); }); });
+    loadList().then(function (r) { if (r.current) openChat(r.current); }).catch(function () {});
     var input = $('[data-files]'), picked = $('[data-picked]');
     $('[data-attach]').addEventListener('click', function () { input.click(); });
     input.addEventListener('change', function () {
@@ -309,10 +344,13 @@
         add(L.you, '<p>' + esc(full).replace(/\n/g, '<br>') + '</p>', 'me');
         wait = add('AI', '<p class="muted">' + esc(L.thinking) + '</p>', 'wait');
         var started = Date.now();
-        return App.api('POST', '/hemweb/chat', { message: full }, { quiet: true }).then(function (r) { return r.pending ? waitFor(r.job, wait, started) : r; });
+        return App.api('POST', '/hemweb/chat', { message: full, chat_id: chatId || undefined, new: fresh || undefined }, { quiet: true }).then(function (r) {
+          if (r.chat_id) { chatId = r.chat_id; fresh = false; loadList(); }
+          return r.pending ? waitFor(r.job, wait, started) : r;
+        });
       }).then(function (r) {
-        wait.remove(); add('AI', md(r.reply || '')); saveLog();
-      }).catch(function (x) { if (wait) wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; })
+        wait.remove(); add('AI', md(r.reply || '')); loadList();
+      }).catch(function (x) { if (wait) wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; loadList(); })
         .finally(function () { send.disabled = false; msg.focus(); });
     });
     msg.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('[data-form]').requestSubmit(); } });

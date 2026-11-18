@@ -10,8 +10,8 @@ const Database = require('better-sqlite3');
 const { startServer, client } = require('./helpers');
 
 function mockHemweb() {
-  const calls = [];
-  let mode = 'ok';
+  const calls = [], jobs = {};
+  let mode = 'ok', n = 0;
   const server = http.createServer((req, res) => {
     let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
       const body = b ? JSON.parse(b) : {};
@@ -19,12 +19,21 @@ function mockHemweb() {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/setup-chat') {
         if (mode === 'offline') { res.statusCode = 503; return res.end('{"ok":false,"offline":true}'); }
-        return res.end(JSON.stringify({ ok: true, reply: `**Done.** I read: ${body.message}`, sessionId: 'sess-1' }));
+        // a reply that takes a while: a job, asked about with GET /api/setup-chat/<job>
+        if (mode === 'job') { jobs['job-' + (++n)] = { msg: body.message, sessionId: body.sessionId }; return res.end(JSON.stringify({ ok: true, pending: true, job: 'job-' + n })); }
+        return res.end(JSON.stringify({ ok: true, reply: `**Done.** I read: ${body.message}`, sessionId: body.sessionId || 'sess-' + (++n) }));
+      }
+      const jm = /^\/api\/setup-chat\/([\w-]+)$/.exec(req.url);
+      if (jm) {
+        const j = jobs[jm[1]];
+        if (!j) { res.statusCode = 404; return res.end('{"ok":false,"error":"Unknown job"}'); }
+        if (!j.ready) return res.end(JSON.stringify({ ok: true, pending: true, job: jm[1] }));
+        return res.end(JSON.stringify({ ok: true, reply: `Built: ${j.msg}`, sessionId: j.sessionId || 'sess-job' }));
       }
       res.end('{"ok":true}');
     });
   });
-  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, calls, url: `http://127.0.0.1:${server.address().port}`, set: (m) => { mode = m; } })));
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, calls, jobs, url: `http://127.0.0.1:${server.address().port}`, set: (m) => { mode = m; } })));
 }
 
 test('HemWeb install: welcome link, wizard, local mail, Claude tools, setup chat, done', async () => {
@@ -117,6 +126,26 @@ test('HemWeb install: welcome link, wizard, local mail, Claude tools, setup chat
     hw.set('offline');
     const off = await anon.post('/admin/api/hemweb/chat', { message: 'hallo?' });
     assert.equal(off.status, 503); assert.equal(off.json.offline, true);
+    // the CMS keeps the chat: every message, the AI's replies and the failed attempt
+    let list = (await anon.get('/admin/api/hemweb/chats')).json;
+    assert.equal(list.chats.length, 1); assert.equal(list.chats[0].kind, 'setup'); assert.equal(list.chats[0].title, 'Maak een contactpagina');
+    assert.equal(list.current, list.chats[0].id); assert.equal(c1.json.chat_id, list.chats[0].id);
+    const setupChat = list.chats[0].id;
+    let msgs = (await anon.get('/admin/api/hemweb/chats/' + setupChat)).json.messages;
+    assert.deepEqual(msgs.map((m) => m.role), ['user', 'ai', 'user', 'ai', 'user', 'error']);
+    assert.equal(msgs[0].text, 'Maak een contactpagina'); assert.match(msgs[1].text, /I read: Maak een contactpagina/); assert.ok(msgs[0].user_name, 'who wrote it');
+    assert.equal((await client(srv.base).get('/admin/api/hemweb/chats')).status, 401, 'only for the signed-in team');
+    // a reply that takes a while is kept too, also when nobody waits for it on the page
+    hw.set('job');
+    const slow = await anon.post('/admin/api/hemweb/chat', { message: 'Bouw een bezorgfunctie' });
+    assert.equal(slow.json.pending, true);
+    assert.equal((await anon.get('/admin/api/hemweb/chats/' + setupChat)).json.messages.at(-1).role, 'pending');
+    hw.jobs[slow.json.job].ready = true;
+    msgs = (await anon.get('/admin/api/hemweb/chats/' + setupChat)).json.messages;
+    assert.equal(msgs.at(-1).role, 'ai'); assert.equal(msgs.at(-1).text, 'Built: Bouw een bezorgfunctie', 'filled in when the chat is opened');
+    assert.equal((await anon.get('/admin/api/hemweb/chat/' + slow.json.job)).json.chat_id, null, 'stored once');
+    assert.equal(msgs.filter((m) => m.role === 'ai').length, 3);
+    hw.set('offline');
 
     // done: HemWeb is told, the tools and the chat lock
     assert.equal((await anon.post('/admin/api/hemweb/done', {})).status, 200);
@@ -126,7 +155,19 @@ test('HemWeb install: welcome link, wizard, local mail, Claude tools, setup chat
     hw.set('ok');
     const later = await anon.post('/admin/api/hemweb/chat', { message: 'Zet de kerstactie online' });
     assert.equal(later.status, 200, later.text);
-    const sent = hw.calls.filter(c => c.path === '/api/setup-chat').pop().body;
+    // the assistant has its own chat; the setup chat stays visible and can be continued
+    list = (await anon.get('/admin/api/hemweb/chats')).json;
+    assert.deepEqual(list.chats.map((c) => c.kind).sort(), ['assistant', 'setup']);
+    assert.notEqual(later.json.chat_id, setupChat); assert.equal(list.current, later.json.chat_id);
+    assert.equal((await anon.get('/admin/api/hemweb/chats/' + setupChat)).json.messages.length, 8, 'the setup chat is still there');
+    const again = await anon.post('/admin/api/hemweb/chat', { message: 'Nog een vraag over de inrichting', chat_id: setupChat });
+    assert.equal(again.json.chat_id, setupChat);
+    assert.equal(hw.calls.filter(c => c.path === '/api/setup-chat').pop().body.sessionId, 'sess-1', 'an older chat continues its own conversation');
+    const fresh = await anon.post('/admin/api/hemweb/chat', { message: 'Iets nieuws', new: true });
+    assert.equal(hw.calls.filter(c => c.path === '/api/setup-chat').pop().body.sessionId, null, 'a new chat starts a new conversation');
+    assert.equal((await anon.get('/admin/api/hemweb/chats')).json.chats.length, 3);
+    assert.equal((await anon.put('/admin/api/hemweb/chats/' + fresh.json.chat_id, { title: 'Kerst 2026' })).json.chat.title, 'Kerst 2026');
+    const sent = hw.calls.filter(c => c.path === '/api/setup-chat' && c.body.message === 'Zet de kerstactie online').pop().body;
     assert.equal(sent.mode, 'assistant'); assert.match(sent.toolToken, /^[A-Za-z0-9_-]{40,}$/);
     assert.equal((await anon.get('/api/setup/tools', { Authorization: 'Bearer ' + sent.toolToken })).status, 200, 'the tool key opens the tools');
     assert.equal((await anon.get('/api/setup/tools', { Authorization: 'Bearer nope-' + 'x'.repeat(40) })).status, 404);

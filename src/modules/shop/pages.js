@@ -121,7 +121,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     <section class="ck-step card" data-step="payment" hidden aria-labelledby="ck-h-payment">
       <h2 id="ck-h-payment">${T('Payment')}</h2>
       <form class="ck-form" data-form="payment" novalidate>
-        ${providers.length ? `<div class="ck-choices">${providers.map((p, i) => `<label class="ck-choice"><input type="radio" name="provider" value="${h.esc(p.id)}"${i === 0 ? ' checked' : ''}><span class="ck-choice__body"><b>${h.esc(T(p.name))}</b><small>${h.esc(T(p.methods))}</small></span><span class="ck-pay-logo is-${h.esc(p.id)}" aria-hidden="true"></span></label>`).join('')}</div>`
+        ${providers.length ? `<div class="ck-choices">${providers.map((p, i) => `<label class="ck-choice" data-option="${h.esc(p.id)}"><input type="radio" name="provider" value="${h.esc(p.id)}"${i === 0 ? ' checked' : ''}><span class="ck-choice__body"><b>${h.esc(T(p.name))}</b>${p.methods ? `<small>${h.esc(T(p.methods))}</small>` : ''}${p.method && p.methods !== p.by && p.name !== p.by ? `<small class="ck-by">${h.esc(T('via {}', p.by))}</small>` : ''}</span><span class="ck-fee" data-fee="${h.esc(p.id)}"${p.fee ? '' : ' hidden'}></span><span class="ck-pay-logo is-${h.esc(p.provider)} is-m-${h.esc(p.method)}" aria-hidden="true"></span></label>`).join('')}</div>`
           : `<p class="form-error">${T('Payments are not set up yet.')}</p>`}
         <p class="ck-err" data-err="provider"></p>
         <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red"${providers.length ? '' : ' disabled'}>${T('Continue')}</button></div>
@@ -161,7 +161,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
 }
 
 // ---------- order ----------
-function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], carrierName = (x) => x }) {
+function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], carrierName = (x) => x, payLink = '', methodName = '' }) {
   const [title, text] = copy;
   const ok = ['paid', 'processing', 'shipped', 'completed'].includes(o.status);
   const steps = ['pending_payment', 'paid', 'processing', 'shipped', 'completed'];
@@ -178,6 +178,8 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
     ${bank.bic ? `<dt>BIC</dt><dd class="mono">${h.esc(bank.bic)}</dd>` : ''}
     <dt>${T('Mention')}</dt><dd><b class="mono">${h.esc(bank.reference)}</b></dd></dl>
     <p class="note">${T('Please pay within {} days. We also sent these details by email.', bank.days)}</p></div>` : ''}
+  ${payLink ? `<div class="card pay-link-box"><h2>${T('Pay with Tikkie')}</h2><p>${T('Pay {} with iDEAL on the Tikkie page. This page updates by itself once the payment is in.', h.money(o.total_cents, o.currency))}</p>
+    <p><a class="btn btn-red" href="${h.esc(payLink)}" target="_blank" rel="noopener">${T('Pay with Tikkie')}</a></p><p class="note">${T('Or open this link on your phone:')} <a href="${h.esc(payLink)}" target="_blank" rel="noopener" class="mono">${h.esc(payLink)}</a></p></div>` : ''}
   ${parcels.length ? `<div class="card order-parcels"><h2>${T('Track your parcel')}</h2>${parcels.map((x) => `<div class="parcel"><div><b>${h.esc(T(x.status_label))}</b><small>${h.esc(carrierName(x.carrier))}${x.tracking_number ? ' · <span class="mono">' + h.esc(x.tracking_number) + '</span>' : ''}</small></div>${x.tracking_url ? `<a class="btn btn-red btn-sm" href="${h.esc(x.tracking_url)}" target="_blank" rel="noopener">${T('Track & trace')}</a>` : ''}</div>`).join('')}</div>` : ''}
   ${o.point ? `<div class="card order-point"><h2>${T('Your pick-up point')}</h2><p><b>${h.esc(o.point.name)}</b><br>${h.esc(o.point.street)} ${h.esc(o.point.number)}<br>${h.esc(o.point.postal_code)} ${h.esc(o.point.city)}</p><p class="note">${T('We let you know when your parcel is ready to collect.')}</p></div>` : ''}
   ${pickup && ok ? `<div class="card"><h2>${h.esc(pickup.pickup_label || T('Pick up'))}</h2>${pickup.pickup_address ? `<p>${h.esc(pickup.pickup_address)}</p>` : ''}${pickup.pickup_note ? `<p class="note">${h.esc(pickup.pickup_note)}</p>` : ''}</div>` : ''}
@@ -185,8 +187,10 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
     ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${h.money(l.total_cents, o.currency)}</span></div>`).join('')}
     ${o.deposit_cents ? `<div class="line"><span>${T('Deposit')}</span><span>${h.money(o.deposit_cents, o.currency)}</span></div>` : ''}
     <div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>
+    ${o.payment_fee_cents ? `<div class="line"><span>${T('Payment costs')}</span><span>${h.money(o.payment_fee_cents, o.currency)}</span></div>` : ''}
     <div class="line total"><span>${T('Total')}</span><span>${h.money(o.total_cents, o.currency)}</span></div>
-    <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}${provider ? ' · ' + h.esc(T(provider.name)) : ''}</p>
+    ${o.refunded_cents ? `<div class="line"><span>${T('Refunded')}</span><span>− ${h.money(o.refunded_cents, o.currency)}</span></div>` : ''}
+    <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}${methodName || provider ? ' · ' + h.esc(methodName || T(provider.name)) : ''}</p>
   </div>
   <div class="actions">${['canceled', 'expired', 'failed'].includes(o.status) ? `<a class="btn btn-red" href="/cart#review">${T('Try again')}</a>` : `<a class="btn btn-ghost-dark" href="/">${T('Back to the website')}</a>`}${signedIn ? `<a class="btn btn-ghost-dark" href="/account#orders">${T('My orders')}</a>` : ''}</div>
 </div></section>`;

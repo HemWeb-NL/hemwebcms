@@ -456,7 +456,7 @@
         App.toHandle = r.stats.to_handle || 0;
         c.innerHTML = '<div class="row" style="margin-bottom:1rem"><select id="filter" style="width:auto"><option value="">All orders</option>' + r.statuses.map(function (s) { return '<option value="' + s + '"' + (s === filter ? ' selected' : '') + '>' + s.replace('_', ' ') + '</option>'; }).join('') + '</select><span class="muted right">' + r.stats.orders + ' orders · ' + App.money(r.stats.revenue) + ' revenue</span></div>' +
           (r.orders.length ? '<table class="table"><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>' + r.orders.map(function (o) {
-            return '<tr data-id="' + o.id + '" style="cursor:pointer"><td><b>' + esc(o.number) + '</b></td><td>' + esc(App.date(o.created_at)) + '</td><td>' + esc(o.customer.name) + '<div class="small muted">' + esc(o.customer.email) + '</div></td><td>' + App.money(o.total_cents, o.currency) + '</td><td>' + statusChip(o.status) + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + (o.provider_name ? '<div class="small muted" translate="no">' + esc(o.provider_name) + (o.delivery === 'pickup' ? ' · ' + esc(App.t('pick-up')) : '') + '</div>' : '') + '</td><td class="actions"><button class="btn btn-sm">Open</button></td></tr>';
+            return '<tr data-id="' + o.id + '" style="cursor:pointer"><td><b>' + esc(o.number) + '</b></td><td>' + esc(App.date(o.created_at)) + '</td><td>' + esc(o.customer.name) + '<div class="small muted">' + esc(o.customer.email) + '</div></td><td>' + App.money(o.total_cents, o.currency) + '</td><td>' + statusChip(o.status) + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + (o.provider_name ? '<div class="small muted" translate="no">' + esc(o.method_name || o.provider_name) + (o.delivery === 'pickup' ? ' · ' + esc(App.t('pick-up')) : '') + '</div>' : '') + '</td><td class="actions"><button class="btn btn-sm">Open</button></td></tr>';
           }).join('') + '</tbody></table>' : '<div class="card empty">No orders yet.</div>');
         $('#filter', c).addEventListener('change', function (e) { filter = e.target.value; load(); });
       });
@@ -471,13 +471,18 @@
           (r.account ? '<p class="small o-account">' + I('user') + ' <a href="#/customers/' + r.account.id + '" data-close>' + esc(App.t('Customer account')) + '</a></p>' : '<p class="small muted">' + esc(App.t('Ordered as a guest')) + '</p>') + where + (o.note ? '<p class="unsaved-note">' + esc(o.note) + '</p>' : '') + '</div>' +
           '<div><h3>Order</h3>' + o.items.map(function (l) { return '<div class="row"><span>' + l.qty + ' × ' + esc(l.name) + '</span><span class="right">' + App.money(l.total_cents, o.currency) + '</span></div>'; }).join('') +
           (o.deposit_cents ? '<div class="row"><span>' + esc(App.t('Deposit')) + '</span><span class="right">' + App.money(o.deposit_cents, o.currency) + '</span></div>' : '') +
-          '<div class="row"><span>' + (o.delivery === 'pickup' ? 'Pick-up' : 'Shipping') + '</span><span class="right">' + App.money(o.shipping_cents, o.currency) + '</span></div><div class="row"><b>Total</b><b class="right">' + App.money(o.total_cents, o.currency) + '</b></div><p class="small muted">' + esc(App.t('incl. {} VAT', App.money(o.vat_cents, o.currency))) + ' · ' + statusChip(o.status) +
-          (pv ? ' · ' + esc(App.t(pv.name)) + '<span translate="no">' + (o.payment_method ? ' (' + esc(o.payment_method) + ')' : '') + (o.payment_id ? ' ' + esc(o.payment_id) : '') + '</span>' : '') + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + '</p></div></div>' +
+          '<div class="row"><span>' + (o.delivery === 'pickup' ? 'Pick-up' : 'Shipping') + '</span><span class="right">' + App.money(o.shipping_cents, o.currency) + '</span></div>' +
+          (o.payment_fee_cents ? '<div class="row"><span>' + esc(App.t('Payment costs')) + '</span><span class="right">' + App.money(o.payment_fee_cents, o.currency) + '</span></div>' : '') +
+          '<div class="row"><b>Total</b><b class="right">' + App.money(o.total_cents, o.currency) + '</b></div>' +
+          (r.refunds || []).map(function (x) { return '<div class="row small"><span>' + esc(App.t(x.via === 'provider' ? 'Refunded through {} on {}' : 'Refunded by hand on {}', x.via === 'provider' ? (pv ? pv.name : '') : App.date(x.created_at), App.date(x.created_at))) + (x.note ? ' · <i>' + esc(x.note) + '</i>' : '') + '</span><span class="right">− ' + App.money(x.amount_cents, o.currency) + '</span></div>'; }).join('') +
+          (pv && pv.cost_cents != null ? '<div class="row small muted"><span>' + esc(App.t('Commission to {} (recorded at checkout)', pv.name)) + '</span><span class="right">− ' + App.money(pv.cost_cents, o.currency) + '</span></div>' : '') +
+          (pv && pv.pay_url && o.status === 'pending_payment' ? '<p class="small"><a href="' + esc(pv.pay_url) + '" target="_blank" rel="noopener">' + esc(App.t('Payment link')) + '</a></p>' : '') + '<p class="small muted">' + esc(App.t('incl. {} VAT', App.money(o.vat_cents, o.currency))) + ' · ' + statusChip(o.status) +
+          (pv ? ' · ' + esc(App.t(pv.method || pv.name)) + '<span translate="no">' + (o.payment_method ? ' (' + esc(o.payment_method) + ')' : '') + (o.payment_id ? ' ' + esc(o.payment_id) : '') + '</span>' : '') + (o.payment_mode === 'test' ? ' ' + chip('test') : '') + '</p></div></div>' +
           shipBox(o, r) +
           '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + r.events.map(function (ev) { return '<tr><td class="small">' + esc(App.date(ev.created_at)) + '</td><td class="small">' + esc(ev.message) + '</td></tr>'; }).join('') + '</tbody></table>',
           { wide: true, foot: (pv && pv.can_check ? '<button class="btn" data-o="sync">' + I('refresh') + esc(App.t('Check with {}', pv.name)) + '</button>' : '') +
             (o.status === 'pending_payment' || (pv && pv.manual && ['canceled', 'expired'].indexOf(o.status) >= 0) ? '<button class="btn" data-o="paid">' + I('check') + 'Mark as paid</button>' : '') +
-            (paid && pv && pv.can_refund ? '<button class="btn" data-o="refund">Refund</button>' : '') + (paid && (!pv || !pv.can_refund) ? '<button class="btn" data-o="refunded">Mark as refunded</button>' : '') +
+            (paid && o.total_cents > (o.refunded_cents || 0) ? '<button class="btn" data-o="refund">' + esc(App.t('Refund…')) + '</button>' : '') +
             '<span class="grow"></span><select id="o-status" style="width:auto"><option value="">Set status…</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="completed">Completed</option><option value="canceled">Cancelled</option></select>' });
         $('#o-status', m.el).addEventListener('change', function (e) { if (e.target.value) App.api('PUT', '/shop/orders/' + o.id + '/status', { status: e.target.value }).then(function () { App.toast('Status updated'); m.close(); open(o.id); load(); }).catch(App.fail); });
         var sb = $('.o-ship', m.el);
@@ -503,9 +508,20 @@
             else if (a === 'paid' || a === 'refunded') App.confirm(a === 'paid' ? App.t('Mark order {} as paid? The customer gets the order confirmation and the stock goes down.', o.number) : App.t('Mark order {} as refunded? Refund the money yourself in your {} account.', o.number, pv ? pv.name : ''), a === 'paid' ? 'Mark as paid' : 'Mark as refunded').then(function (ok) {
               if (ok) App.busy(b, App.api('PUT', '/shop/orders/' + o.id + '/status', { status: a }).then(function () { App.toast('Status updated'); m.close(); open(o.id); load(); }).catch(App.fail));
             });
-            else App.prompt('Refund ' + o.number, [{ name: 'amount', label: 'Amount in euros', value: eur(o.total_cents), hint: 'Full amount by default.' }], App.t('Refund via {}', pv.name)).then(function (v) {
-              if (v) App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/refund', { amount_cents: cents(v.amount) }).then(function () { App.toast(App.t('Refund requested at {}', pv.name)); m.close(); open(o.id); load(); }).catch(App.fail));
-            });
+            else {
+              var left = o.total_cents - (o.refunded_cents || 0), ways = [];
+              if (pv && pv.can_refund) ways.push(['provider', App.t('Through {} (the money goes back automatically)', pv.name)]);
+              ways.push(['manual', App.t('I pay it back myself; only record it')]);
+              App.prompt(App.t('Refund {}', o.number), [
+                { name: 'amount', label: App.t('Amount in euros'), value: eur(left), hint: App.t('At most {}. Less is a partial refund.', App.money(left, o.currency)) },
+                { name: 'way', label: App.t('How'), options: ways, value: ways[0][0], hint: pv && !pv.can_refund ? App.t('{} cannot refund from the CMS{}. Refund in your account there, then record it here.', pv.name, pv.refund_note ? ' (' + pv.refund_note + ')' : '') : '' },
+                { name: 'note', label: App.t('Reason (optional, shown in the email)') },
+                { name: 'notify', label: App.t('Email'), options: [['yes', App.t('Email the customer about the refund')], ['no', App.t('Do not email')]], value: 'yes' },
+              ], App.t('Refund')).then(function (v) {
+                if (v) App.busy(b, App.api('POST', '/shop/orders/' + o.id + '/refund', { amount_cents: cents(v.amount), manual: v.way === 'manual', note: v.note, notify: v.notify !== 'no' })
+                  .then(function (x) { App.toast(App.t(v.way === 'manual' ? 'Refund of {} recorded' : 'Refund of {} sent to {}', App.money(x.amount, o.currency), pv ? pv.name : '')); m.close(); open(o.id); load(); }).catch(App.fail));
+              });
+            }
           });
         });
       }).catch(App.fail);

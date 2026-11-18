@@ -113,7 +113,7 @@ function addTemplate(d, key) {
 const SEED = [
   { key: 'order_paid', name: 'Order paid (customer)', description: 'Sent to the customer when the payment succeeds (or the order is marked as paid).',
     subject: 'Thank you for your order {{order.number}}', preheader: 'We have received your payment.',
-    variables: ['customer.name', 'customer.email', 'order.number', 'order.url', 'order.total', 'order.shipping', 'order.vat', 'order.items'],
+    variables: ['customer.name', 'customer.email', 'order.number', 'order.url', 'order.total', 'order.shipping', 'order.vat', 'order.items', 'order.payment', 'order.payment_fee'],
     sample: SAMPLE_ORDER,
     blocks: [header, { type: 'heading', data: { text: 'Thank you, {{customer.name}}!' } },
       { type: 'text', data: { html: '<p>We have received your payment for order <strong>{{order.number}}</strong> and will start on it right away.</p>' } },
@@ -126,6 +126,14 @@ const SEED = [
     blocks: [header, { type: 'heading', data: { text: 'Your order is on its way' } },
       { type: 'text', data: { html: '<p>Good news, {{customer.name}}: order <strong>{{order.number}}</strong> has been handed to {{shipment.carrier}}.</p><p>Track &amp; trace code: <strong>{{shipment.tracking_number}}</strong></p>' } },
       { type: 'button', data: { button: { label: 'Track your parcel', url: '{{shipment.tracking_url}}' } } },
+      { type: 'order', data: { title: 'Order {{order.number}}' } },
+      { type: 'button', data: { button: { label: 'View your order', url: '{{order.url}}' } } }, footer] },
+  { key: 'order_refunded', name: 'Order refunded (customer)', description: 'Sent to the customer when (part of) an order is refunded, through the payment provider or by hand.',
+    subject: 'Refund for your order {{order.number}}', preheader: 'We have refunded {{refund.amount}}.',
+    variables: ['customer.name', 'order.number', 'order.url', 'order.total', 'order.items', 'refund.amount', 'refund.total_refunded', 'refund.method', 'refund.note'],
+    sample: { ...SAMPLE_ORDER, order: { ...SAMPLE_ORDER.order, status: 'refunded' }, refund: { amount: '€ 19,95', total_refunded: '€ 19,95', method: 'iDEAL · Mollie', note: 'The mug arrived broken, sorry!', full: 'yes' } },
+    blocks: [header, { type: 'heading', data: { text: 'We have refunded {{refund.amount}}' } },
+      { type: 'text', data: { html: '<p>Hello {{customer.name}}, we have refunded <strong>{{refund.amount}}</strong> for order <strong>{{order.number}}</strong> (in total {{refund.total_refunded}} of {{order.total}}).</p><p>{{refund.note}}</p><p>The money goes back the way you paid ({{refund.method}}). Depending on your bank it can take a few working days before you see it.</p>' } },
       { type: 'order', data: { title: 'Order {{order.number}}' } },
       { type: 'button', data: { button: { label: 'View your order', url: '{{order.url}}' } } }, footer] },
   { key: 'order_admin', name: 'New order (shop owner)', description: 'Sent to the notification address when an order is paid.',
@@ -221,6 +229,9 @@ module.exports = {
   }, {
     id: 'mail_004_order_shipped', version: '1.11.0', order: 21, description: 'Mail: shipping notice with the track & trace link',
     up(d) { addTemplate(d, 'order_shipped'); },
+  }, {
+    id: 'mail_005_order_refunded', version: '1.12.0', order: 22, description: 'Mail: refund notice for the customer',
+    up(d) { addTemplate(d, 'order_refunded'); },
   }],
   send, deliver, addTemplate, siteVars: () => siteVars(), settings, loadTemplate, render: T.render, transporter, log, normalizeDesign: T.normalizeDesign, toText: T.toText, fill: T.fill,
 

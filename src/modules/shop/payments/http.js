@@ -20,7 +20,7 @@ async function call(provider, url, { method = 'GET', headers = {}, json, form, r
   if (raw || binary) { if (!res.ok) throw new PayError(provider, text.slice(0, 200) || res.statusText, res.status); return text; }
   let data; try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text.slice(0, 300) }; }
   if (!res.ok) {
-    const msg = (data.error && (data.error.message || data.error_description || data.error)) || data.detail || (Array.isArray(data.errors) && data.errors[0] && (data.errors[0].detail || data.errors[0].message || data.errors[0].Description || data.errors[0].title)) || (Array.isArray(data.Errors) && data.Errors[0] && (data.Errors[0].Description || data.Errors[0].Error)) || data.message || data.title || data.error_description || res.statusText;
+    const msg = (data.error && (data.error.message || data.error_description || data.error)) || data.detail || (Array.isArray(data.errors) && data.errors[0] && (data.errors[0].detail || data.errors[0].message || data.errors[0].Description || data.errors[0].title)) || (Array.isArray(data.Errors) && data.Errors[0] && (data.Errors[0].Description || data.Errors[0].Error)) || (Array.isArray(data.Error) && data.Error[0] && data.Error[0].error_description) || data.message || data.title || data.error_description || res.statusText;
     throw new PayError(provider, typeof msg === 'string' ? msg : JSON.stringify(msg).slice(0, 200), res.status, data);
   }
   return data;

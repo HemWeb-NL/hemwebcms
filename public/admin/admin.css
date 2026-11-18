@@ -501,6 +501,18 @@ dl.answers dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hw-assistant { max-width: 860px; }
 .hw-assistant .lead-sm { color: var(--muted, #5B616A); margin: 0 0 16px; }
 .hw-assistant .hw-log { min-height: 200px; max-height: 60vh; overflow: auto; margin-bottom: 12px; }
+/* the assistant's chats: every chat is kept (hemweb/chats.js); the list next to the conversation */
+.hw-chats-wrap { display: grid; grid-template-columns: minmax(200px, 270px) minmax(0, 860px); gap: 20px; align-items: start; }
+.hw-chats { position: sticky; top: 12px; display: grid; gap: 10px; padding: 14px; }
+.hw-chats ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }
+.hw-chat-item { display: grid; gap: 2px; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent; cursor: pointer; font: inherit; color: inherit; }
+.hw-chat-item b { font-size: .9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hw-chat-item small { color: var(--muted, #5B616A); font-size: .76rem; }
+.hw-chat-item:hover { background: rgba(0, 0, 0, .04); }
+.hw-chat-item.on { background: rgba(225, 29, 46, .08); }
+.hw-msg.note { align-self: center; background: transparent; border: 0; padding: 0; }
+.hw-msg.note b:empty { display: none; }
+@media (max-width: 64rem) { .hw-chats-wrap { grid-template-columns: minmax(0, 1fr); } .hw-chats { position: static; } .hw-chats ul { max-height: 30vh; } }
 
 /* interface language switch */
 .lang-pick { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(127,127,127,.14); margin-left: auto; }

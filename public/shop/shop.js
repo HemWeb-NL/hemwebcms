@@ -19,6 +19,7 @@
     'We sent the link again.': 'We hebben de link opnieuw gestuurd.', 'Order summary': 'Overzicht', 'Phone': 'Telefoon',
     'Today {}': 'Vandaag {}', 'Closed today': 'Vandaag gesloten', 'No pick-up points found near this postal code.': 'Geen afhaalpunten gevonden bij deze postcode.',
     'Searching…': 'Zoeken…', 'Choose a pick-up point': 'Kies een afhaalpunt', 'Pick-up point': 'Afhaalpunt',
+    'Payment costs': 'Transactiekosten', 'Not available for this amount': 'Niet beschikbaar voor dit bedrag',
     'Deposit': 'Statiegeld', '{} per {}': '{} per {}', '+ {} deposit': '+ {} statiegeld', 'Enter your phone number, for the delivery': 'Vul je telefoonnummer in, voor de bezorger',
     'Enter your date of birth': 'Vul je geboortedatum in', 'You must be {} or older to order.': 'Je moet {} jaar of ouder zijn om te bestellen.',
     'Confirm that you will show your ID at delivery': 'Bevestig dat je bij de bezorging je ID laat zien', 'Enter your house number': 'Vul je huisnummer in',
@@ -118,7 +119,19 @@
       return '<div class="line"><span>' + T('Subtotal') + '</span><span>' + money(c.subtotal_cents) + '</span></div>' +
         (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + money(c.deposit_cents) + '</span></div>' : '') +
         '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? money(c.shipping_cents) : T('Free')) + '</span></div>' +
+        (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + money(c.payment_fee_cents) + '</span></div>' : '') +
         '<div class="line total"><span>' + T('Total') + '</span><span>' + money(c.total_cents) + '</span></div><p class="note">' + T('Including {} VAT', money(c.vat_cents)) + '</p>';
+    }
+    // the payment step: the costs of each method for this cart, and methods that are not offered for this amount
+    function paymentOptions(c) {
+      var fees = c.method_fees || {}, offered = c.methods_offered || [];
+      $$('[data-option]', app).forEach(function (l) {
+        var k = l.getAttribute('data-option'), f = fees[k], b = $('[data-fee]', l), r = $('input', l), on = offered.indexOf(k) >= 0;
+        if (b) { b.hidden = !(f > 0); b.textContent = f > 0 ? '+ ' + money(f) : ''; }
+        r.disabled = !on; l.classList.toggle('is-off', !on); l.title = on ? '' : T('Not available for this amount');
+        if (!on && r.checked) r.checked = false;
+      });
+      if (st.provider && offered.indexOf(st.provider) < 0) st.provider = null;
     }
     function price() {
       var items = read();
@@ -130,8 +143,9 @@
         return Promise.resolve(null);
       }
       app.classList.remove('is-empty');
-      return post('/shop-api/cart', { items: items, delivery: st.delivery }).then(function (c) {
+      return post('/shop-api/cart', { items: items, delivery: st.delivery, method: st.provider || undefined }).then(function (c) {
         priced = c;
+        paymentOptions(c);
         if (c.lines.length !== items.length || c.lines.some(function (l, i) { return l.qty !== items[i].qty; })) write(c.lines.map(function (l) { return { id: l.id, qty: l.qty }; }));
         $('[data-cart-lines]', app).innerHTML = c.lines.map(function (l) {
           var max = l.stock == null ? 99 : Math.min(99, l.stock);
@@ -366,8 +380,10 @@
       e.preventDefault();
       var r = $('[name=provider]:checked', pform);
       if (!fieldError(pform, 'provider', r ? '' : T('Choose how you want to pay'))) return;
-      st.provider = r.value; next('payment');
+      st.provider = r.value; save(); price().then(function () { next('payment'); });
     });
+    // the summary shows the payment costs of the method that is picked
+    pform.addEventListener('change', function (e) { if (e.target.name === 'provider') { st.provider = e.target.value; save(); price(); } });
 
     // ---------- check and pay ----------
     var rform = form('review');

@@ -13,10 +13,17 @@ module.exports = {
   id: 'mollie', name: 'Mollie', checkoutName: 'iDEAL, card or Bancontact (Mollie)',
   about: 'iDEAL, credit cards, Bancontact, Apple Pay, Klarna and more, through one Mollie account.',
   methods: 'iDEAL, credit card, Bancontact, Apple Pay and more',
+  // the first entry is the provider's own page with every method switched on in Mollie; the others go straight to one
+  methodList: [
+    { id: 'page', name: 'All methods on the Mollie page', desc: 'iDEAL, credit card, Bancontact, Apple Pay and more' },
+    { id: 'ideal', name: 'iDEAL', param: 'ideal' }, { id: 'creditcard', name: 'Credit card', param: 'creditcard', desc: 'Visa, Mastercard, American Express' },
+    { id: 'bancontact', name: 'Bancontact', param: 'bancontact' }, { id: 'applepay', name: 'Apple Pay', param: 'applepay' },
+    { id: 'paypal', name: 'PayPal', param: 'paypal' }, { id: 'klarna', name: 'Klarna', param: 'klarna', desc: 'Pay later' },
+  ],
   fields: [],
   webhookPath: true,
   ready: (cfg) => !!cfg.key,
-  async create({ order, cart, cfg, urls, description, lang, mode }) {
+  async create({ order, cart, cfg, urls, description, lang, mode, method }) {
     const body = {
       amount: mollie.amount(cart.total_cents, cart.currency), description,
       redirectUrl: urls.ret, cancelUrl: urls.ret,
@@ -24,6 +31,7 @@ module.exports = {
       locale: { nl: 'nl_NL', de: 'de_DE', fr: 'fr_FR' }[lang] || 'en_US',
     };
     if (urls.webhook) body.webhookUrl = urls.webhook;
+    if (method && method.param) body.method = method.param;
     const p = await mollie.client(cfg.key).createPayment(body);
     return { id: p.id, redirect: p._links && p._links.checkout && p._links.checkout.href, note: `(${mode})` };
   },

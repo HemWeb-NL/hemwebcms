@@ -47,3 +47,8 @@
 .o-ship .parcel .actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 .pay-logo.is-sendcloud, .pay-logo.is-myparcel, .pay-logo.is-postnl, .pay-logo.is-dhl { display: grid; place-items: center; font-weight: 800; font-size: .74rem; letter-spacing: -.02em; }
 .pay-logo.is-sendcloud { color: #1A6BDE; } .pay-logo.is-myparcel { color: #0F5C47; } .pay-logo.is-postnl { color: #ED7000; font-size: 1rem; } .pay-logo.is-dhl { color: #D40511; }
+
+/* payment providers added in 1.12: letter marks */
+.pay-logo.is-tikkie, .pay-logo.is-rabo, .pay-logo.is-paynl, .pay-logo.is-revolut, .pay-logo.is-bunq { display: grid; place-items: center; font-weight: 800; font-size: .78rem; letter-spacing: -.02em; color: var(--ink); }
+.pay-logo.is-tikkie::before { content: 'Tk'; } .pay-logo.is-rabo::before { content: 'R'; font-size: 1rem; } .pay-logo.is-paynl::before { content: 'P.'; font-size: .95rem; }
+.pay-logo.is-revolut::before { content: 'R'; font-size: 1rem; } .pay-logo.is-bunq::before { content: 'b'; font-size: 1.05rem; }

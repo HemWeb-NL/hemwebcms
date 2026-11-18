@@ -3,12 +3,14 @@
 // The CMS asks Skrill for a session (prepare_only=1) and sends the customer to pay.skrill.com/?sid=…
 // Skrill posts the result to the status address, signed with md5sig = MD5(merchant_id, transaction_id,
 // MD5(secret word) in upper case, mb_amount, mb_currency, status) in upper case. With the MQI password the CMS
-// can also ask Skrill for a payment's status (Merchant Query Interface). Refunds are made in the Skrill account.
+// can also ask Skrill for a payment's status (Merchant Query Interface) and refund it (refund.pl: prepare → sid → refund).
 const crypto = require('crypto');
 const { call, PayError, decimal } = require('./http');
 
 const PAY = () => (process.env.HEMWEB_SKRILL_PAY || 'https://pay.skrill.com').replace(/\/$/, '');
 const MQI = () => process.env.HEMWEB_SKRILL_MQI || 'https://www.skrill.com/app/query.pl';
+const REFUND = () => process.env.HEMWEB_SKRILL_REFUND || 'https://www.skrill.com/app/refund.pl';
+const tag = (xml, t) => { const m = new RegExp(`<${t}>([^<]*)</${t}>`).exec(String(xml)); return m ? m[1].trim() : ''; };
 const md5 = (s) => crypto.createHash('md5').update(String(s), 'utf8').digest('hex');
 const LANG = { nl: 'NL', de: 'DE', fr: 'FR', es: 'ES', it: 'IT', pl: 'PL' };
 // Skrill status → payment status: 2 processed, 0 pending, -1 cancelled, -2 failed, -3 chargeback
@@ -22,6 +24,7 @@ module.exports = {
   id: 'skrill', name: 'Skrill', checkoutName: 'Skrill',
   about: 'Skrill wallet, cards, Rapid Transfer, Paysafecard and Neteller on Skrill’s Quick Checkout.',
   methods: 'Skrill, cards, Rapid Transfer, Paysafecard',
+  methodList: [{ id: 'page', name: 'Skrill' }],
   fields: [
     { name: 'pay_to_email', label: 'Skrill merchant email', mode: true, placeholder: 'shop@example.com', hint: 'For test mode, use the test merchant account Skrill gives you.',
       check: (v) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : 'enter the email address of the merchant account') },
@@ -30,6 +33,20 @@ module.exports = {
   ],
   webhookPath: true,
   signature,
+  canRefund: (cfg) => !!cfg.mqi_password,
+  refundNote: 'Add the MQI/API password to refund from the order.',
+  // refund.pl: prepare (email, MD5 of the MQI password, our transaction_id, amount) → <sid>; refund (sid) → <status>
+  async refund(order, cfg, cents, { note } = {}) {
+    if (!cfg.mqi_password) throw new PayError('Skrill', 'add the MQI/API password to refund from the CMS', 400);
+    const base = { email: cfg.pay_to_email, password: md5(cfg.mqi_password) };
+    const prep = await call('Skrill', REFUND(), { method: 'POST', form: { action: 'prepare', ...base, transaction_id: order.number, amount: decimal(cents), refund_note: String(note || 'Refund ' + order.number).slice(0, 100) }, raw: true });
+    const sid = tag(prep, 'sid');
+    if (!sid) throw new PayError('Skrill', tag(prep, 'error_msg') || 'the refund could not be prepared', 400);
+    const done = await call('Skrill', REFUND(), { method: 'POST', form: { action: 'refund', sid }, raw: true });
+    const st = tag(done, 'status');
+    if (st === '-2' || tag(done, 'error')) throw new PayError('Skrill', tag(done, 'error') || 'the refund failed', 400);
+    return { id: tag(done, 'mb_transaction_id') || sid, status: st === '2' ? 'processed' : 'pending' };
+  },
   ready: (cfg) => !!(cfg.pay_to_email && cfg.secret_word),
   async create({ order, cart, cfg, urls, lang, site, customer }) {
     const f = new URLSearchParams({

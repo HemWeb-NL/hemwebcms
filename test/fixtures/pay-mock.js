@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const md5 = (s) => crypto.createHash('md5').update(String(s)).digest('hex');
 
 function payMock({ port = 0, skrillSecret = 'mock-secret-word' } = {}) {
-  const calls = [], stripe = new Map(), paypal = new Map(), skrill = new Map();
+  const calls = [], stripe = new Map(), paypal = new Map(), skrill = new Map(), refunds = new Map();
   let n = 0;
   const server = http.createServer(async (req, res) => {
     let body = ''; for await (const ch of req) body += ch;
@@ -126,11 +126,27 @@ function payMock({ port = 0, skrillSecret = 'mock-secret-word' } = {}) {
       if (!t || f.password !== md5('mqi-password')) { res.writeHead(200); return res.end('403\t\tTransaction not found: ' + f.trn_id); }
       res.writeHead(200); return res.end(`200\t\tOK\nstatus=${t.status}&mb_transaction_id=${t.mb_transaction_id}&mb_amount=${t.amount}&mb_currency=${t.currency}&payment_type=WLT`);
     }
+    // Skrill refunds: refund.pl prepare → <sid>, refund → <status>2</status>
+    if (url.pathname === '/skrill/refund.pl') {
+      const f = form();
+      res.writeHead(200, { 'Content-Type': 'text/xml' });
+      if (f.action === 'prepare') {
+        const t = [...skrill.values()].find((x) => x.transaction_id === f.transaction_id);
+        if (!t || f.password !== md5('mqi-password')) return res.end('<?xml version="1.0"?><response><error><error_msg>CANNOT_LOGIN</error_msg></error></response>');
+        const sid = 'rf' + (++n) + crypto.randomBytes(8).toString('hex');
+        refunds.set(sid, { t, amount: f.amount, note: f.refund_note });
+        return res.end(`<?xml version="1.0"?><response><sid>${sid}</sid></response>`);
+      }
+      const r = refunds.get(f.sid);
+      if (!r) return res.end('<?xml version="1.0"?><response><error>SESSION_EXPIRED</error></response>');
+      r.done = true;
+      return res.end(`<?xml version="1.0"?><response><mb_amount>${r.amount}</mb_amount><mb_currency>EUR</mb_currency><mb_transaction_id>${++n}</mb_transaction_id><status>2</status></response>`);
+    }
     json(404, { error: 'unknown endpoint ' + req.method + ' ' + url.pathname });
   });
   return new Promise((resolve) => server.listen(port, () => {
     const base = `http://localhost:${server.address().port}`;
-    resolve({ base, calls, stripe, paypal, skrill, server, close: () => server.close(),
+    resolve({ base, calls, stripe, paypal, skrill, refunds, server, close: () => server.close(),
       // what Skrill would post to the status address
       statusMessage(t, status = '2', secret = skrillSecret) { return statusFields(t, status, secret); } });
   }));

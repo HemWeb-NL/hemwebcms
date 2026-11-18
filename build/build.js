@@ -99,6 +99,8 @@ function walk(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap
     scripts: { start: 'node server.js', migrate: 'node scripts/migrate.js' }, dependencies: pkg.dependencies, ...(pkg.overrides ? { overrides: pkg.overrides } : {}),
   }, null, 2) + '\n');
   for (const f of ['.env.example', 'README.md']) if (fs.existsSync(path.join(ROOT, f))) copy(path.join(ROOT, f), f);
+  // the test reporter the CMS starts for its own test runs and CI (src/modules/tests: path.join(__dirname, …), which is dist/ in the bundle)
+  copy(path.join(ROOT, 'src', 'modules', 'tests', 'node-reporter.mjs'), 'node-reporter.mjs');
   fs.mkdirSync(path.join(DIST, 'modules'), { recursive: true });
   write('modules/README.txt', 'Site modules: put each extra module in its own folder here (modules/<name>/index.js). They are kept when you update the CMS.\n');
 

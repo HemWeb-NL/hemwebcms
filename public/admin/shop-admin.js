@@ -1,4 +1,4 @@
-// HemWeb CMS: webshop admin screens. Shop settings (payment providers: Mollie, Stripe, PayPal, Skrill, bank transfer;
+// HemWeb CMS: webshop admin screens. Shop settings (a link to Payments, see payments-admin.js;
 // shipping connections: Sendcloud, MyParcel, PostNL, DHL; delivery and pick-up; checkout and customer accounts) and Customers. Orders and Products are in views.js.
 (function () {
   'use strict';
@@ -93,12 +93,12 @@
     return App.api('GET', '/shop/settings').then(function (r) {
       var s = r.settings;
       App.setTitle('Shop settings', '<div class="presence" id="ss-people"></div><button class="btn btn-red" data-save>Save</button>');
-      c.innerHTML = '<div class="shop-set"><div class="stack"><div class="shop-set-head"><h2>Payment methods</h2><p class="small muted">Switch on the ones you want; customers choose at checkout, in this order. Every provider has its own details for test mode and live mode.</p>' +
-        (s.public ? '' : '<p class="unsaved-note small">' + I('alert') + ' <span>This site has no public https address yet, so providers cannot send status updates. The order page asks the provider instead; set the public address under General before going live.</span></p>') + '</div><div id="ss-providers" class="stack"></div>' +
+      c.innerHTML = '<div class="shop-set"><div class="stack"><div class="card ss-pay-link"><h2>Payment methods</h2><p class="small muted">Providers, the payment methods customers can choose, their fees and who pays them are under Payments; revenue and commission under Finance.</p>' +
+        '<div class="row"><a class="btn btn-red btn-sm" href="#/payments">' + I('euro') + 'Payment methods and fees</a><a class="btn btn-sm" href="#/payments/providers">Providers</a><a class="btn btn-sm" href="#/finance">' + I('chart') + 'Finance</a></div></div>' +
         '<div class="shop-set-head ss-ship-head"><h2>Shipping</h2><p class="small muted">Make labels from an order, send customers a track &amp; trace link and let them choose a pick-up point. Sendcloud and MyParcel cover several carriers with one account; PostNL and DHL need your own contract with them.</p></div>' +
         '<div class="card form" id="ss-ship-general"></div><div id="ss-ship" class="stack"></div></div>' +
         '<div class="card" id="ss-form"><h2>Shop</h2></div></div>';
-      drawProviders(s); drawShipping(s);
+      drawShipping(s);
       var fields = [
         { name: 'checkout_enabled', type: 'checkbox', label: 'Checkout is open' },
         { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']], hint: 'Applies to every payment method.' },
@@ -125,34 +125,10 @@
           var v = f.data();
           App.busy(e.currentTarget, App.api('PUT', '/shop/settings', { checkout_enabled: v.checkout_enabled, mode: v.mode, public_url: v.public_url, shipping_cents: cents(v.shipping), free_shipping_from_cents: cents(v.free_from), order_prefix: v.order_prefix, description: v.description,
             terms_url: v.terms_url, countries: v.countries, pickup: v.pickup, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
-            .then(function (res) { f.saved(values = v); s = res.settings; drawProviders(s); drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
+            .then(function (res) { f.saved(values = v); s = res.settings; drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
         });
       });
 
-      function drawProviders(st) {
-        var box = $('#ss-providers', c);
-        var open = {}; $$('details[data-pid]', box).forEach(function (d) { open[d.getAttribute('data-pid')] = d.open; });
-        box.innerHTML = st.providers.map(function (p, i) {
-          var ready = st.mode === 'live' ? p.ready_live : p.ready_test;
-          var state = !p.enabled ? chip('Off') : ready ? chip('On', 'ok') : chip(st.mode === 'live' ? 'Live details missing' : 'Test details missing', 'warn');
-          var field = function (f, key) {
-            var stored = p.stored[key];
-            if (f.secret) return '<label class="field"><span>' + esc(f.label) + '</span><input type="password" autocomplete="new-password" data-k="' + esc(key) + '" placeholder="' + esc(stored ? App.t('Stored: {}', stored) : (f.placeholder || '')) + '">' + (f.hint ? '<small>' + esc(f.hint) + '</small>' : '') + (stored ? '<small>' + esc(App.t('Type a new value to replace it, or - to remove it.')) + '</small>' : '') + '</label>';
-            return '<label class="field"><span>' + esc(f.label) + '</span><input data-k="' + esc(key) + '" value="' + esc(p.values[key] || '') + '" placeholder="' + esc(f.placeholder || '') + '">' + (f.hint ? '<small>' + esc(f.hint) + '</small>' : '') + '</label>';
-          };
-          var modeFields = p.fields.filter(function (f) { return f.mode; }), plain = p.fields.filter(function (f) { return !f.mode; });
-          return '<details class="card pay-card' + (p.enabled ? ' is-on' : '') + '" data-pid="' + p.id + '"' + (open[p.id] ? ' open' : '') + '><summary><span class="pay-logo is-' + p.id + '" aria-hidden="true"></span><span class="pay-name"><b>' + esc(p.name) + '</b><small>' + esc(App.t(p.methods)) + '</small></span>' + state +
-            '<span class="pay-order"><button type="button" class="icon-btn" data-move="-1" title="Move up"' + (i ? '' : ' disabled') + '>' + I('up') + '</button><button type="button" class="icon-btn" data-move="1" title="Move down"' + (i < st.providers.length - 1 ? '' : ' disabled') + '>' + I('down') + '</button></span></summary>' +
-            '<div class="pay-body form"><p class="small muted">' + esc(App.t(p.about)) + '</p>' +
-            '<label class="switch field"><input type="checkbox" data-k="enabled"' + (p.enabled ? ' checked' : '') + '>Offer at checkout</label>' +
-            (modeFields.length ? '<div class="pay-modes"><fieldset><legend>Test</legend>' + modeFields.map(function (f) { return field(f, 'test_' + f.name); }).join('') + '</fieldset><fieldset><legend>Live</legend>' + modeFields.map(function (f) { return field(f, 'live_' + f.name); }).join('') + '</fieldset></div>' : '') +
-            plain.map(function (f) { return field(f, f.name); }).join('') +
-            '<label class="field"><span>Name at checkout (optional)</span><input data-k="label" value="' + esc(p.label) + '" placeholder="' + esc(App.t(p.name)) + '"></label>' +
-            (p.webhook_url ? '<div class="field"><span>Status address (webhook)</span><div class="copy"><input readonly value="' + esc(p.webhook_url) + '"></div><small>' + esc(App.t(p.id === 'stripe' ? 'Add this address in Stripe → Developers → Webhooks.' : p.id === 'paypal' ? 'Optional: add it in your PayPal app → Webhooks (Checkout order approved, Payment capture completed / refunded).' : p.id === 'skrill' ? 'Sent to Skrill with every payment; nothing to set up.' : 'Sent to Mollie with every payment; nothing to set up.')) + '</small></div>' : '') +
-            (p.manual ? '<p class="small muted">' + esc(App.t('Orders paid by bank transfer wait until you open the order and choose “Mark as paid”.')) + '</p>' : '') +
-            '<div class="row pay-actions"><button type="button" class="btn btn-red btn-sm" data-pay-save>Save</button>' + (p.manual ? '<button type="button" class="btn btn-sm" data-pay-test="test">Check the details</button>' : '<button type="button" class="btn btn-sm" data-pay-test="test">Test the test details</button><button type="button" class="btn btn-sm" data-pay-test="live">Test the live details</button>') + '</div><div class="pay-result small" data-pay-result></div></div></details>';
-        }).join('');
-      }
       // ---------- shipping ----------
       function drawShipping(st) {
         var sh = st.shipping, ready = sh.providers.filter(function (p) { return p.enabled && p.ready; });
@@ -210,32 +186,6 @@
           var out = $('[data-pay-result]', card);
           App.busy(b, App.api('POST', '/shop/settings/shipping-test', { provider: id }).then(function (x) { out.innerHTML = chip('Works', 'ok') + ' <span translate="no">' + esc(x.message) + '</span>'; })
             .catch(function (err) { out.innerHTML = chip('Failed', 'red') + ' <span translate="no">' + esc(err.message) + '</span>'; }));
-        }
-      });
-      var order = function () { return s.providers.map(function (p) { return p.id; }); };
-      $('#ss-providers', c).addEventListener('click', function (e) {
-        var card = e.target.closest('[data-pid]'); if (!card) return;
-        var id = card.getAttribute('data-pid');
-        var mv = e.target.closest('[data-move]');
-        if (mv) {
-          e.preventDefault();
-          var list = order(), i = list.indexOf(id), j = i + +mv.getAttribute('data-move');
-          if (j < 0 || j >= list.length) return;
-          list.splice(j, 0, list.splice(i, 1)[0]);
-          App.api('PUT', '/shop/settings', { provider_order: list }).then(function (x) { s = x.settings; drawProviders(s); }).catch(App.fail);
-          return;
-        }
-        var b = e.target.closest('button'); if (!b) return;
-        if (b.hasAttribute('data-pay-save')) {
-          var body = { id: id };
-          $$('[data-k]', card).forEach(function (inp) { var k = inp.getAttribute('data-k'); body[k] = inp.type === 'checkbox' ? inp.checked : inp.value; });
-          App.busy(b, App.api('PUT', '/shop/settings', { provider: body }).then(function (x) { s = x.settings; drawProviders(s); App.toast('Saved'); }).catch(App.fail));
-        }
-        if (b.hasAttribute('data-pay-test')) {
-          var out = $('[data-pay-result]', card);
-          App.busy(b, App.api('POST', '/shop/settings/test', { provider: id, mode: b.getAttribute('data-pay-test') }).then(function (x) {
-            out.innerHTML = chip('Works', 'ok') + ' <span translate="no">' + esc(x.message) + '</span>';
-          }).catch(function (err) { out.innerHTML = chip('Failed', 'red') + ' <span translate="no">' + esc(err.message) + '</span>'; }));
         }
       });
       return ready;

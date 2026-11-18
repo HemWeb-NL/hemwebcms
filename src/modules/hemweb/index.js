@@ -24,6 +24,7 @@ const themes = require('../../core/themes');
 const security = require('../../core/security');
 const pages = require('../pages');
 const i18n = require('../../core/i18n');
+const chats = require('./chats');
 const langArg = { type: 'string', description: 'Language code (e.g. nl, en); default: the site language' };
 const langOk = (l) => (i18n.languages().includes(l) ? l : i18n.defaultLang());
 
@@ -279,8 +280,9 @@ module.exports = {
       ...(process.env.HEMWEB_ENV === 'test' && report.enabled() ? [{ id: 'publish', label: 'Publish to live', icon: 'send', perm: 'settings.manage', order: 2, screen: '/publish' }] : []),
     ];
   },
-  description: 'Setup link, setup chat with AI and the setup tools on sites installed by HemWeb.',
+  description: 'Setup link, setup chat with AI and the setup tools on sites installed by HemWeb; every AI chat is kept.',
   permissions: {},
+  migrations: [chats.migration],
   managed, wizardInfo, smtpFromEnv, tools: T,
 
   setup({ app, api, io, live, screens }) {
@@ -336,29 +338,66 @@ module.exports = {
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60e3) });
       return { r, j: await r.json().catch(() => ({})) };
     };
-    const chatKey = () => (done() ? 'hemweb_assistant' : 'hemweb_chat');
-    const answer = (res, r, j) => {
-      if (r.status === 503 || j.offline) return res.status(503).json({ offline: true, error: 'The AI is not available right now' });
-      if (!r.ok || !j.ok) return res.status(r.status === 429 ? 429 : 502).json({ error: j.error || (r.status === 429 ? 'The chat limit for the setup has been reached' : 'AI could not answer') });
-      if (j.pending) return res.json({ pending: true, job: j.job });
-      const state = db.getSetting(chatKey(), {}) || {};
-      db.setSetting(chatKey(), { sessionId: j.sessionId || state.sessionId || null, messages: (state.messages || 0) + 1 });
-      res.json({ reply: String(j.reply || '') });
+    // Every chat is kept (chats.js): the message is stored before it goes to HemWeb, the reply when it comes, also
+    // when it comes later (a job). A chat picked from the list continues with its own HemWeb session.
+    const kindNow = () => (done() ? 'assistant' : 'setup');
+    const fail = (res, r, j) => {
+      if (r.status === 503 || j.offline) return { status: 503, body: { offline: true, error: 'The AI is not available right now' } };
+      return { status: r.status === 429 ? 429 : 502, body: { error: j.error || (r.status === 429 ? 'The chat limit for the setup has been reached' : 'AI could not answer') } };
     };
+    const who = (req) => (req.user ? { id: req.user.id, name: req.user.name, email: req.user.email } : null);
     api.post('/hemweb/chat', rbac.requirePerm('pages.edit'), async (req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       const message = String(req.body?.message || '').trim().slice(0, 4000);
       if (!message) return res.status(400).json({ error: 'Write a message' });
-      const state = db.getSetting(chatKey(), {}) || {};
-      const body = { message, sessionId: state.sessionId || null, ...(done() ? { mode: 'assistant', toolToken: issueToolKey() } : {}) };
-      try { const { r, j } = await relay('POST', '/api/setup-chat', body); answer(res, r, j); }
-      catch (e) { res.status(504).json({ error: 'HemWeb could not be reached' }); }
+      let chat = req.body.chat_id ? chats.get(req.body.chat_id) : req.body.new ? chats.create(kindNow(), who(req)) : chats.latest(kindNow());
+      if (req.body.chat_id && !chat) return res.status(404).json({ error: 'Chat not found' });
+      // after the setup the assistant starts its own conversation; the setup chat stays readable
+      if (!chat || (chat.kind === 'setup' && done() && !req.body.chat_id)) chat = chats.create(kindNow(), who(req));
+      chats.add(chat.id, 'user', message, who(req));
+      const body = { message, sessionId: chat.session_id || null, ...(done() ? { mode: 'assistant', toolToken: issueToolKey() } : {}) };
+      try {
+        const { r, j } = await relay('POST', '/api/setup-chat', body);
+        if (r.ok && j.ok && j.pending) { chats.add(chat.id, 'pending', '', null, String(j.job)); return res.json({ pending: true, job: j.job, chat_id: chat.id }); }
+        if (!r.ok || !j.ok) { const f = fail(res, r, j); chats.add(chat.id, 'error', f.body.error); return res.status(f.status).json({ ...f.body, chat_id: chat.id }); }
+        chats.setSession(chat.id, j.sessionId);
+        const id = chats.add(chat.id, 'ai', String(j.reply || ''));
+        res.json({ reply: String(j.reply || ''), chat_id: chat.id, message_id: id });
+      } catch (e) { chats.add(chat.id, 'error', 'HemWeb could not be reached'); res.status(504).json({ error: 'HemWeb could not be reached', chat_id: chat.id }); }
     });
+    // asks HemWeb about a job and stores the reply once it is there
+    const poll = async (job) => {
+      const { r, j } = await relay('GET', '/api/setup-chat/' + job);
+      if (r.ok && j.ok && j.pending) return { pending: true, job };
+      if (!r.ok || !j.ok) { const f = fail(null, r, j); chats.settle(job, 'error', f.body.error); return { status: f.status, ...f.body }; }
+      const chatId = chats.settle(job, 'ai', String(j.reply || ''), j.sessionId);
+      return { reply: String(j.reply || ''), chat_id: chatId };
+    };
     api.get('/hemweb/chat/:job', rbac.requirePerm('pages.edit'), async (req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       const job = String(req.params.job).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
-      try { const { r, j } = await relay('GET', '/api/setup-chat/' + job); answer(res, r, j); }
-      catch (e) { res.json({ pending: true, job }); }   // a hiccup: the wizard asks again
+      try { const out = await poll(job); res.status(out.status || 200).json(out); }
+      catch (e) { res.json({ pending: true, job }); }   // a hiccup: the page asks again
+    });
+    // the chats: a list, one chat with its messages (open jobs are asked about first), a new chat, a new title
+    api.get('/hemweb/chats', rbac.requirePerm('pages.edit'), (req, res) => {
+      const kind = req.query.kind === 'setup' || req.query.kind === 'assistant' ? req.query.kind : null;
+      res.json({ chats: chats.list().filter((c) => !kind || c.kind === kind), current: (chats.latest(kindNow()) || {}).id || null, managed: managed(), done: done() });
+    });
+    api.get('/hemweb/chats/:id', rbac.requirePerm('pages.edit'), async (req, res) => {
+      const chat = chats.get(req.params.id);
+      if (!chat) return res.status(404).json({ error: 'Chat not found' });
+      if (managed()) for (const p of chats.pendingJobs().filter((x) => x.chat_id === chat.id)) { try { await poll(p.job); } catch { /* still open */ } }
+      res.json({ chat: chats.get(chat.id), messages: chats.messages(chat.id) });
+    });
+    api.post('/hemweb/chats', rbac.requirePerm('pages.edit'), (req, res) => {
+      if (!managed()) return res.status(404).json({ error: 'Not available' });
+      res.status(201).json({ chat: chats.create(kindNow(), who(req)) });
+    });
+    api.put('/hemweb/chats/:id', rbac.requirePerm('pages.edit'), (req, res) => {
+      if (!chats.get(req.params.id)) return res.status(404).json({ error: 'Chat not found' });
+      chats.rename(req.params.id, req.body.title);
+      res.json({ chat: chats.get(req.params.id) });
     });
     // files for Claude: images into the media library, documents kept privately (see files.js)
     const multer = require('multer');

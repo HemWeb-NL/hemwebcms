@@ -32,6 +32,7 @@ module.exports = {
   id: 'paypal', name: 'PayPal', checkoutName: 'PayPal',
   about: 'PayPal on its own: customers pay with their PayPal balance, a linked card or bank, or Pay Later.',
   methods: 'PayPal, cards through PayPal, Pay Later',
+  methodList: [{ id: 'paypal', name: 'PayPal' }],
   fields: [
     { name: 'client_id', label: 'Client ID', mode: true, placeholder: 'A…', hint: 'developer.paypal.com → Apps & Credentials (Sandbox for test, Live for live) → your app.' },
     { name: 'secret', label: 'Secret', secret: true, mode: true, placeholder: 'E…' },
@@ -46,7 +47,7 @@ module.exports = {
       intent: 'CAPTURE',
       purchase_units: [{
         reference_id: order.number, invoice_id: order.number, custom_id: String(order.id), description: description.slice(0, 127),
-        amount: { currency_code: cur, value: decimal(cart.total_cents), breakdown: { item_total: { currency_code: cur, value: decimal(cart.subtotal_cents + (cart.deposit_cents || 0)) }, shipping: { currency_code: cur, value: decimal(cart.shipping_cents) } } },
+        amount: { currency_code: cur, value: decimal(cart.total_cents), breakdown: { item_total: { currency_code: cur, value: decimal(cart.subtotal_cents + (cart.deposit_cents || 0)) }, shipping: { currency_code: cur, value: decimal(cart.shipping_cents) }, ...(cart.payment_fee_cents ? { handling: { currency_code: cur, value: decimal(cart.payment_fee_cents) } } : {}) } },
         items,
       }],
       payment_source: { paypal: { experience_context: {

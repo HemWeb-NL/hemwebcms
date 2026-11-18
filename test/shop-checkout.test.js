@@ -10,7 +10,7 @@ const { payMock } = require('./fixtures/pay-mock');
 let srv, admin, pm, google, mug, hoodie;
 before(async () => {
   pm = await payMock(); google = await mockOidc();
-  srv = await startServer({ HEMWEB_STRIPE_API: pm.base, HEMWEB_PAYPAL_API: pm.base, HEMWEB_SKRILL_PAY: pm.base + '/skrill', HEMWEB_SKRILL_MQI: pm.base + '/skrill/query.pl', HEMWEB_OIDC_DISCOVERY_GOOGLE: google.discovery });
+  srv = await startServer({ HEMWEB_STRIPE_API: pm.base, HEMWEB_PAYPAL_API: pm.base, HEMWEB_SKRILL_PAY: pm.base + '/skrill', HEMWEB_SKRILL_MQI: pm.base + '/skrill/query.pl', HEMWEB_SKRILL_REFUND: pm.base + '/skrill/refund.pl', HEMWEB_OIDC_DISCOVERY_GOOGLE: google.discovery });
   admin = client(srv.base); await admin.login();
   const products = (await admin.get('/admin/api/shop/products')).json.products;
   mug = products.find((p) => p.slug === 'network-h-mug'); hoodie = products.find((p) => p.slug !== 'network-h-mug' && p.stock !== 0);
@@ -38,10 +38,12 @@ test('payment methods: validated, secrets encrypted and hidden, connection check
   assert.match(stripe.stored.test_secret_key, /^sk_te•+cdef$/, 'shown masked');
   assert.doesNotMatch(JSON.stringify(view), /sk_test_51abcdef|paypal-secret|mock-secret-word|whsec_stripe_secret/, 'secrets never go back to the browser');
   assert.match(stripe.webhook_url, /\/shop-api\/pay\/stripe\/webhook$/);
-  assert.deepEqual(view.providers.map((p) => [p.id, p.enabled, p.ready_test]), [['mollie', true, false], ['stripe', true, true], ['paypal', true, true], ['skrill', true, true], ['bank', true, true]]);
+  const OLD = ['mollie', 'stripe', 'paypal', 'skrill', 'bank'];
+  assert.deepEqual(view.providers.filter((p) => OLD.includes(p.id)).map((p) => [p.id, p.enabled, p.ready_test]), [['mollie', true, false], ['stripe', true, true], ['paypal', true, true], ['skrill', true, true], ['bank', true, true]]);
+  assert.deepEqual(view.providers.filter((p) => !OLD.includes(p.id)).map((p) => [p.id, p.enabled]), [['tikkie', false], ['rabo', false], ['paynl', false], ['revolut', false], ['bunq', false]], 'the newer providers are off until set up');
   // the order at checkout is the owner's
   r = await save({ provider_order: ['bank', 'paypal', 'stripe', 'skrill', 'mollie'] });
-  assert.deepEqual(r.json.settings.providers.map((p) => p.id), ['bank', 'paypal', 'stripe', 'skrill', 'mollie']);
+  assert.deepEqual(r.json.settings.providers.map((p) => p.id).slice(0, 5), ['bank', 'paypal', 'stripe', 'skrill', 'mollie']);
   for (const id of ['stripe', 'paypal', 'skrill', 'bank']) {
     const t = await admin.post('/admin/api/shop/settings/test', { provider: id, mode: 'test' });
     assert.equal(t.status, 200, id + ': ' + JSON.stringify(t.json));
@@ -131,15 +133,22 @@ test('Skrill: signed status message (forged and wrong amounts refused), status a
   const ok = await post(pm.statusMessage(t, '2'));
   assert.equal(ok.status, 200); assert.equal(await ok.text(), 'OK');
   assert.equal((await order(o.number)).status, 'paid');
-  // no refund API: the owner refunds at Skrill and marks it
+  // without the MQI password the CMS cannot refund at Skrill: the owner refunds there and records it
   const ref = await admin.post(`/admin/api/shop/orders/${o.id}/refund`, {});
-  assert.equal(ref.status, 400); assert.match(ref.json.error, /Skrill account/);
+  assert.equal(ref.status, 400); assert.match(ref.json.error, /MQI/);
   assert.equal((await admin.put(`/admin/api/shop/orders/${o.id}/status`, { status: 'refunded' })).json.order.status, 'refunded');
   // with the MQI password the CMS can ask Skrill itself
   await save({ provider: { id: 'skrill', test_mqi_password: 'mqi-password' } });
   const co2 = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, provider: 'skrill' });
   [...pm.skrill.values()].at(-1).status = '2';
   assert.match((await shopper.get(co2.json.orderUrl)).text, /Thank you, your order is paid/);
+  // …and refund through refund.pl (prepare, then refund)
+  const o2 = (await admin.get('/admin/api/shop/orders')).json.orders[0];
+  assert.equal((await admin.get('/admin/api/shop/orders/' + o2.id)).json.provider.can_refund, true);
+  const r2 = await admin.post(`/admin/api/shop/orders/${o2.id}/refund`, { amount_cents: 500, note: 'One mug was chipped' });
+  assert.equal(r2.status, 200, r2.text); assert.equal(r2.json.order.status, 'paid'); assert.equal(r2.json.order.refunded_cents, 500);
+  const done = [...pm.refunds.values()].at(-1);
+  assert.equal(done.amount, '5.00'); assert.equal(done.note, 'One mug was chipped'); assert.equal(done.done, true);
 });
 
 test('bank transfer: instructions on the page and by mail, marked as paid by the owner', async () => {

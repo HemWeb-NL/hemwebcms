@@ -10,9 +10,10 @@ const auth = (key) => ({ Authorization: 'Bearer ' + key, 'Stripe-Version': '2024
 const LOCALES = ['nl', 'en', 'de', 'fr', 'es', 'it'];
 
 // line items as form fields: line_items[0][price_data][unit_amount]=…
-function sessionForm({ order, cart, urls, lang, customer }) {
+function sessionForm({ order, cart, urls, lang, customer, method }) {
   const f = new URLSearchParams();
   f.set('mode', 'payment');
+  if (method && method.param) f.set('payment_method_types[0]', method.param);
   f.set('success_url', urls.ret);
   f.set('cancel_url', urls.cancel);
   f.set('client_reference_id', order.number);
@@ -25,6 +26,7 @@ function sessionForm({ order, cart, urls, lang, customer }) {
   const lines = cart.lines.map((l) => ({ name: l.name, cents: l.unit_cents, qty: l.qty }));
   if (cart.deposit_cents) lines.push({ name: cart.deposit_label || 'Deposit', cents: cart.deposit_cents, qty: 1 });
   if (cart.shipping_cents) lines.push({ name: cart.shipping_label || 'Shipping', cents: cart.shipping_cents, qty: 1 });
+  if (cart.payment_fee_cents) lines.push({ name: cart.payment_fee_label || 'Payment costs', cents: cart.payment_fee_cents, qty: 1 });
   lines.forEach((l, i) => {
     f.set(`line_items[${i}][quantity]`, String(l.qty));
     f.set(`line_items[${i}][price_data][currency]`, cur);
@@ -60,6 +62,12 @@ module.exports = {
   id: 'stripe', name: 'Stripe', checkoutName: 'Card, iDEAL, Apple Pay or Google Pay (Stripe)',
   about: 'Cards, iDEAL, Bancontact, Apple Pay, Google Pay, Klarna and more on Stripe’s payment page.',
   methods: 'Credit card, iDEAL, Apple Pay, Google Pay and more',
+  methodList: [
+    { id: 'page', name: 'All methods on the Stripe page', desc: 'Credit card, iDEAL, Apple Pay, Google Pay and more' },
+    { id: 'card', name: 'Credit card', param: 'card', desc: 'Visa, Mastercard, American Express, Apple Pay, Google Pay' },
+    { id: 'ideal', name: 'iDEAL', param: 'ideal' }, { id: 'bancontact', name: 'Bancontact', param: 'bancontact' },
+    { id: 'klarna', name: 'Klarna', param: 'klarna', desc: 'Pay later' }, { id: 'sepa_debit', name: 'SEPA Direct Debit', param: 'sepa_debit' },
+  ],
   fields: [
     { name: 'secret_key', label: 'Secret key', secret: true, mode: true, placeholder: 'sk_test_… / sk_live_…', hint: 'Dashboard → Developers → API keys. A restricted key (rk_…) with Checkout Sessions and Refunds write access works too.',
       check: (v, mode) => (new RegExp(`^(sk|rk)_${mode}_`).test(v) ? null : `the ${mode} key starts with sk_${mode}_ (or rk_${mode}_)`) },

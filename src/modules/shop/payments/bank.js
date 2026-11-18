@@ -15,6 +15,8 @@ module.exports = {
   id: 'bank', name: 'Bank transfer', checkoutName: 'Bank transfer',
   about: 'Customers transfer the amount themselves; you mark the order as paid when it arrives. No costs, but slower.',
   methods: 'Transfer to our bank account',
+  methodList: [{ id: 'banktransfer', name: 'Bank transfer' }],
+  refundNote: 'transfer the amount back from your bank account',
   manual: true,
   fields: [
     { name: 'account_name', label: 'Account holder', placeholder: 'HemWeb B.V.' },

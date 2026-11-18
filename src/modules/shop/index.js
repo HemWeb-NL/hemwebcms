@@ -60,8 +60,9 @@ function loadOrder(where, v) {
 function event(orderId, type, message) { db.get().prepare('INSERT INTO order_events (order_id, type, message) VALUES (?,?,?)').run(orderId, type, String(message).slice(0, 500)); }
 
 // Totals are always computed server side from current product prices. delivery: 'ship' (default), 'point' (a carrier's
-// pick-up point) or 'pickup' (at the shop).
-function priceCart(items, s = settings(), { delivery = 'ship' } = {}) {
+// pick-up point) or 'pickup' (at the shop). method: the payment method chosen (its key); when the owner lets customers
+// pay the provider's fee, it is added as payment costs. method_fees: those costs for every method on offer.
+function priceCart(items, s = settings(), { delivery = 'ship', method } = {}) {
   const d = db.get();
   const lines = [];
   for (const it of (Array.isArray(items) ? items : []).slice(0, 50)) {
@@ -82,8 +83,15 @@ function priceCart(items, s = settings(), { delivery = 'ship' } = {}) {
   const free = !!(s.free_shipping_from_cents && subtotal >= s.free_shipping_from_cents);
   const pc = ship.conf(s).points_cents;
   const shipping = !lines.length || pickup || free ? 0 : point ? (pc === null || pc === undefined ? s.shipping_cents : pc) : s.shipping_cents;
-  const vat = lines.reduce((a, l) => a + l.vat_cents, 0) + Math.round(shipping - shipping / 1.21);
-  return { lines, subtotal_cents: subtotal, deposit_cents: deposit, shipping_cents: shipping, vat_cents: vat, total_cents: subtotal + deposit + shipping, currency: s.currency,
+  const base = subtotal + deposit + shipping;
+  const offered = lines.length ? pay.available(s, base) : [];
+  const chosen = method ? pay.choose(s, method, base) : null;
+  const f = chosen ? pay.feeFor(s, chosen.id, base) : { fee_cents: 0, cost_cents: 0 };
+  // payment costs follow the standard VAT rate, like shipping
+  const vat = lines.reduce((a, l) => a + l.vat_cents, 0) + Math.round(shipping - shipping / 1.21) + Math.round(f.fee_cents - f.fee_cents / 1.21);
+  return { lines, subtotal_cents: subtotal, deposit_cents: deposit, shipping_cents: shipping, vat_cents: vat, total_cents: base + f.fee_cents, currency: s.currency,
+    payment_fee_cents: f.fee_cents, payment_cost_cents: f.cost_cents, payment_method: chosen ? chosen.id : null,
+    method_fees: Object.fromEntries(offered.map((o) => [o.id, pay.feeFor(s, o.id, base).fee_cents])), methods_offered: offered.map((o) => o.id),
     delivery: pickup ? 'pickup' : point ? 'point' : 'ship', free_shipping_from_cents: s.free_shipping_from_cents || 0,
     to_free_cents: !pickup && s.free_shipping_from_cents && !free ? s.free_shipping_from_cents - subtotal : 0 };
 }
@@ -103,6 +111,11 @@ function applyPayment(order, payment, io) {
   if (next === 'pending_payment' && order.status !== 'pending_payment') return order;
   if (next === order.status) return order;
   const name = (pay.get(order.payment_provider) || {}).name || 'Payment';
+  if (next === 'refunded') {
+    const left = order.total_cents - (order.refunded_cents || 0);
+    if (left > 0) return recordRefund(order, { cents: left, via: 'provider', ref: payment.id || '', status: 'refunded', note: `Refunded in the ${name} dashboard` }, io).order;
+    return order;
+  }
   d.transaction(() => {
     d.prepare(`UPDATE orders SET status = ?, payment_method = COALESCE(NULLIF(?, ''), payment_method), paid_at = CASE WHEN ? = 'paid' THEN datetime('now') ELSE paid_at END, updated_at = datetime('now') WHERE id = ?`).run(next, payment.method || '', next, order.id);
     event(order.id, 'payment', `${name} payment ${payment.id || ''} is ${payment.status}`.replace('  ', ' '));
@@ -123,6 +136,32 @@ function applyPayment(order, payment, io) {
   return updated;
 }
 
+// Records a refund on an order: { cents, via: 'provider' | 'manual', ref, status, note, by, notify }. Keeps the refunded
+// total, sets the order to refunded once all of it went back, and mails the customer (order_refunded) unless notify is false.
+function recordRefund(order, { cents, via = 'manual', ref = '', status = '', note = '', by = '', notify = true }, io) {
+  const d = db.get();
+  const amount = Math.max(1, Math.min(Math.round(cents), order.total_cents - (order.refunded_cents || 0)));
+  const p = pay.get(order.payment_provider);
+  d.transaction(() => {
+    d.prepare('INSERT INTO order_refunds (order_id, amount_cents, via, provider, ref, status, note, by_user) VALUES (?,?,?,?,?,?,?,?)')
+      .run(order.id, amount, via, order.payment_provider || null, String(ref || '').slice(0, 120), String(status || '').slice(0, 40), String(note || '').slice(0, 500), String(by || '').slice(0, 120));
+    d.prepare("UPDATE orders SET refunded_cents = refunded_cents + ?, status = CASE WHEN refunded_cents + ? >= total_cents THEN 'refunded' ELSE status END, updated_at = datetime('now') WHERE id = ?").run(amount, amount, order.id);
+  })();
+  const name = (p && p.name) || 'payment';
+  event(order.id, 'refund', `${blocks.helpers.money(amount, order.currency)} refunded ${via === 'provider' ? 'through ' + name + (ref ? ' (' + ref + ')' : '') : 'by hand'}${by ? ' by ' + by : ''}${note ? ': ' + note : ''}`);
+  const updated = loadOrder('id', order.id);
+  if (io) io.to('admins').emit('order:updated', { id: order.id, number: order.number, status: updated.status });
+  if (notify) sendRefundMail(updated, amount, note).catch((e) => console.error('[shop] mail', e.message));
+  return { order: updated, amount };
+}
+async function sendRefundMail(o, cents, note) {
+  const h = blocks.helpers;
+  const vars = { ...orderMailVars(o), refund: { amount: h.money(cents, o.currency), total_refunded: h.money(o.refunded_cents, o.currency), full: o.refunded_cents >= o.total_cents ? 'yes' : '',
+    note: note || '', method: pay.label(o.payment_option, o.payment_provider) || 'your payment' } };
+  const r = await require('../mail').send('order_refunded', o.customer.email, vars);
+  event(o.id, 'mail', `Refund notice to ${o.customer.email}: ${r.status}${r.error ? ' (' + r.error + ')' : ''}`);
+}
+
 // asks the order's provider for the payment and applies it (quietly: the provider may be unreachable)
 async function refresh(order, io, { loud = false } = {}) {
   const p = pay.get(order.payment_provider);
@@ -139,6 +178,7 @@ function orderMailVars(o) {
   return {
     customer: o.customer,
     order: { number: o.number, status: o.status, url: `${base}/order/${o.token}`, total: h.money(o.total_cents, o.currency), shipping: o.shipping_cents ? h.money(o.shipping_cents, o.currency) : 'Included', deposit: o.deposit_cents ? h.money(o.deposit_cents, o.currency) : '',
+      payment_fee: o.payment_fee_cents ? h.money(o.payment_fee_cents, o.currency) : '', payment: pay.label(o.payment_option, o.payment_provider),
       vat: h.money(o.vat_cents, o.currency), items: o.items.map(l => ({ qty: l.qty, name: l.name, total: h.money(l.total_cents, o.currency) })) },
     point: o.point ? { name: o.point.name, address: `${o.point.street} ${o.point.number}, ${o.point.postal_code} ${o.point.city}`.trim() } : null,
     admin_url: `${base}/admin/#/orders/${o.id}`,
@@ -187,12 +227,14 @@ const CATALOG_SORTS = { manual: 'sort, id', newest: 'id DESC', price_asc: 'price
 
 module.exports = {
   id: 'shop', name: 'Webshop', version: '1.2.0',
-  description: 'Products, a step-by-step checkout, orders and customer accounts, with Mollie, Stripe, PayPal, Skrill or bank transfer.',
+  description: 'Products, a step-by-step checkout, orders and customer accounts, with Mollie, Stripe, PayPal, Skrill, Tikkie, Rabo Smart Pay, ING Checkout, Revolut, bunq or bank transfer, payment methods with their own fees and a finance overview.',
   permissions: { 'shop.products': 'Manage products', 'shop.orders': 'View and handle orders', 'shop.settings': 'Change shop and payment settings', 'shop.customers': 'View and manage customer accounts' },
   admin: [
     { id: 'orders', label: 'Orders', icon: 'cart', perm: 'shop.orders', order: 40 },
     { id: 'products', label: 'Products', icon: 'box', perm: 'shop.products', order: 41 },
     { id: 'customers', label: 'Customers', icon: 'users', perm: 'shop.customers', order: 42 },
+    { id: 'payments', label: 'Payments', icon: 'euro', perm: 'shop.settings', order: 43 },
+    { id: 'finance', label: 'Finance', icon: 'chart', perm: 'shop.orders', order: 43 },
     { id: 'shop-settings', label: 'Shop settings', icon: 'card', perm: 'shop.settings', order: 43 },
     { id: 'shop-local', label: 'Delivery & opening hours', icon: 'map', perm: 'shop.settings', order: 44 },
   ],
@@ -285,6 +327,26 @@ module.exports = {
         ALTER TABLE products ADD COLUMN unit_label TEXT NOT NULL DEFAULT '';
         ALTER TABLE products ADD COLUMN brand TEXT NOT NULL DEFAULT '';
         ALTER TABLE orders ADD COLUMN deposit_cents INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  }, {
+    id: 'shop_006_payment_methods', version: '1.12.0', order: 13, description: 'Webshop: payment methods with their own fees, payment costs and refunds on orders, the finance overview',
+    up(d) {
+      d.exec(`
+        ALTER TABLE orders ADD COLUMN payment_option TEXT;
+        ALTER TABLE orders ADD COLUMN payment_fee_cents INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE orders ADD COLUMN payment_cost_cents INTEGER;
+        ALTER TABLE orders ADD COLUMN payment_url TEXT;
+        ALTER TABLE orders ADD COLUMN payment_tx TEXT;
+        ALTER TABLE orders ADD COLUMN refunded_cents INTEGER NOT NULL DEFAULT 0;
+        UPDATE orders SET payment_option = payment_provider WHERE payment_provider IS NOT NULL;
+        UPDATE orders SET refunded_cents = total_cents WHERE status = 'refunded';
+        CREATE INDEX orders_created ON orders(created_at);
+        CREATE TABLE order_refunds (
+          id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE, amount_cents INTEGER NOT NULL,
+          via TEXT NOT NULL DEFAULT 'manual', provider TEXT, ref TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+          notified INTEGER NOT NULL DEFAULT 0, by_user TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')));
+        CREATE INDEX order_refunds_order ON order_refunds(order_id);
       `);
     },
   }],
@@ -463,6 +525,7 @@ module.exports = {
       return { ...s, test_key: '', live_key: '', payments: undefined, test_key_set: !!t, live_key_set: !!l, test_key_masked: security.mask(t), live_key_masked: security.mask(l),
         webhook_url: base + '/shop-api/pay/mollie/webhook', base_url: base, public: isPublic(base),
         providers: pay.view(s).map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/pay/${p.id}/webhook` : '' })),
+        payment_methods: pay.methodsView(s),
         shipping: (() => { const v = ship.view(s); v.providers = v.providers.map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/ship/${p.id}/webhook` : '' })); v.sender_ready = ship.senderReady(ship.sender(s, db.getSetting('site', {}) || {})); return v; })(),
         login_providers: require('../auth').enabledProviders() };
     };
@@ -489,6 +552,7 @@ module.exports = {
         if (typeof b.test_key === 'string' || typeof b.live_key === 'string') next_ = pay.save(next_, 'mollie', { test_key: b.test_key, live_key: b.live_key });
         if (b.provider && typeof b.provider === 'object') next_ = pay.save(next_, String(b.provider.id), b.provider);
         if (Array.isArray(b.provider_order)) next_ = pay.save(next_, 'mollie', { order: b.provider_order });
+        if ((b.methods && typeof b.methods === 'object') || Array.isArray(b.method_order)) next_ = pay.saveMethods(next_, b.methods || {}, b.method_order);
         if (b.shipping && typeof b.shipping === 'object') next_ = ship.save(next_, b.shipping);
         // local selling
         if (b.hours !== undefined) next_.hours = b.hours ? local.normalizeHours(b.hours) : null;
@@ -539,9 +603,13 @@ module.exports = {
         const mode = req.body.mode === 'live' ? 'live' : req.body.mode === 'test' ? 'test' : s.mode;
         const id = pay.get(req.body.provider) ? req.body.provider : 'mollie';
         const p = pay.get(id), cfg = pay.cfgFor(s, id, mode);
-        if (!p.ready(cfg)) throw err(400, `${p.name}: fill in the ${mode} details first`);
-        const r = await p.test(cfg, mode);
-        res.json({ ok: true, mode, provider: id, message: r.message, methods: r.methods || [] });
+        // Tikkie's sandbox needs only the API key: the test makes the app token
+        const needs = id === 'tikkie' && mode === 'test' ? !!cfg.api_key : p.ready(cfg);
+        if (!needs) throw err(400, `${p.name}: fill in the ${mode} details first`);
+        const base = baseUrl(req);
+        const r = await p.test(cfg, mode, { webhook: p.webhookPath && isPublic(base) ? `${base}/shop-api/pay/${id}/webhook` : '' });
+        if (r.save && Object.keys(r.save).length) db.setSetting('shop', pay.save(settings(), id, r.save));
+        res.json({ ok: true, mode, provider: id, message: r.message, methods: r.methods || [], settings: r.save && Object.keys(r.save).length ? publicSettings(req) : undefined });
       } catch (e) { next(e); }
     });
 
@@ -597,19 +665,75 @@ module.exports = {
       res.json({ ok: true });
     });
 
+    // ================= admin: finance =================
+    // Revenue, the payment costs customers paid, refunds and the providers' commission per payment method, for a period
+    // (by the day the order was paid). Revenue: every paid order, refunded ones included; refunds (whole or in parts) are
+    // taken off separately, and their commission still counts, as providers keep it. Orders from before 1.12 have no recorded commission: it is
+    // estimated with the current rates (marked "estimated").
+    const PAIDLIKE = ['paid', 'processing', 'shipped', 'completed'];
+    const financeData = (q) => {
+      const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+      const now = new Date();
+      const from = day(q.from) || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      const to = day(q.to) || now.toISOString().slice(0, 10);
+      const s = settings();
+      const mode = ['test', 'live', 'all'].includes(q.mode) ? q.mode : s.mode === 'live' ? 'live' : 'test'; // the shop's own mode by default
+      const rows = d().prepare(`SELECT id, number, status, total_cents, currency, payment_mode, payment_provider, payment_option, payment_fee_cents, payment_cost_cents, refunded_cents,
+          COALESCE(paid_at, created_at) at FROM orders WHERE date(COALESCE(paid_at, created_at)) BETWEEN ? AND ?
+          AND status IN ('paid','processing','shipped','completed','refunded') ${mode === 'all' ? '' : 'AND payment_mode = ?'} ORDER BY at, id`).all(from, to, ...(mode === 'all' ? [] : [mode]));
+      const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+      const byDay = days <= 62;
+      const blank = () => ({ orders: 0, gross_cents: 0, fee_cents: 0, cost_cents: 0, refunded_cents: 0, refunded_orders: 0, estimated: 0 });
+      const totals = blank(), methods = new Map(), periods = new Map(), orders = [];
+      for (const o of rows) {
+        const key = o.payment_option || o.payment_provider || 'none';
+        const fee = o.payment_fee_cents || 0;
+        let cost = o.payment_cost_cents, est = false;
+        if (cost === null || cost === undefined) { cost = o.payment_provider ? pay.feeFor(s, key, Math.max(0, o.total_cents - fee)).cost_cents : 0; est = true; }
+        const back = Math.min(o.total_cents, o.refunded_cents || (o.status === 'refunded' ? o.total_cents : 0));
+        const add = (t) => {
+          t.orders++; t.gross_cents += o.total_cents; t.fee_cents += fee; t.cost_cents += cost;
+          if (back) { t.refunded_orders++; t.refunded_cents += back; }
+          if (est) t.estimated++;
+        };
+        add(totals);
+        if (!methods.has(key)) { const k = pay.parseKey(key); methods.set(key, { key, name: pay.label(key, o.payment_provider) || 'No payment', provider: k ? k.provider.name : '', method: k ? k.method.name : '', ...blank() }); }
+        add(methods.get(key));
+        const pk = String(o.at).slice(0, byDay ? 10 : 7);
+        if (!periods.has(pk)) periods.set(pk, { period: pk, ...blank() });
+        add(periods.get(pk));
+        orders.push({ id: o.id, number: o.number, at: o.at, status: o.status, mode: o.payment_mode, method: pay.label(key, o.payment_provider), total_cents: o.total_cents, fee_cents: fee, cost_cents: cost, refunded_cents: back, estimated: est, net_cents: o.total_cents - back - cost });
+      }
+      const net = (t) => ({ ...t, net_cents: t.gross_cents - t.refunded_cents - t.cost_cents, cost_percent: t.gross_cents ? Math.round((t.cost_cents / t.gross_cents) * 10000) / 100 : 0 });
+      return { from, to, mode, currency: s.currency, by: byDay ? 'day' : 'month', totals: net(totals), methods: [...methods.values()].map(net).sort((a, b) => b.gross_cents - a.gross_cents),
+        periods: [...periods.values()].map(net), orders,
+        rates: pay.methodsView(s).filter((m) => m.ready && m.enabled).map((m) => ({ key: m.key, name: m.primary ? m.provider_name : `${m.name} · ${m.provider_name}`, fee_fixed_cents: m.fee_fixed_cents, fee_percent: m.fee_percent, charge: m.charge })) };
+    };
+    api.get('/shop/finance', gate, rbac.requirePerm('shop.orders'), (req, res) => res.json(financeData(req.query)));
+    api.get('/shop/finance.csv', gate, rbac.requirePerm('shop.orders'), (req, res) => {
+      const f = financeData(req.query);
+      const q = (v) => { const t = String(v ?? ''); return /[",;\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+      const eur = (c) => (c / 100).toFixed(2);
+      const lines = [['Order', 'Date', 'Status', 'Mode', 'Payment method', 'Total', 'Payment costs paid by the customer', 'Refunded', 'Commission', 'Commission estimated', 'Net'].join(',')]
+        .concat(f.orders.map((o) => [o.number, o.at, o.status, o.mode, o.method, eur(o.total_cents), eur(o.fee_cents), eur(o.refunded_cents), eur(o.cost_cents), o.estimated ? 'yes' : 'no', eur(o.net_cents)].map(q).join(',')));
+      res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="payments-${f.from}-${f.to}.csv"`).send('\ufeff' + lines.join('\r\n') + '\r\n');
+    });
+
     // ================= admin: orders =================
     const providerInfo = (o) => {
       const p = pay.get(o.payment_provider);
       if (!p) return null;
-      return { id: p.id, name: p.name, manual: !!p.manual, can_check: !!(p.fetch && o.payment_id && !p.manual), can_refund: !!(p.refund && o.payment_id) };
+      const cfg = pay.cfgFor(settings(), p.id, o.payment_mode || 'test');
+      return { id: p.id, name: p.name, manual: !!p.manual, can_check: !!(p.fetch && o.payment_id && !p.manual), can_refund: !!(p.refund && o.payment_id && (!p.canRefund || p.canRefund(cfg))), refund_note: p.refundNote || '',
+        method: pay.label(o.payment_option, o.payment_provider), fee_cents: o.payment_fee_cents || 0, cost_cents: o.payment_cost_cents, pay_url: o.payment_url || '' };
     };
     api.get('/shop/orders', gate, rbac.requirePerm('shop.orders'), (req, res) => {
       const status = ORDER_STATUSES.includes(req.query.status) ? req.query.status : null;
-      const rows = d().prepare(`SELECT id, number, status, customer, total_cents, currency, payment_mode, payment_provider, delivery, customer_id, created_at, paid_at FROM orders
+      const rows = d().prepare(`SELECT id, number, status, customer, total_cents, currency, payment_mode, payment_provider, payment_option, payment_fee_cents, payment_cost_cents, delivery, customer_id, created_at, paid_at FROM orders
         ${status ? 'WHERE status = ?' : ''} ORDER BY id DESC LIMIT 500`).all(...(status ? [status] : []));
       const stats = d().prepare(`SELECT COUNT(*) orders, IFNULL(SUM(CASE WHEN status IN ('paid','processing','shipped','completed') THEN total_cents END),0) revenue,
         SUM(status = 'paid') to_handle FROM orders`).get();
-      res.json({ orders: rows.map(o => ({ ...o, customer: db.json.parse(o.customer, {}), provider_name: (pay.get(o.payment_provider) || {}).name || '' })), stats, statuses: ORDER_STATUSES });
+      res.json({ orders: rows.map(o => ({ ...o, customer: db.json.parse(o.customer, {}), provider_name: (pay.get(o.payment_provider) || {}).name || '', method_name: pay.label(o.payment_option, o.payment_provider) })), stats, statuses: ORDER_STATUSES });
     });
 
     api.get('/shop/orders/:id', gate, rbac.requirePerm('shop.orders'), (req, res) => {
@@ -617,7 +741,7 @@ module.exports = {
       if (!o) return res.status(404).json({ error: 'Order not found' });
       const account = o.customer_id ? customers.row(d().prepare('SELECT * FROM customers WHERE id = ?').get(o.customer_id)) : null;
       const lp = ship.labelProvider(settings());
-      res.json({ order: o, provider: providerInfo(o), account, shipments: shipments.list(o.id), shipping: { provider: lp ? { id: lp.id, name: lp.name } : null, ready: ship.readyIds(settings()).map((id) => ({ id, name: ship.get(id).name })), weight_grams: ship.weight(o, settings(), d()) }, events: d().prepare('SELECT * FROM order_events WHERE order_id = ? ORDER BY id DESC').all(o.id), statuses: ORDER_STATUSES });
+      res.json({ order: o, provider: providerInfo(o), refunds: d().prepare('SELECT * FROM order_refunds WHERE order_id = ? ORDER BY id').all(o.id), account, shipments: shipments.list(o.id), shipping: { provider: lp ? { id: lp.id, name: lp.name } : null, ready: ship.readyIds(settings()).map((id) => ({ id, name: ship.get(id).name })), weight_grams: ship.weight(o, settings(), d()) }, events: d().prepare('SELECT * FROM order_events WHERE order_id = ? ORDER BY id DESC').all(o.id), statuses: ORDER_STATUSES });
     });
 
     api.put('/shop/orders/:id/status', gate, rbac.requirePerm('shop.orders'), (req, res, next) => {
@@ -634,10 +758,7 @@ module.exports = {
         }
         if (s === 'refunded') {
           if (!PAID.includes(o.status)) throw err(400, 'Only paid orders can be refunded');
-          d().prepare("UPDATE orders SET status = 'refunded', updated_at = datetime('now') WHERE id = ?").run(o.id);
-          event(o.id, 'refund', `Marked as refunded by ${who}`);
-          io.to('admins').emit('order:updated', { id: o.id, number: o.number, status: 'refunded' });
-          return res.json({ order: loadOrder('id', o.id) });
+          return res.json({ order: recordRefund(o, { cents: o.total_cents - (o.refunded_cents || 0), via: 'manual', note: String(req.body.note || ''), by: who, notify: req.body.notify !== false }, io).order });
         }
         if (!['processing', 'shipped', 'completed', 'canceled'].includes(s)) throw err(400, 'This status cannot be set by hand');
         if (s === 'canceled' && PAID.includes(o.status)) throw err(400, 'Refund a paid order instead of cancelling it');
@@ -654,26 +775,33 @@ module.exports = {
         const p = o && pay.get(o.payment_provider);
         if (!o || !p || !o.payment_id || !p.fetch || p.manual) throw err(400, 'This order has no online payment to check');
         const r = await p.fetch(o, pay.cfgFor(settings(), p.id, o.payment_mode));
-        if (!r) throw err(400, `${p.name} cannot be asked about this payment (for Skrill: add the MQI password)`);
+        if (!r) throw err(400, p.id === 'rabo' ? 'Rabo Smart Pay sends the status itself (on the return and through the webhook); check the order in the Smart Pay dashboard' : `${p.name} cannot be asked about this payment (for Skrill: add the MQI password)`);
         res.json({ order: applyPayment(o, r, io), payment: { id: r.id, status: r.status, method: r.method, provider: p.name } });
       } catch (e) { next(e); }
     });
 
+    // { amount_cents (default: what is left), note, manual: true when you paid it back yourself, notify (default true) }
     api.post('/shop/orders/:id/refund', gate, rbac.requirePerm('shop.orders'), async (req, res, next) => {
       try {
         const o = loadOrder('id', +req.params.id);
-        const p = o && pay.get(o.payment_provider);
-        if (!o || !p || !o.payment_id) throw err(400, 'This order has no online payment');
-        if (!p.refund) throw err(400, `Refund this payment in your ${p.name} account, then mark the order as refunded`);
+        if (!o) throw err(404, 'Order not found');
         if (!PAID.includes(o.status)) throw err(400, 'Only paid orders can be refunded');
-        const cents = req.body.amount_cents ? Math.max(1, Math.min(o.total_cents, Math.round(+req.body.amount_cents))) : o.total_cents;
-        const r = await p.refund(o, pay.cfgFor(settings(), p.id, o.payment_mode), cents);
-        if (cents >= o.total_cents) d().prepare("UPDATE orders SET status = 'refunded', updated_at = datetime('now') WHERE id = ?").run(o.id);
-        event(o.id, 'refund', `${p.name} refund ${r.id} of ${h.money(cents, o.currency)} requested by ${req.user.name || req.user.email}`);
-        io.to('admins').emit('order:updated', { id: o.id, number: o.number, status: cents >= o.total_cents ? 'refunded' : o.status });
-        res.json({ order: loadOrder('id', o.id), refund: { id: r.id, status: r.status } });
+        const left = o.total_cents - (o.refunded_cents || 0);
+        const cents = req.body.amount_cents ? Math.round(+req.body.amount_cents) : left;
+        if (!(cents >= 1)) throw err(400, 'Enter the amount to refund');
+        if (cents > left) throw err(400, `At most ${h.money(left, o.currency)} can still be refunded`);
+        const who = req.user.name || req.user.email, note = String(req.body.note || '').trim().slice(0, 500), notify = req.body.notify !== false;
+        if (req.body.manual) return res.json({ ...recordRefund(o, { cents, via: 'manual', note, by: who, notify }, io), refund: { via: 'manual' } });
+        const p = pay.get(o.payment_provider);
+        const cfg = p && pay.cfgFor(settings(), p.id, o.payment_mode);
+        if (!p || !o.payment_id || !p.refund || (p.canRefund && !p.canRefund(cfg))) throw err(400, `${p ? p.name : 'This payment'} cannot refund from the CMS${p && p.refundNote ? ' (' + p.refundNote + ')' : ''}: refund in your account there, then record it as refunded by hand`);
+        const r = await p.refund(o, cfg, cents, { note });
+        const out = recordRefund(o, { cents, via: 'provider', ref: r.id, status: r.status, note, by: who, notify }, io);
+        res.json({ ...out, refund: { id: r.id, status: r.status, via: 'provider' } });
       } catch (e) { next(e); }
     });
+    api.get('/shop/orders/:id/refunds', gate, rbac.requirePerm('shop.orders'), (req, res) =>
+      res.json({ refunds: d().prepare('SELECT * FROM order_refunds WHERE order_id = ? ORDER BY id').all(+req.params.id) }));
 
     // ================= admin: customers =================
     api.get('/shop/customers', gate, rbac.requirePerm('shop.customers'), (req, res) => {
@@ -728,7 +856,12 @@ module.exports = {
     shopApi.use(gate);
     shipments.publicRoutes(shopApi);
     // provider status messages: the raw body (Stripe signs it), before any parsing
-    const findOrder = (by, value) => (by === 'payment_id' ? loadOrder('payment_id', value) : by === 'number' ? loadOrder('number', value) : null);
+    const findOrder = (by, value, provider) => {
+      if (by === 'payment_id') return loadOrder('payment_id', value);
+      if (by === 'number') return loadOrder('number', value);
+      if (by === 'payment_suffix') { const r = d().prepare("SELECT id FROM orders WHERE payment_provider = ? AND payment_id LIKE '%' || ? ORDER BY id DESC LIMIT 1").get(String(provider || ''), String(value).replace(/[%_]/g, '')); return r ? loadOrder('id', r.id) : null; }
+      return null;
+    };
     const webhook = async (req, res) => {
       const p = pay.get(req.params.provider);
       if (!p || !p.webhook) return res.status(404).end();
@@ -736,11 +869,14 @@ module.exports = {
         const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
         const s = settings();
         const hit = await p.webhook(raw, req, (mode) => pay.cfgFor(s, p.id, mode), findOrder);
-        const o = hit && findOrder(hit.by, hit.value);
-        if (!o || o.payment_provider !== p.id) return res.status(200).end(); // unknown: nothing to do, nothing to leak
-        if (hit.payment) applyPayment(o, hit.payment, io);
-        else await refresh(o, io, { loud: true });
-        res.status(200).end(p.id === 'skrill' ? 'OK' : '');
+        const reply = p.id === 'skrill' ? 'OK' : p.webhookReply || '';
+        for (const one of hit ? (Array.isArray(hit.list) ? hit.list : [hit]) : []) {
+          const o = findOrder(one.by, one.value, p.id);
+          if (!o || o.payment_provider !== p.id) continue; // unknown: nothing to do, nothing to leak
+          if (one.payment) applyPayment(o, one.payment, io);
+          else await refresh(o, io, { loud: true });
+        }
+        res.status(200).end(reply);
       } catch (e) {
         console.warn(`[shop] ${p.name} webhook: ${e.message}`);
         res.status(e.status === 400 ? 400 : 500).end(); // providers retry later on 5xx
@@ -756,7 +892,7 @@ module.exports = {
     shopApi.post('/cart', (req, res, next) => {
       try {
         const s = settings(), w = orderWindow(s);
-        res.json({ ...priceCart(req.body.items, s, { delivery: req.body.delivery }), ordering: { open: w.open, message: w.message } });
+        res.json({ ...priceCart(req.body.items, s, { delivery: req.body.delivery, method: req.body.method }), ordering: { open: w.open, message: w.message } });
       } catch (e) { next(e); }
     });
 
@@ -866,23 +1002,28 @@ module.exports = {
         }
         if (!me && accountsOn(s) && s.guest_checkout === false) throw err(401, 'Sign in or create an account to order');
         if (s.terms_url && !req.body.terms) throw err(400, 'Please accept the terms and conditions');
-        const cart = priceCart(req.body.items, s, { delivery });
+        // the payment method: a key from the checkout (provider or provider:method); the first one when none is given
+        const wanted = String(req.body.method || req.body.provider || '');
+        let cart = priceCart(req.body.items, s, { delivery });
         if (!cart.lines.length) throw err(400, 'Your cart is empty');
-        const offered = pay.available(s);
-        const providerId = String(req.body.provider || (offered[0] && offered[0].id) || '');
-        if (!offered.some((x) => x.id === providerId)) throw err(400, offered.length ? 'Choose how you want to pay' : 'Payments are not set up yet');
-        const provider = pay.get(providerId);
+        const option = pay.choose(s, wanted || cart.methods_offered[0], cart.total_cents);
+        if (!option) throw err(400, cart.methods_offered.length ? 'Choose how you want to pay' : pay.available(s).length ? 'This payment method is not available for this amount' : 'Payments are not set up yet');
+        cart = priceCart(req.body.items, s, { delivery, method: option.id });
+        const provider = pay.get(option.provider);
+        const method = pay.parseKey(option.id).method;
 
         const token = crypto.randomBytes(18).toString('base64url');
         const year = new Date().getFullYear();
         const seq = d().prepare('SELECT COUNT(*) + 1 n FROM orders WHERE number LIKE ?').get(`${s.order_prefix}-${year}-%`).n;
         const number = `${s.order_prefix}-${year}-${String(seq).padStart(4, '0')}`;
-        const r = d().prepare(`INSERT INTO orders (number, token, status, customer, items, note, subtotal_cents, shipping_cents, vat_cents, total_cents, currency, payment_mode, payment_provider, delivery, customer_id, deposit_cents)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(number, token, 'pending_payment', JSON.stringify(customer), JSON.stringify(cart.lines.map(({ stock, ...l }) => l)),
-          String(req.body.note || '').slice(0, 1000), cart.subtotal_cents, cart.shipping_cents, cart.vat_cents, cart.total_cents, cart.currency, s.mode, provider.id, delivery, me ? me.id : null, cart.deposit_cents || 0);
+        const r = d().prepare(`INSERT INTO orders (number, token, status, customer, items, note, subtotal_cents, shipping_cents, vat_cents, total_cents, currency, payment_mode, payment_provider, delivery, customer_id, deposit_cents,
+            payment_option, payment_fee_cents, payment_cost_cents)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(number, token, 'pending_payment', JSON.stringify(customer), JSON.stringify(cart.lines.map(({ stock, ...l }) => l)),
+          String(req.body.note || '').slice(0, 1000), cart.subtotal_cents, cart.shipping_cents, cart.vat_cents, cart.total_cents, cart.currency, s.mode, provider.id, delivery, me ? me.id : null, cart.deposit_cents || 0,
+          option.id, cart.payment_fee_cents, cart.payment_cost_cents);
         const orderId = r.lastInsertRowid;
         if (point) d().prepare('UPDATE orders SET pickup_point = ? WHERE id = ?').run(JSON.stringify(point), orderId);
-        event(orderId, 'created', `Order placed by ${customer.email}${me ? ' (account)' : ''} · ${provider.name} · ${delivery === 'pickup' ? 'pick-up' : point ? 'pick-up point ' + point.name + ' (' + point.carrier + ')' : 'delivery'}`);
+        event(orderId, 'created', `Order placed by ${customer.email}${me ? ' (account)' : ''} · ${pay.label(option.id, provider.id)}${cart.payment_fee_cents ? ' (payment costs ' + h.money(cart.payment_fee_cents, cart.currency) + ')' : ''} · ${delivery === 'pickup' ? 'pick-up' : point ? 'pick-up point ' + point.name + ' (' + point.carrier + ')' : 'delivery'}`);
         if (me && delivery === 'ship' && req.body.save_address !== false) customers.rememberAddress(me.id, customer);
         if (me && (customer.phone && !me.phone)) d().prepare('UPDATE customers SET phone = ? WHERE id = ?').run(customer.phone, me.id);
 
@@ -896,14 +1037,16 @@ module.exports = {
         const lang = String((db.getSetting('site', {}) || {}).language || 'en').slice(0, 2);
         let payment;
         try {
-          payment = await provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit') },
-            cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer, description: s.description.replace('{number}', number).slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
+          payment = await provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit'), payment_fee_label: T('Payment costs') },
+            cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer, method, description: s.description.replace('{number}', number).slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
         } catch (e) {
           d().prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(orderId);
           event(orderId, 'error', e.message);
           throw e;
         }
         if (payment.id) d().prepare('UPDATE orders SET payment_id = ? WHERE id = ?').run(payment.id, orderId);
+        if (payment.tx) d().prepare('UPDATE orders SET payment_tx = ? WHERE id = ?').run(String(payment.tx).slice(0, 120), orderId);
+        if (payment.payUrl) d().prepare('UPDATE orders SET payment_url = ? WHERE id = ?').run(String(payment.payUrl).slice(0, 500), orderId);
         event(orderId, 'payment', provider.manual ? `Waiting for a ${provider.name.toLowerCase()}` : `${provider.name} payment ${payment.id} created (${s.mode})`);
         io.to('admins').emit('order:created', { id: orderId, number, total_cents: cart.total_cents });
         if (provider.id === 'bank') sendTransferMail(loadOrder('id', orderId)).catch((e) => console.error('[shop] mail', e.message));
@@ -913,8 +1056,13 @@ module.exports = {
 
     // back from the provider: ask it (PayPal captures here) and show the order
     shopApi.get('/pay/:provider/return/:token', async (req, res) => {
-      const o = loadOrder('token', req.params.token);
+      let o = loadOrder('token', req.params.token);
       if (!o) return res.redirect('/cart');
+      const p = pay.get(o.payment_provider);
+      if (o.status === 'pending_payment' && p && p.returned) {
+        const r = p.returned(req.query, pay.cfgFor(settings(), p.id, o.payment_mode), o);
+        if (r) o = applyPayment(o, r, io);
+      }
       if (o.status === 'pending_payment') await refresh(o, io);
       res.redirect(`/order/${o.token}`);
     });
@@ -1100,7 +1248,7 @@ module.exports = {
       const bank = p && p.id === 'bank' && o.status === 'pending_payment' ? p.instructions(pay.cfgFor(settings(), 'bank', o.payment_mode), o) : null;
       const s = settings();
       const signedIn = accountsOn(s) && customers.current(req);
-      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html: pages.order({ o, T, h, copy: (STATUS_COPY[o.status] || [o.status, '']).map((x) => T(x)), bank, provider: p, pickup: o.delivery === 'pickup' ? s : null, parcels: shipments.publicList(o.id), carrierName: shipments.carrierName, signedIn: !!signedIn && signedIn.id === o.customer_id }), noindex: true });
+      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html: pages.order({ o, T, h, copy: (STATUS_COPY[o.status] || [o.status, '']).map((x) => T(x)), bank, provider: p, payLink: p && p.payLink && o.status === 'pending_payment' && o.payment_url ? o.payment_url : '', methodName: pay.label(o.payment_option, o.payment_provider), pickup: o.delivery === 'pickup' ? s : null, parcels: shipments.publicList(o.id), carrierName: shipments.carrierName, signedIn: !!signedIn && signedIn.id === o.customer_id }), noindex: true });
     });
 
     // the account pages
