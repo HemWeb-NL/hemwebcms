@@ -169,6 +169,14 @@ The CMS can update itself to the newest version of its repository (`src/modules/
 
 Settings: repository, branch and an access token for a private repository (stored encrypted), or `CMS_REPO_URL`, `CMS_REPO_BRANCH`, `CMS_REPO_TOKEN` in `.env`; the default is `https://github.com/SourceCodeAndStuff/hemwebcms` (`main`). A site that runs from a git checkout is updated with `git pull --ff-only` and `npm ci`. `HEMWEB_UPDATE_CHECK=off` switches the daily check off. Tests: `test/cms-update.test.js`.
 
+### The CMS and the website apart (System → CMS updates, System → Website updates)
+
+A site can be a project of its own: its code in its own git repository (`HEMWEB_ROOT`), the CMS in its own checkout next to it (its public files and built-in themes are used from there). The two are then updated apart, each with its own check, log and rollback:
+
+- **CMS updates** update the CMS's checkout (`git pull --ff-only` and `npm ci` there, then a restart).
+- **Website updates** (`src/modules/updates/site.js`) update the site's repository: fetch + fast-forward only (never over changes made on the server), `npm install` when its packages changed, a restart; when the site does not start three times, the previous commit is put back. Repository, branch, token or deploy key in the CMS, or `SITE_REPO_URL`, `SITE_REPO_BRANCH`, `SITE_REPO_TOKEN`, `SITE_REPO_DEPLOY_KEY`.
+- `HEMWEB_SITE_DIR`: when whoever starts the CMS runs a **build** of the site (HemWeb's own site: the hemweb repository is exported into a run folder at every start), this names the repository the website updates work on; `HEMWEB_ROOT` stays the build. Tests: `test/site-update.test.js`.
+
 ## Extending
 
 A module is a folder `modules/<name>/index.js` exporting `{ id, name, permissions, migrations, blocks, admin, setup(ctx) }`. It can add API routes, block types, admin screens, page hooks and its own migrations, and it can register live documents (`ctx.live.register` / `registerForm`).

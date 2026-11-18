@@ -843,7 +843,9 @@
   // ---------- boot ----------
   document.addEventListener('DOMContentLoaded', function () {
     App.api('GET', '/auth/me', undefined, { quiet: true }).then(function (r) { App.csrf = r.csrf; return start(); }).catch(function () {
-      var q = parseHash().query;
+      var r = parseHash(), q = r.query;
+      // the link from a password-reset mail: the form for a new password, not the sign-in form
+      if (r.name === 'reset' && q.token) return showReset(q.token);
       // a brand-new installation shows the setup wizard instead of the sign-in form
       App.api('GET', '/setup/status', undefined, { quiet: true }).then(function (st) {
         if (st.needed && App.showSetup) App.showSetup(st); else showLogin(q.error);

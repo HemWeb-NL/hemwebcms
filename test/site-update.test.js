@@ -97,3 +97,31 @@ test('Website update: check, update from the repository, refuse local changes, r
     assert.equal(fs.readFileSync(path.join(root, 'page.txt'), 'utf8'), 'version 1');
   } finally { if (srv2.child.exitCode === null) await srv2.stop(); }
 });
+
+test('Website update: a site run from a build (HEMWEB_ROOT) with its repository elsewhere (HEMWEB_SITE_DIR)', async () => {
+  // HemWeb's own site: the CMS runs an exported build of it, the code is a repository of its own
+  const work = tmpDir('site2-work'), bare = tmpDir('site2-repo') + '.git', repo = tmpDir('site2-checkout'), run = tmpDir('site2-run');
+  fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name: 'built-site', version: '1.0.0', dependencies: {} }));
+  g(['init', '-q', '-b', 'main'], work); g(['add', '.'], work); g(['commit', '-qm', 'One'], work);
+  g(['clone', '-q', '--bare', work, bare]);
+  fs.rmSync(repo, { recursive: true, force: true }); g(['clone', '-q', bare, repo]);
+  const dataDir = tmpDir('site2-data');
+  const srv = await startServer({ HEMWEB_ROOT: run, HEMWEB_SITE_DIR: repo, DATA_DIR: dataDir, HEMWEB_NPM: path.join(__dirname, 'fixtures', 'fake-npm.js'), HEMWEB_SUPERVISED: '1' }, { dataDir });
+  try {
+    const admin = client(srv.base); await admin.login();
+    const st = (await admin.get('/admin/api/updates/site')).json;
+    assert.equal(st.applies, true, 'the repository elsewhere is the website');
+    assert.equal(st.installed.name, 'built-site');
+    assert.equal(st.installed.sha, g(['rev-parse', 'HEAD'], repo));
+    // the CMS's own updates stay with the CMS's folder
+    const cms = (await admin.get('/admin/api/updates')).json;
+    assert.equal(cms.mode, 'external');
+    fs.writeFileSync(path.join(work, 'two.txt'), '2'); g(['add', '.'], work); g(['commit', '-qm', 'Two'], work); g(['push', '-q', bare, 'main'], work);
+    assert.equal((await admin.post('/admin/api/updates/site/check', {})).json.available, true);
+    assert.equal((await admin.post('/admin/api/updates/site/install', { restart: false })).status, 202);
+    let job; for (let i = 0; i < 200; i++) { job = (await admin.get('/admin/api/updates/site')).json.job; if (job && job.finished) break; await wait(100); }
+    assert.equal(job.state, 'done', JSON.stringify(job));
+    assert.ok(fs.existsSync(path.join(repo, 'two.txt')), 'pulled into the repository');
+    assert.ok(!fs.existsSync(path.join(run, 'two.txt')), 'not into the build the CMS runs');
+  } finally { await srv.stop(); }
+});

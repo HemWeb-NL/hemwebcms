@@ -28,8 +28,9 @@ const { npm } = require('./npm');
 function scopes() {
   // a site that is a project of its own next to the CMS (modules/updates/site.js): the CMS's own folder, and the site's
   const own = (() => { try { return require('../updates/site').applies(); } catch { return false; } })();
-  const siteName = () => { try { return JSON.parse(fs.readFileSync(path.join(config.ROOT, 'package.json'), 'utf8')).name || 'Website'; } catch { return 'Website'; } };
-  const out = own ? [{ id: 'cms', name: 'HemWeb CMS', dir: path.resolve(__dirname, '..', '..', '..') }, { id: 'site', name: siteName(), dir: config.ROOT }]
+  const siteDir = own ? require('../updates/site').dir() : null;
+  const siteName = () => { try { return JSON.parse(fs.readFileSync(path.join(siteDir, 'package.json'), 'utf8')).name || 'Website'; } catch { return 'Website'; } };
+  const out = own ? [{ id: 'cms', name: 'HemWeb CMS', dir: path.resolve(__dirname, '..', '..', '..') }, { id: 'site', name: siteName(), dir: siteDir }]
     : [{ id: 'cms', name: 'HemWeb CMS', dir: config.ROOT }];
   const mods = path.join(config.ROOT, 'modules');
   try { for (const m of fs.readdirSync(mods)) if (fs.existsSync(path.join(mods, m, 'package.json'))) out.push({ id: 'module:' + m, name: m, dir: path.join(mods, m) }); } catch {}

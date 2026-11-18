@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Updates of the site itself, when the site is a project of its own: a git checkout (HEMWEB_ROOT) next to the CMS,
+ * Updates of the site itself, when the site is a project of its own: a git checkout (HEMWEB_ROOT, or HEMWEB_SITE_DIR) next to the CMS,
  * with its own code and packages (System → Website updates, permission system.update). Like the CMS's updates:
  *
  *   check    the newest commit of its branch (the GitHub API with the access token, or git ls-remote)
@@ -23,7 +23,10 @@ const CMS_DIR = path.resolve(__dirname, '..', '..', '..');
 const config = () => require('../../core/config');
 const db = () => require('../../core/db');
 const security = () => require('../../core/security');
-const ROOT = () => path.resolve(config().ROOT);
+// the site's repository: the site folder itself (HEMWEB_ROOT), or HEMWEB_SITE_DIR when whoever starts the CMS runs a
+// build of the site made from a repository elsewhere (HemWeb's own site: the hemweb repository, exported for the CMS
+// at every start, so a website update is a git pull there and a restart)
+const ROOT = () => path.resolve(process.env.HEMWEB_SITE_DIR ? path.resolve(config().ROOT, process.env.HEMWEB_SITE_DIR) : config().ROOT);
 const FILE = () => path.join(config().DATA_DIR, 'site-update', 'pending.json');
 const HISTORY = () => path.join(config().DATA_DIR, 'site-update', 'history.json');
 const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
@@ -201,4 +204,4 @@ function status() {
     can_restore: history.some((h) => h.state === 'done' && h.from) };
 }
 
-module.exports = { applies, settings: publicSettings, fullSettings: settings, saveSettings, check, update, restore, applyPending, confirm, status, installed, attach: (x) => { io = x; } };
+module.exports = { applies, dir: ROOT, settings: publicSettings, fullSettings: settings, saveSettings, check, update, restore, applyPending, confirm, status, installed, attach: (x) => { io = x; } };
