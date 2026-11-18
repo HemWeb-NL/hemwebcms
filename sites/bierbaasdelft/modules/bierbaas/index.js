@@ -48,7 +48,7 @@ const PRIVACY_HTML = '<p><em>Dit is een voorbeeldtekst die past bij hoe de websh
   + '<tr><td>Account (als je er een maakt): e-mailadres, naam, telefoon, bewaarde adressen en een versleutelde vorm van je wachtwoord</td><td>Sneller bestellen en je bestellingen terugzien</td><td>Uitvoering van de overeenkomst (je kiest zelf voor een account)</td></tr>'
   + '<tr><td>Bestelling en betaalstatus</td><td>Je bestelling afhandelen, terugbetalen en onze administratie</td><td>Uitvoering van de overeenkomst en wettelijke verplichting (fiscale bewaarplicht)</td></tr>'
   + '</tbody></table><p>Bij de bezorging controleren we je identiteitsbewijs. Daarvan maken of bewaren we geen kopie. Je betaalgegevens voer je in bij Mollie; die zien wij niet.</p>'
-  + '<h2>Met wie we gegevens delen</h2><ul><li><strong>Mollie</strong> verwerkt je betaling: het bedrag, het bestelnummer en wat je zelf bij Mollie invult.</li><li><strong>PDOK (Kadaster)</strong>: om je adres aan te vullen sturen we je postcode en huisnummer vanaf onze server naar de adresdienst van de overheid.</li><li><strong>Google en Apple</strong>: kies je voor inloggen met Google of Apple, dan krijgen wij van hen je naam, e-mailadres en een vaste code voor je account. Wij sturen hen niets over je bestellingen.</li><li><strong>Onze e-maildienst</strong> verstuurt de bevestigingsmails, <strong>onze hostingpartij</strong> beheert de server.</li></ul><p>We verkopen je gegevens nooit en gebruiken ze niet voor reclame van anderen.</p>'
+  + '<h2>Met wie we gegevens delen</h2><ul><li><strong>Mollie</strong> verwerkt je betaling: het bedrag, het bestelnummer en wat je zelf bij Mollie invult.</li><li><strong>PDOK (Kadaster)</strong>: om je adres aan te vullen sturen we je postcode en huisnummer vanaf onze server naar de adresdienst van de overheid. De kaart op de bezorgpagina haalt de achtergrondkaart rechtstreeks bij PDOK op; daarbij ziet PDOK je IP-adres, net als bij elke website die je bezoekt.</li><li><strong>Google en Apple</strong>: kies je voor inloggen met Google of Apple, dan krijgen wij van hen je naam, e-mailadres en een vaste code voor je account. Wij sturen hen niets over je bestellingen.</li><li><strong>Onze e-maildienst</strong> verstuurt de bevestigingsmails, <strong>onze hostingpartij</strong> beheert de server.</li></ul><p>We verkopen je gegevens nooit en gebruiken ze niet voor reclame van anderen.</p>'
   + '<h2>Hoe lang we gegevens bewaren</h2><p>Bestellingen en de bijbehorende gegevens bewaren we 7 jaar, omdat de fiscale bewaarplicht dat vereist. Je account bewaren we tot je het verwijdert; dat kan zelf onder Mijn account.</p>'
   + '<h2 id="cookies">Cookies</h2><p>We gebruiken alleen <strong>functionele cookies</strong>. Daarvoor is geen toestemming nodig, maar we vertellen je graag wat ze doen.</p><table><thead><tr><th>Naam</th><th>Waarvoor</th><th>Bewaartermijn</th></tr></thead><tbody>'
   + '<tr><td><code>hw_age</code></td><td>Onthoudt dat je hebt bevestigd 18 jaar of ouder te zijn</td><td>1 jaar</td></tr>'
@@ -331,6 +331,16 @@ module.exports = {
       if (!p) return;
       // only the imported text whose tables were lost; a privacy statement the owner wrote stays as it is
       const fix = (json) => { const list = JSON.parse(json || '[]'); let hit = false; for (const b of list) if (b.type === 'richtext' && /GegevensWaarvoorGrondslag/.test(b.data && b.data.html || '')) { b.data.html = PRIVACY_HTML; hit = true; } return hit ? JSON.stringify(list) : json; };
+      d.prepare('UPDATE pages SET draft = ?, published = ? WHERE id = ?').run(fix(p.draft), p.published == null ? null : fix(p.published), p.id);
+    },
+  }, {
+    id: 'bierbaas_003_privacy_map', version: '1.12.0', order: 102, description: 'Bier Baas Delft: the privacy statement mentions that the delivery map loads its background map from PDOK',
+    up(d) {
+      const p = d.prepare("SELECT id, draft, published FROM pages WHERE slug = 'privacy' AND parent_id IS NULL").get();
+      if (!p) return;
+      const from = 'vanaf onze server naar de adresdienst van de overheid.', add = ' De kaart op de bezorgpagina haalt de achtergrondkaart rechtstreeks bij PDOK op; daarbij ziet PDOK je IP-adres, net als bij elke website die je bezoekt.';
+      // only the imported sentence, once; a privacy statement the owner rewrote stays as it is
+      const fix = (json) => { const list = JSON.parse(json || '[]'); let hit = false; for (const b of list) { const html = b.type === 'richtext' && b.data && b.data.html || ''; if (html.includes(from) && !html.includes('achtergrondkaart')) { b.data.html = html.replace(from, from + add); hit = true; } } return hit ? JSON.stringify(list) : json; };
       d.prepare('UPDATE pages SET draft = ?, published = ? WHERE id = ?').run(fix(p.draft), p.published == null ? null : fix(p.published), p.id);
     },
   }],

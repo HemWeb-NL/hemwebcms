@@ -90,6 +90,24 @@ test('delivery area: postal code check, map, a page per place, sitemap', async (
   let t = (await anon().get('/bezorgen?postcode=2611ab')).text;
   assert.match(t, /Goed nieuws: we bezorgen op 2611 AB \(Delft\)/);
   assert.match(t, /<svg class="dmap"/, 'the map from the imported postal code areas');
+  assert.match(t, /<div class="dmap-live" data-dmap="\/shop-api\/delivery-map\.geojson" data-focus="Delft" data-postcode="2611"/, 'the interactive map, on the checked postal code');
+  assert.match(t, /<script src="\/site-assets\/vendor\/leaflet\/leaflet\.js" defer><\/script><script src="\/site-assets\/delivery-map\.js" defer>/);
+  // no two place names on top of each other in the drawn map
+  const boxes = [...t.matchAll(/<text x="([\d.]+)" y="([\d.]+)" dominant-baseline="middle">([^<]+)<\/text>/g)].map(([, x, y, n]) => [+x - n.length * 4.5, +y - 10, +x + n.length * 4.5, +y + 10]);
+  assert.ok(boxes.length >= 5);
+  for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+    const [a, b] = [boxes[i], boxes[j]];
+    assert.ok(!(a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]), 'labels overlap');
+  }
+  const geo = await anon().get('/shop-api/delivery-map.geojson');
+  assert.equal(geo.status, 200); assert.match(geo.headers.get('content-type'), /geo\+json/);
+  const g = JSON.parse(geo.text);
+  assert.equal(g.type, 'FeatureCollection');
+  const delft = g.features.find((f) => f.properties.postcode === 2611);
+  assert.deepEqual(delft.properties, { postcode: 2611, area: 'Delft', active: true }); assert.equal(delft.geometry.type, 'MultiPolygon');
+  assert.ok(!g.features.some((f) => f.properties.postcode === 1012), 'only postal codes in a delivery area');
+  assert.equal((await anon().get('/site-assets/vendor/leaflet/leaflet.js')).status, 200);
+  assert.match((await anon().get('/privacy')).text, /achtergrondkaart rechtstreeks bij PDOK/);
   assert.match(t, /href="\/bezorgen\/den-haag">Bier bezorgen in Den Haag/);
   assert.match((await anon().get('/bezorgen?postcode=1012AB')).text, /Helaas, op 1012 AB bezorgen we nog niet/);
   t = (await anon().get('/bezorgen/delft')).text;

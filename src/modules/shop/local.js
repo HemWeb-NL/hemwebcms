@@ -284,15 +284,35 @@ function mapSvg(shapes, areas, { label = 'Delivery area', esc = (s) => s } = {})
   const d = (polys) => polys.map((rings) => rings.map((r) => 'M' + r.map(([x, y]) => px(x) + ' ' + py(y)).join('L') + 'Z').join('')).join('');
   const inBox = (polys) => polys.some((rings) => rings[0].some(([x, y]) => x >= minX && x <= maxX && y >= minY && y <= maxY));
   const around = Object.entries(shapes).filter(([pc, p]) => !inArea(+pc) && inBox(p)).map(([, p]) => `<path d="${d(p)}"/>`).join('');
-  // a label per area in the middle of its biggest part
-  const labels = [];
+  // a label per area in its middle; bigger areas first, a label that would overlap one already placed is left out
+  // (the name still shows when you point at the area)
+  const placed = [], labels = [];
+  const cands = [];
   for (const a of active) {
     const pts = ins.filter(([pc]) => inArea(+pc) === a).flatMap(([, p]) => p.map((r) => r[0])).flat();
     if (!pts.length) continue;
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-    labels.push(`<text x="${px(cx)}" y="${py(cy)}">${esc(a.name)}</text>`);
+    cands.push({ a, x: +px(cx), y: +py(cy), size: a.to - a.from });
+  }
+  cands.sort((p, q) => q.size - p.size);
+  for (const c of cands) {
+    const w = c.a.name.length * 9 + 8, hh = 20;
+    const box = [c.x - w / 2, c.y - hh / 2, c.x + w / 2, c.y + hh / 2];
+    if (placed.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+    placed.push(box);
+    labels.push(`<text x="${c.x}" y="${c.y}" dominant-baseline="middle">${esc(c.a.name)}</text>`);
   }
   return `<svg class="dmap" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"><g class="dmap__around">${around}</g><g class="dmap__in">${ins.map(([pc, p]) => `<path d="${d(p)}"><title>${pc} · ${esc(inArea(+pc).name)}</title></path>`).join('')}</g><g class="dmap__labels">${labels.join('')}</g></svg>`;
+}
+// the same areas as GeoJSON for the interactive map (Leaflet): every postal code in a delivery area, switched on or off
+function mapGeoJSON(shapes, areas) {
+  const list = (areas || []).slice().sort((a, b) => (b.active !== false) - (a.active !== false) || (a.to - a.from) - (b.to - b.from));
+  const features = [];
+  for (const [pcStr, polys] of Object.entries(shapes || {})) {
+    const pc = +pcStr, a = list.find((x) => pc >= x.from && pc <= x.to);
+    if (a) features.push({ type: 'Feature', properties: { postcode: pc, area: a.name, active: a.active !== false }, geometry: { type: 'MultiPolygon', coordinates: polys } });
+  }
+  return { type: 'FeatureCollection', features };
 }
 // the box around the areas' postal codes is not known before the shapes are; a site sets it once (Shop settings)
 const DEFAULT_BOX = '3.2,50.7,7.3,53.6'; // the Netherlands
@@ -301,5 +321,5 @@ module.exports = {
   DAYS, DAY_NAMES, normalizeHours, hasHours, openState, nextLabel, weekLines, rangesOn,
   normalizePostcode, formatPostcode, normalizeAreas, areaFor, areaNames,
   ageOn, splitStreet, lookupAddress, matchAddition, normAddition,
-  shapesFor, waitForShapes, mapSvg, DEFAULT_BOX, _cache: cache,
+  shapesFor, waitForShapes, mapSvg, mapGeoJSON, DEFAULT_BOX, _cache: cache,
 };

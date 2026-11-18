@@ -5,7 +5,7 @@
 // worker thread, so requests keep flowing), kept in DATA_DIR/cache/js and served from there. At start-up the
 // scripts on disk are done in the background, so visitors hardly ever wait.
 //   HEMWEB_OBFUSCATE=off   turns it off (it is off under NODE_ENV=test or development unless HEMWEB_OBFUSCATE=on)
-// Passed through untouched: third-party bundles (/admin/assets/vendor/, /socket.io/), generated data (/admin/i18n.js), files
+// Passed through untouched: third-party bundles (/admin/assets/vendor/, /site-assets/vendor/, /socket.io/), generated data (/admin/i18n.js), files
 // that are obfuscated already (the dist/ build), and anything the obfuscator cannot parse (logged once).
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +21,7 @@ const OPTIONS = {
   stringArray: true, stringArrayEncoding: ['base64'], stringArrayThreshold: 0.75, stringArrayRotate: true, stringArrayShuffle: true,
   stringArrayWrappersCount: 1, splitStrings: false, unicodeEscapeSequence: false, target: 'browser',
 };
-const SKIP = /^\/(admin\/assets\/vendor\/|admin\/i18n\.js$|socket\.io\/)/;
+const SKIP = /^\/(admin\/assets\/vendor\/|site-assets\/vendor\/|admin\/i18n\.js$|socket\.io\/)/;
 const MAX = 1.5 * 1024 * 1024;
 
 function enabled() {

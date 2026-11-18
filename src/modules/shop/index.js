@@ -411,6 +411,7 @@ module.exports = {
               : `<p class="dc-result is-bad" role="status">${t('Sorry, we do not deliver to {} yet.', h.esc(local.formatPostcode(pc)))}</p>`;
         }
         const names = local.areaNames(s.areas);
+        const focusArea = (pc && (local.areaFor(s.areas, pc) || {}).name) || (d.focus || '');
         const map = d.map ? local.mapSvg(local.shapesFor(s.map_box, config.DATA_DIR), s.areas, { label: t('Map of the delivery area'), esc: h.esc }) : '';
         return `<section class="sec b-dcheck" id="delivery-check"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
@@ -420,7 +421,7 @@ module.exports = {
     <button class="btn btn-red">${t('Check')}</button>
   </form>
   <div data-dc-result aria-live="polite">${result}</div>
-  ${map ? `<figure class="dmap-wrap">${map}<figcaption><span><i class="sw on"></i>${t('We deliver here')}</span><span class="dmap-credit">${t('Postal code areas: CBS / PDOK (CC BY 4.0)')}</span></figcaption></figure>` : d.map && edit ? `<p class="cms-ph">${t('The map appears once the map area is set and the postal code areas have been fetched (Shop → Delivery & opening hours).')}</p>` : ''}
+  ${map ? `<link rel="stylesheet" href="/site-assets/vendor/leaflet/leaflet.css"><figure class="dmap-wrap"><div class="dmap-live" data-dmap="/shop-api/delivery-map.geojson" data-focus="${h.esc(focusArea)}" data-postcode="${pc ? h.esc(pc.slice(0, 4)) : ''}" data-label="${h.esc(t('Map of the delivery area'))}">${map}</div><figcaption><span><i class="sw on"></i>${t('We deliver here')}</span><span class="dmap-credit">${t('Map: PDOK / Kadaster · postal code areas: CBS (CC BY 4.0)')}</span></figcaption></figure><script src="/site-assets/vendor/leaflet/leaflet.js" defer></script><script src="/site-assets/delivery-map.js" defer></script>` : d.map && edit ? `<p class="cms-ph">${t('The map appears once the map area is set and the postal code areas have been fetched (Shop → Delivery & opening hours).')}</p>` : ''}
   ${d.list !== false && names.length ? `<ul class="dc-places">${names.map((n) => `<li>${h.esc(n)}</li>`).join('')}</ul>` : ''}
 </div></section>`;
       },
@@ -764,6 +765,12 @@ module.exports = {
       const s = settings(), w = orderWindow(s), st = w.state, lang = siteLang();
       res.set('Cache-Control', 'no-store').json({ configured: st.configured, open: st.open, until: st.until, next: st.next, next_label: local.nextLabel(st.next, lang), today: st.today,
         ordering: { open: w.open, message: w.message }, week: local.weekLines(s.hours, lang) });
+    });
+    // the delivery area for the interactive map (the postal code areas themselves are public data from CBS)
+    shopApi.get('/delivery-map.geojson', (req, res) => {
+      const s = settings();
+      const shapes = s.map_box ? local.shapesFor(s.map_box, config.DATA_DIR) : null;
+      res.set('Cache-Control', 'public, max-age=600').type('application/geo+json').send(JSON.stringify(local.mapGeoJSON(shapes, s.areas)));
     });
     shopApi.get('/delivery', (req, res) => {
       const s = settings(), pc = local.normalizePostcode(req.query.postcode);

@@ -271,6 +271,14 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .dmap__in path { fill: rgba(var(--red-rgb), .55); stroke: var(--card); stroke-width: 1; }
 .dmap__in path:hover { fill: rgba(var(--red-rgb), .8); }
 .dmap__labels text { font: 700 17px var(--font, sans-serif); fill: var(--ink); text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 4px; pointer-events: none; }
+.dmap-live { position: relative; }
+.dmap-live.is-live + figcaption .dmap-credit { display: none; } /* the map shows its own credit */
+.dmap-leaflet { height: 30rem; max-height: 70vh; border-radius: var(--radius); background: var(--slab); z-index: 0; }
+.dmap-leaflet .leaflet-tooltip { font: .9rem/1.35 var(--font, sans-serif); }
+.dmap-leaflet .leaflet-control-attribution { font-size: .7rem; }
+.dmap-hint { position: absolute; left: 1rem; right: 1rem; bottom: 2.2rem; width: fit-content; z-index: 500; margin: 0 auto; padding: .35rem .8rem;
+  border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; font-size: .8rem; text-align: center; pointer-events: none; }
+@media (max-width: 640px) { .dmap-leaflet { height: 22rem; } }
 .dmap-wrap figcaption { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .6rem; margin-top: .5rem; font-size: .85rem; color: var(--muted); }
 .dmap-wrap .sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; background: rgba(var(--red-rgb), .55); margin-right: .35rem; vertical-align: -1px; }
 
