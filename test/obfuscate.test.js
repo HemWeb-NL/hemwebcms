@@ -64,7 +64,8 @@ test('obfuscation: a site\'s own module files too, and HEMWEB_OBFUSCATE=off serv
     try {
       await new Promise((r) => setTimeout(r, 1500));
       const r = await fetch(srv.base + '/mine/mine.js');
-      return r.status === 200 ? r.text() : `status ${r.status}`;
+      // read the whole body before the server is stopped in finally (else the download is cut off: "terminated")
+      return r.status === 200 ? await r.text() : `status ${r.status}`;
     } finally { await srv.stop(); }
   };
   const on = await run({ HEMWEB_OBFUSCATE: 'on' });
