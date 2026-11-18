@@ -43,7 +43,7 @@ function settings() {
     auto_check: s.auto_check !== false, auto_install: !!s.auto_install };
 }
 const publicSettings = () => { const s = settings(); const pk = s.key ? publicKey(s.key) : null; return { repo: s.repo, branch: s.branch, has_token: !!s.token, token_from_env: s.token_from_env, has_key: !!s.key, key_from_env: s.key_from_env, key_public: pk && pk.line, key_fingerprint: pk && pk.fingerprint, auto_check: s.auto_check, auto_install: s.auto_install }; };
-const { github, gitEnv, git, gh, sshUrl, isKey, normKey, publicKey, newKey, envKey } = require('./git');
+const { github, gitEnv, git, gh, sshUrl, isKey, normKey, publicKey, newKey, envKey, restoreNpmFiles } = require('./git');
 // the folder this CMS's code runs from (known for the source files: src/modules/updates)
 const CODE_DIR = path.basename(path.dirname(__dirname)) === 'modules' && path.basename(path.resolve(__dirname, '..', '..')) === 'src' ? path.resolve(__dirname, '..', '..', '..') : null;
 // 'external' (HEMWEB_CMS_EXTERNAL=1): whoever starts the CMS runs its code from another folder than the site
@@ -171,6 +171,8 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
       const cwd = m === 'git' ? config.ROOT : CODE_DIR;
       step('Updating the source (git pull)', 0.2);
       const before = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
+      // a package-lock.json that npm rewrote here would stop the pull
+      const restored = await restoreNpmFiles(cwd, { backupDir: path.join(config.DATA_DIR, 'package-backups'), log: add });
       const exact = sha && /^[0-9a-f]{7,40}$/.test(sha);
       // with a deploy key from the repository's address over SSH (the checkout's origin may be HTTPS)
       const from = s.key ? s.repo : 'origin';
@@ -179,7 +181,7 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
       if (exact && (await git(['merge', '--ff-only', sha], { cwd, log: add })).code !== 0) throw new Error('git could not move to ' + sha.slice(0, 10));
       const after = (await git(['rev-parse', 'HEAD'], { cwd })).out.trim();
       // the packages: only when they changed, and at the next start (a running server keeps them open on Windows)
-      const changed = before !== after && /(^|\n)(package\.json|package-lock\.json)\s*(\n|$)/.test((await git(['diff', '--name-only', before, after], { cwd })).out);
+      const changed = restored.length > 0 || (before !== after && /(^|\n)(package\.json|package-lock\.json)\s*(\n|$)/.test((await git(['diff', '--name-only', before, after], { cwd })).out));
       if (changed) {
         require('../../core/preflight').queue({ dir: cwd, args: ['install', '--ignore-scripts', '--no-audit', '--no-fund'], by, reason: 'CMS update' });
         step('The packages changed: they are installed when the server starts again', 0.9);

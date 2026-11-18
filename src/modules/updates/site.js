@@ -17,7 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
-const { err, github, git, gh, isKey, normKey, publicKey, newKey, envKey } = require('./git');
+const { err, github, git, gh, isKey, normKey, publicKey, newKey, envKey, restoreNpmFiles, NPM_FILES } = require('./git');
 
 const CMS_DIR = path.resolve(__dirname, '..', '..', '..');
 const config = () => require('../../core/config');
@@ -115,7 +115,10 @@ function update({ by, restart = true, sha = null } = {}) {
   if (!applies()) throw err(400, 'This website is not a git checkout of its own');
   newJob(by);
   (async () => {
-    const s = settings(), now = installed();
+    const s = settings();
+    // a package-lock.json that npm rewrote here is not a change of the website: git's version is used
+    const restored = await restoreNpmFiles(ROOT(), { backupDir: path.join(config().DATA_DIR, 'package-backups'), log: add });
+    const now = installed();
     if (now.dirty.length) throw new Error(`Files on the server have changes that are not in git (${now.dirty.slice(0, 8).join(', ')}${now.dirty.length > 8 ? ', …' : ''}): commit and push them, or undo them, and update again`);
     const prev = now.sha;
     step(`Downloading ${s.repo} (${s.branch})`, 0.1);
@@ -125,9 +128,12 @@ function update({ by, restart = true, sha = null } = {}) {
     const m = await git(['merge', '--ff-only', sha && /^[0-9a-f]{7,40}$/.test(sha) ? sha : 'FETCH_HEAD'], { cwd: ROOT(), log: add });
     if (m.code !== 0) throw new Error(`The server has commits that are not in ${s.branch}: not updated (push them first)`);
     const next = gitSync(['rev-parse', 'HEAD']);
-    if (next === prev) { step('Already up to date'); finish('done', { from: prev, to: next, nothing: true }); return; }
+    if (next === prev) {
+      if (restored.length) queueInstall(by, 'website update');
+      step('Already up to date'); finish('done', { from: prev, to: next, nothing: true }); return;
+    }
     add(`${prev.slice(0, 10)} → ${next.slice(0, 10)}\n`);
-    const deps = depsChanged(prev, next);
+    const deps = restored.length > 0 || depsChanged(prev, next);
     // the packages: at the next start, before anything loads them (a running server keeps them open on Windows)
     if (deps) { queueInstall(by, 'website update'); step('The packages changed: they are installed when the server starts again', 0.85); }
     else add('The packages did not change.\n');

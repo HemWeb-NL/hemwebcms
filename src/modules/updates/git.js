@@ -86,4 +86,25 @@ async function gh(pathname, token) {
   return r;
 }
 
-module.exports = { err, github, gitEnv, git, gh, sshUrl, isKey, normKey, publicKey, newKey, envKey, keyFile };
+// npm writes package-lock.json on the server (the install after an update, "Fix vulnerabilities", another npm
+// version), and git then refuses to pull over it. Before an update that copy is set aside (backupDir) and git's
+// version is put back; the packages are installed again afterwards. Returns the files that were put back.
+const NPM_FILES = /^(package-lock\.json|npm-shrinkwrap\.json)$/;
+async function restoreNpmFiles(cwd, { backupDir, log } = {}) {
+  const st = await git(['status', '--porcelain', '--untracked-files=no'], { cwd });
+  if (st.code !== 0) return [];
+  const files = st.out.split('\n').filter((l) => /^.M|^M./.test(l)).map((l) => l.slice(3).trim()).filter((f) => NPM_FILES.test(f));
+  const done = [];
+  for (const f of files) {
+    if (backupDir) {
+      try { fs.mkdirSync(backupDir, { recursive: true }); fs.copyFileSync(path.join(cwd, f), path.join(backupDir, `${f.replace(/\.json$/, '')}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`)); } catch { /* the copy is a courtesy */ }
+    }
+    if ((await git(['checkout', '--', f], { cwd })).code === 0) {
+      done.push(f);
+      if (log) log(`${f} was changed on this server by npm: ${backupDir ? 'a copy is kept in ' + backupDir + ', ' : ''}the version from git is used and the packages are installed again.\n`);
+    }
+  }
+  return done;
+}
+
+module.exports = { err, github, gitEnv, git, gh, sshUrl, isKey, normKey, publicKey, newKey, envKey, keyFile, restoreNpmFiles, NPM_FILES };
