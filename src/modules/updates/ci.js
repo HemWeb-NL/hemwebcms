@@ -110,9 +110,15 @@ function describe(plan) {
 
 /** What has an update: { site: { sha, message }, cms: { sha, message }, node: 'v…', npm: '…' }. */
 // force: also what was tested before ("Test the newest again")
+// A commit that failed is not tested again until a newer commit arrives, unless what it was tested with changed: the
+// website is tested on the CMS (and Node.js), the CMS on Node.js. When they failed together the cause may have been
+// the other one, so the commit is tested again once the CMS or Node.js was installed since, or along with a new CMS
+// commit or Node.js in the same round.
+const WITH = { site: ['cms', 'runtime'], cms: ['runtime'] };
 async function look(c, force) {
   const plan = {}, list = targets(), deploy = settings().deploy;
   const ok = (x) => x === 'pass' || x === 'warn';
+  const retry = {};
   for (const target of ['site', 'cms']) {
     if (!list.includes(target)) continue;
     const t = target === 'site' ? site() : cms(), name = target === 'site' ? 'Website' : 'HemWeb CMS';
@@ -122,9 +128,15 @@ async function look(c, force) {
     setState(target, { checked_at: now(), latest: sha, error: null });
     if (!sha || !ck.available) { c.log(`${name}: up to date${sha ? ` (${short(sha)})` : ''}\n`); continue; }
     const was = state()[target] || {};
-    // tested before: failed (not again until a newer commit), or passed and installed or not to be installed
-    if (!force && was.tested === sha && (!ok(was.status) || !deploy || was.deployed === sha)) { c.log(`${name}: ${short(sha)} was tested already (${ok(was.status) ? 'passed' : 'failed'})\n`); continue; }
-    c.log(`${name}: new commit ${short(sha)}${ck.latest.message ? ` · ${ck.latest.message}` : ''}\n`);
+    const since = !ok(was.status) && was.tested_at ? WITH[target].find((k) => (state()[k] || {}).deployed_at > was.tested_at) : null;
+    // tested before: failed (not again until a newer commit or a newer CMS / Node.js), or passed and installed or not to be installed
+    if (!force && was.tested === sha && !since && (!ok(was.status) || !deploy || was.deployed === sha)) {
+      if (!ok(was.status)) retry[target] = { sha, message: ck.latest.message || '', name };
+      c.log(`${name}: ${short(sha)} was tested already (${ok(was.status) ? 'passed' : 'failed'})\n`);
+      continue;
+    }
+    if (!force && was.tested === sha && since) c.log(`${name}: ${short(sha)} failed before; ${since === 'cms' ? 'the CMS' : 'Node.js'} was installed since, so it is tested again\n`);
+    else c.log(`${name}: new commit ${short(sha)}${ck.latest.message ? ` · ${ck.latest.message}` : ''}\n`);
     plan[target] = { sha, message: ck.latest.message || '', passed: was.tested === sha && ok(was.status) };
   }
   if (list.includes('runtime')) {
@@ -143,6 +155,13 @@ async function look(c, force) {
         else plan.npm = v.npm.latest;
       }
     } catch (e) { setState('runtime', { error: e.message, checked_at: now() }); c.log(`Node.js / npm: ${e.message}\n`); }
+  }
+  // a commit that failed is tried again together with a new version of what it is tested with
+  for (const target of ['site', 'cms']) {
+    const r = retry[target], by = r && WITH[target].find((k) => (k === 'runtime' ? plan.node : plan[k]));
+    if (!r || !by) continue;
+    c.log(`${r.name}: ${short(r.sha)} failed before; tested again with the new ${by === 'cms' ? 'CMS' : 'Node.js'}\n`);
+    plan[target] = { sha: r.sha, message: r.message, passed: false };
   }
   return plan;
 }
@@ -446,4 +465,4 @@ function start() {
 // console: the round that runs now, or the last one
 const status = () => ({ settings: settings(), state: state(), busy, targets: targets(), console: busy && con ? con : db.getSetting('ci_console', null) });
 
-module.exports = { start, poll, status, saveSettings, testAll, install };
+module.exports = { start, poll, status, saveSettings, testAll, install, look };
