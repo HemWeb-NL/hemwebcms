@@ -26,6 +26,12 @@ function contactDetails(site, d, h, edit, t = (x, ...a) => a.reduce((o, v) => o.
   if (show.includes('phone') && site.phone) out.push(row('phone', t('Phone'), `<a href="${h.esc(telHref(site.phone))}">${h.esc(site.phone)}</a>`));
   if (show.includes('address') && site.address) out.push(row('address', t('Address'), `<address>${lines(site.address).map(h.esc).join('<br>')}</address>`));
   if (show.includes('hours') && site.hours) out.push(row('hours', t('Opening hours'), `<p>${String(site.hours).trim().split(/\r?\n/).map(h.esc).join('<br>')}</p>`));
+  else if (show.includes('hours')) {
+    // no text under Settings: the shop's opening hours (Shop → Delivery & opening hours), when it has them
+    let week = [];
+    try { const shop = require('../shop'); week = shop.local.weekLines(shop.settings().hours, site.language); } catch { /* no shop */ }
+    if (week.length) out.push(row('hours', t('Opening hours'), `<p>${week.map((l) => `${h.esc(l.days)}: ${h.esc(l.hours)}`).join('<br>')}</p>`));
+  }
   if (show.includes('company') && (site.company_id || site.vat_id)) out.push(row('company', t('Company details'), `<p>${[site.company_id && t('CoC') + ' ' + h.esc(site.company_id), site.vat_id && t('VAT') + ' ' + h.esc(site.vat_id)].filter(Boolean).join('<br>')}</p>`));
   const name = show.includes('name') && site.name ? `<p class="b-contact__company">${h.esc(site.name)}</p>` : '';
   const btns = d.buttons && (site.email || site.phone) ? `<div class="actions">${site.email ? `<a class="btn btn-red" href="mailto:${h.esc(site.email)}">${t('Send an email')}</a>` : ''}${site.phone ? `<a class="btn btn-ghost-dark" href="${h.esc(telHref(site.phone))}">${t('Call {}', h.esc(site.phone))}</a>` : ''}</div>` : '';

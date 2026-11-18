@@ -7,6 +7,87 @@
   var eur = function (c) { return c == null ? '' : (c / 100).toFixed(2); };
   var cents = function (v) { return Math.round(parseFloat(String(v || '0').replace(',', '.')) * 100) || 0; };
 
+  // =========================== Delivery & opening hours (local selling) ===========================
+  var DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+  V['shop-local'] = { title: 'Delivery & opening hours', render: function (c) {
+    return App.api('GET', '/shop/settings').then(function (r) {
+      var s = r.settings, h = s.hours || { tz: 'Europe/Amsterdam', week: {}, exceptions: [] }, areas = (s.areas || []).slice();
+      App.setTitle('Delivery & opening hours', '<button class="btn btn-red" data-save>Save</button>');
+      var rangeInputs = function (list, attr) {
+        list = (list || []).slice(0, 2); while (list.length < 2) list.push(['', '']);
+        return list.slice(0, 2).map(function (x, i) { return '<span class="lh-range"><input type="time" ' + attr + ' data-i="' + i + '" data-p="0" value="' + esc(x[0] || '') + '" aria-label="' + esc(App.t('Opens')) + '"> – <input type="time" ' + attr + ' data-i="' + i + '" data-p="1" value="' + esc(x[1] || '') + '" aria-label="' + esc(App.t('Closes')) + '"></span>'; }).join('');
+      };
+      function exRow(x, i) {
+        return '<tr data-ex="' + i + '"><td><input type="date" data-exf="date" value="' + esc(x.date || '') + '"></td><td>' + rangeInputs(x.ranges, 'data-exr') + '</td><td><input data-exf="note" value="' + esc(x.note || '') + '" placeholder="' + esc(App.t('Christmas')) + '" maxlength="120"></td><td class="actions"><button type="button" class="btn btn-sm" data-del-ex="' + i + '" aria-label="' + esc(App.t('Remove')) + '">' + I('trash') + '</button></td></tr>';
+      }
+      function areaRow(a, i) {
+        return '<tr data-area="' + i + '"><td><input data-af="name" value="' + esc(a.name || '') + '" maxlength="80"></td><td><input data-af="from" inputmode="numeric" maxlength="4" value="' + esc(a.from || '') + '" style="width:5.5rem"></td><td><input data-af="to" inputmode="numeric" maxlength="4" value="' + esc(a.to || '') + '" style="width:5.5rem"></td><td><label class="check"><input type="checkbox" data-af="active"' + (a.active !== false ? ' checked' : '') + '> ' + esc(App.t('On')) + '</label></td><td class="actions"><button type="button" class="btn btn-sm" data-del-area="' + i + '" aria-label="' + esc(App.t('Remove')) + '">' + I('trash') + '</button></td></tr>';
+      }
+      c.innerHTML = '<div class="shop-local stack">' +
+        '<div class="card form"><h2>Opening hours</h2><p class="small muted">' + esc(App.t('Leave a day empty when you are closed. A time range may run past midnight, for example 20:00 – 02:00.')) + '</p>' +
+          '<table class="table lh-week"><tbody>' + DAYS.map(function (d) { return '<tr><th>' + esc(App.t(d[1])) + '</th><td>' + rangeInputs(h.week[d[0]], 'data-day="' + d[0] + '"') + '</td></tr>'; }).join('') + '</tbody></table>' +
+          '<label class="field"><span>Time zone</span><input data-k="tz" value="' + esc(h.tz || 'Europe/Amsterdam') + '"></label>' +
+          '<h3 class="ss-h">Different days</h3><p class="small muted">' + esc(App.t('Holidays and special days: no times means closed that day.')) + '</p>' +
+          '<table class="table"><thead><tr><th>Date</th><th>Times</th><th>Note</th><th></th></tr></thead><tbody id="lh-ex">' + (h.exceptions || []).map(exRow).join('') + '</tbody></table>' +
+          '<button type="button" class="btn btn-sm" id="lh-add-ex">' + I('plus') + 'Add a day</button>' +
+          '<h3 class="ss-h">Ordering</h3>' +
+          '<label class="check"><input type="checkbox" data-k="order_hours_only"' + (s.order_hours_only ? ' checked' : '') + '> ' + esc(App.t('Customers can only order while the shop is open')) + '</label>' +
+          '<p class="small muted">' + esc(App.t('Outside the opening hours visitors can still look around and fill their cart; the checkout says when they can order again.')) + '</p>' +
+          '<label class="field"><span>Text when closed (optional)</span><input data-k="closed_message" value="' + esc(s.closed_message || '') + '" maxlength="500" placeholder="' + esc(App.t('We are closed right now. You can order again tomorrow at 16:00.')) + '"></label>' +
+          '<p class="small" id="lh-now"></p></div>' +
+        '<div class="card form"><h2>Delivery area</h2><p class="small muted">' + esc(App.t('Postal code ranges (four digits) per place. When a smaller range lies inside a bigger one, its name wins.')) + '</p>' +
+          '<label class="check"><input type="checkbox" data-k="areas_only"' + (s.areas_only ? ' checked' : '') + '> ' + esc(App.t('Deliver only within these areas')) + '</label>' +
+          '<table class="table"><thead><tr><th>Place</th><th>From</th><th>To</th><th></th><th></th></tr></thead><tbody id="la-list">' + areas.map(areaRow).join('') + '</tbody></table>' +
+          '<button type="button" class="btn btn-sm" id="la-add">' + I('plus') + 'Add an area</button>' +
+          '<div class="row" style="gap:.5rem;margin-top:1rem;align-items:flex-end"><label class="field" style="margin:0"><span>Test a postal code</span><input id="la-test" placeholder="2611 AB" maxlength="8"></label><button type="button" class="btn" id="la-test-btn">Check</button><span id="la-test-out" class="small"></span></div>' +
+          '<label class="field"><span>Map area (west,south,east,north)</span><input data-k="map_box" value="' + esc(s.map_box || '') + '" placeholder="3.95,51.80,4.75,52.25"><small>' + esc(App.t('The postal code areas inside this box are fetched once from PDOK (CBS, CC BY 4.0) for the map in the Delivery check block.')) + '</small></label>' +
+          '<div id="la-map"></div></div>' +
+        '<div class="card form"><h2>Checkout</h2>' +
+          '<label class="field"><span>Minimum age (0 = none)</span><input data-k="min_age" inputmode="numeric" value="' + esc(s.min_age || 0) + '" style="max-width:6rem"><small>' + esc(App.t('With a minimum age, customers enter their date of birth and confirm they will show their ID at delivery.')) + '</small></label>' +
+          '<label class="check"><input type="checkbox" data-k="age_gate"' + (s.age_gate !== false ? ' checked' : '') + '> ' + esc(App.t('Ask visitors their age before they see the shop')) + '</label>' +
+          '<label class="field"><span>Text of the age question (optional)</span><input data-k="age_text" value="' + esc(s.age_text || '') + '" maxlength="500"></label>' +
+          '<label class="check"><input type="checkbox" data-k="address_lookup"' + (s.address_lookup ? ' checked' : '') + '> ' + esc(App.t('Look up Dutch addresses from the postal code and house number (PDOK)')) + '</label>' +
+          '<label class="check"><input type="checkbox" data-k="phone_required"' + (s.phone_required ? ' checked' : '') + '> ' + esc(App.t('A phone number is required')) + '</label></div>' +
+        '</div>';
+      var k = function (name) { return $('[data-k="' + name + '"]', c); };
+      var readRanges = function (root, attr) {
+        var out = [];
+        [0, 1].forEach(function (i) { var a = $('[' + attr + '][data-i="' + i + '"][data-p="0"]', root), b = $('[' + attr + '][data-i="' + i + '"][data-p="1"]', root); if (a && b && (a.value || b.value)) out.push([a.value, b.value]); });
+        return out;
+      };
+      function collect() {
+        var week = {};
+        DAYS.forEach(function (d) { week[d[0]] = readRanges(c, 'data-day="' + d[0] + '"'); });
+        var ex = $$('#lh-ex tr', c).map(function (tr) { return { date: $('[data-exf=date]', tr).value, note: $('[data-exf=note]', tr).value, ranges: readRanges(tr, 'data-exr') }; }).filter(function (x) { return x.date; });
+        areas = $$('#la-list tr', c).map(function (tr) { var g = function (f) { return $('[data-af="' + f + '"]', tr); }; return { name: g('name').value.trim(), from: g('from').value.trim(), to: g('to').value.trim(), active: g('active').checked }; }).filter(function (a) { return a.name || a.from; });
+        return { hours: { tz: k('tz').value.trim(), week: week, exceptions: ex }, areas: areas, order_hours_only: k('order_hours_only').checked, closed_message: k('closed_message').value,
+          areas_only: k('areas_only').checked, map_box: k('map_box').value, min_age: +k('min_age').value || 0, age_gate: k('age_gate').checked, age_text: k('age_text').value,
+          address_lookup: k('address_lookup').checked, phone_required: k('phone_required').checked };
+      }
+      function now() {
+        App.api('GET', '/shop/local/status').then(function (x) { $('#lh-now', c).innerHTML = x.configured ? (x.open ? chip('Open now', 'ok') + (x.until ? ' ' + esc(App.t('until {}', x.until)) : '') : chip('Closed now', 'red') + (x.next_label ? ' ' + esc(App.t('opens {}', x.next_label)) : '')) : ''; }).catch(function () {});
+      }
+      function map() {
+        var box = $('#la-map', c); if (!s.map_box) { box.innerHTML = ''; return; }
+        box.innerHTML = '<p class="small muted">' + esc(App.t('Loading the map…')) + '</p>';
+        App.api('GET', '/shop/local/map').then(function (x) { box.innerHTML = x.svg ? '<figure class="dmap-wrap">' + x.svg + '</figure>' : '<p class="small muted">' + esc(x.error || App.t('No postal code areas yet.')) + '</p>'; }).catch(function (e) { box.innerHTML = '<p class="small">' + esc(e.message) + '</p>'; });
+      }
+      $('#lh-add-ex', c).addEventListener('click', function () { var tb = $('#lh-ex', c); tb.insertAdjacentHTML('beforeend', exRow({ ranges: [] }, tb.children.length)); });
+      $('#la-add', c).addEventListener('click', function () { var tb = $('#la-list', c); tb.insertAdjacentHTML('beforeend', areaRow({ active: true }, tb.children.length)); $('tr:last-child input', tb).focus(); });
+      c.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-del-ex],[data-del-area]'); if (b) b.closest('tr').remove();
+      });
+      $('#la-test-btn', c).addEventListener('click', function () {
+        var out = $('#la-test-out', c);
+        App.api('GET', '/shop/local/check?postcode=' + encodeURIComponent($('#la-test', c).value)).then(function (x) { out.innerHTML = x.area ? chip(x.area, 'ok') : chip(App.t('Not in a delivery area'), 'red'); }).catch(function (e) { out.textContent = e.message; });
+      });
+      $('[data-save]').addEventListener('click', function (e) {
+        App.busy(e.currentTarget, App.api('PUT', '/shop/settings', collect()).then(function (x) { s = x.settings; App.toast('Saved'); now(); map(); }).catch(App.fail));
+      });
+      now(); map();
+    });
+  } };
+
   // =========================== Shop settings ===========================
   V['shop-settings'] = { title: 'Shop settings', render: function (c) {
     return App.api('GET', '/shop/settings').then(function (r) {

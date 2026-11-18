@@ -41,11 +41,12 @@ module.exports = {
   async create({ order, cart, cfg, mode, urls, lang, description, site }) {
     const cur = cart.currency || 'EUR';
     const items = cart.lines.map((l) => ({ name: String(l.name).slice(0, 127), quantity: String(l.qty), unit_amount: { currency_code: cur, value: decimal(l.unit_cents) } }));
+    if (cart.deposit_cents) items.push({ name: cart.deposit_label || 'Deposit', quantity: '1', unit_amount: { currency_code: cur, value: decimal(cart.deposit_cents) } });
     const body = {
       intent: 'CAPTURE',
       purchase_units: [{
         reference_id: order.number, invoice_id: order.number, custom_id: String(order.id), description: description.slice(0, 127),
-        amount: { currency_code: cur, value: decimal(cart.total_cents), breakdown: { item_total: { currency_code: cur, value: decimal(cart.subtotal_cents) }, shipping: { currency_code: cur, value: decimal(cart.shipping_cents) } } },
+        amount: { currency_code: cur, value: decimal(cart.total_cents), breakdown: { item_total: { currency_code: cur, value: decimal(cart.subtotal_cents + (cart.deposit_cents || 0)) }, shipping: { currency_code: cur, value: decimal(cart.shipping_cents) } } },
         items,
       }],
       payment_source: { paypal: { experience_context: {

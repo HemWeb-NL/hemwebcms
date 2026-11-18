@@ -23,6 +23,7 @@ function sessionForm({ order, cart, urls, lang, customer }) {
   f.set('payment_intent_data[description]', order.description || order.number);
   const cur = String(cart.currency || 'EUR').toLowerCase();
   const lines = cart.lines.map((l) => ({ name: l.name, cents: l.unit_cents, qty: l.qty }));
+  if (cart.deposit_cents) lines.push({ name: cart.deposit_label || 'Deposit', cents: cart.deposit_cents, qty: 1 });
   if (cart.shipping_cents) lines.push({ name: cart.shipping_label || 'Shipping', cents: cart.shipping_cents, qty: 1 });
   lines.forEach((l, i) => {
     f.set(`line_items[${i}][quantity]`, String(l.qty));

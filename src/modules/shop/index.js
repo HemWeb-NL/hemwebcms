@@ -13,6 +13,7 @@ const ui = require('../../core/ui-i18n');
 const pay = require('./payments');
 const customers = require('./customers');
 const ship = require('./shipping');
+const local = require('./local');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -25,10 +26,28 @@ const DEFAULTS = {
   pickup: false, pickup_label: '', pickup_address: '', pickup_note: '',
   accounts: true, guest_checkout: true,
   payments: {},
+  // local selling (./local.js): opening hours, delivery areas, minimum age, address lookup
+  hours: null, order_hours_only: false, closed_message: '',
+  areas: [], areas_only: false, map_box: '',
+  min_age: 0, age_gate: true, age_text: '',
+  address_lookup: false, phone_required: false,
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
 const countryList = (s) => String(s.countries || 'NL').split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
 const accountsOn = (s) => s.accounts !== false;
+// "now" for the opening hours; tests fix it with HEMWEB_TEST_NOW (only under NODE_ENV=test)
+const now = () => (process.env.NODE_ENV === 'test' && process.env.HEMWEB_TEST_NOW ? new Date(process.env.HEMWEB_TEST_NOW) : new Date());
+const hoursState = (s = settings()) => local.openState(s.hours, now());
+const siteLang = () => (db.getSetting('site', {}) || {}).language || 'en';
+// may customers order right now? → { open, message, next }
+function orderWindow(s = settings(), lang = siteLang()) {
+  const st = hoursState(s);
+  if (!s.order_hours_only || !st.configured || st.open) return { open: true, message: '', state: st };
+  const T = (x, ...a) => ui.t(lang, x, ...a);
+  const when = local.nextLabel(st.next, lang);
+  const message = s.closed_message || (when ? T('We are closed right now. You can order again {}.', when) : T('We are closed right now.'));
+  return { open: false, message, next: st.next, state: st };
+}
 
 const ORDER_STATUSES = ['pending_payment', 'paid', 'processing', 'shipped', 'completed', 'canceled', 'expired', 'failed', 'refunded'];
 const PAID = ['paid', 'processing', 'shipped', 'completed'];
@@ -50,17 +69,21 @@ function priceCart(items, s = settings(), { delivery = 'ship' } = {}) {
     const p = d.prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(+it.id);
     if (!p) continue;
     if (p.stock !== null && p.stock < qty) throw err(409, `Only ${p.stock} × "${p.name}" in stock`);
-    const vat = Math.round(p.price_cents * qty - (p.price_cents * qty) / (1 + p.vat_rate / 100));
-    lines.push({ id: p.id, name: p.name, slug: p.slug, image: p.image, qty, unit_cents: p.price_cents, total_cents: p.price_cents * qty, vat_rate: p.vat_rate, vat_cents: vat, stock: p.stock });
+    // a deposit (on bottles, crates, cans) is charged on top and follows the product's VAT rate
+    const dep = (p.deposit_cents || 0) * qty;
+    const vat = Math.round(p.price_cents * qty + dep - (p.price_cents * qty + dep) / (1 + p.vat_rate / 100));
+    lines.push({ id: p.id, name: p.name, slug: p.slug, image: p.image, qty, unit_cents: p.price_cents, total_cents: p.price_cents * qty, vat_rate: p.vat_rate, vat_cents: vat, stock: p.stock,
+      deposit_cents: p.deposit_cents || 0, deposit_total_cents: dep, units: p.units || null, unit_label: p.unit_label || '', compare_cents: p.compare_cents > p.price_cents ? p.compare_cents : null });
   }
   const subtotal = lines.reduce((a, l) => a + l.total_cents, 0);
+  const deposit = lines.reduce((a, l) => a + l.deposit_total_cents, 0);
   const pickup = delivery === 'pickup' && s.pickup;
   const point = !pickup && delivery === 'point' && !!ship.pointsProvider(s);
   const free = !!(s.free_shipping_from_cents && subtotal >= s.free_shipping_from_cents);
   const pc = ship.conf(s).points_cents;
   const shipping = !lines.length || pickup || free ? 0 : point ? (pc === null || pc === undefined ? s.shipping_cents : pc) : s.shipping_cents;
   const vat = lines.reduce((a, l) => a + l.vat_cents, 0) + Math.round(shipping - shipping / 1.21);
-  return { lines, subtotal_cents: subtotal, shipping_cents: shipping, vat_cents: vat, total_cents: subtotal + shipping, currency: s.currency,
+  return { lines, subtotal_cents: subtotal, deposit_cents: deposit, shipping_cents: shipping, vat_cents: vat, total_cents: subtotal + deposit + shipping, currency: s.currency,
     delivery: pickup ? 'pickup' : point ? 'point' : 'ship', free_shipping_from_cents: s.free_shipping_from_cents || 0,
     to_free_cents: !pickup && s.free_shipping_from_cents && !free ? s.free_shipping_from_cents - subtotal : 0 };
 }
@@ -115,7 +138,7 @@ function orderMailVars(o) {
   const base = (settings().public_url || (db.getSetting('site', {}) || {}).public_url || config.SITE_URL || `http://localhost:${config.PORT}`).replace(/\/$/, '');
   return {
     customer: o.customer,
-    order: { number: o.number, status: o.status, url: `${base}/order/${o.token}`, total: h.money(o.total_cents, o.currency), shipping: o.shipping_cents ? h.money(o.shipping_cents, o.currency) : 'Included',
+    order: { number: o.number, status: o.status, url: `${base}/order/${o.token}`, total: h.money(o.total_cents, o.currency), shipping: o.shipping_cents ? h.money(o.shipping_cents, o.currency) : 'Included', deposit: o.deposit_cents ? h.money(o.deposit_cents, o.currency) : '',
       vat: h.money(o.vat_cents, o.currency), items: o.items.map(l => ({ qty: l.qty, name: l.name, total: h.money(l.total_cents, o.currency) })) },
     point: o.point ? { name: o.point.name, address: `${o.point.street} ${o.point.number}, ${o.point.postal_code} ${o.point.city}`.trim() } : null,
     admin_url: `${base}/admin/#/orders/${o.id}`,
@@ -153,6 +176,15 @@ const STATUS_COPY = {
   refunded: ['Order refunded', 'This order has been refunded.'],
 };
 
+// "€ 1,87 per bottle · + € 3,90 deposit" under a price (units: bottles in a crate; unit_label: "bottle")
+function unitLine(p, h, t) {
+  const bits = [];
+  if (p.units > 1) bits.push(t('{} per {}', h.money(Math.round(p.price_cents / p.units)), h.esc(t(p.unit_label || 'item'))));
+  if (p.deposit_cents > 0) bits.push(t('+ {} deposit', h.money(p.deposit_cents)));
+  return bits.length ? `<small class="price-unit">${bits.join(' · ')}</small>` : '';
+}
+const CATALOG_SORTS = { manual: 'sort, id', newest: 'id DESC', price_asc: 'price_cents, id', price_desc: 'price_cents DESC, id', name: 'name COLLATE NOCASE, id', sale: 'CASE WHEN compare_cents > price_cents THEN 0 ELSE 1 END, (1.0 * price_cents / compare_cents), sort, id' };
+
 module.exports = {
   id: 'shop', name: 'Webshop', version: '1.2.0',
   description: 'Products, a step-by-step checkout, orders and customer accounts, with Mollie, Stripe, PayPal, Skrill or bank transfer.',
@@ -162,6 +194,7 @@ module.exports = {
     { id: 'products', label: 'Products', icon: 'box', perm: 'shop.products', order: 41 },
     { id: 'customers', label: 'Customers', icon: 'users', perm: 'shop.customers', order: 42 },
     { id: 'shop-settings', label: 'Shop settings', icon: 'card', perm: 'shop.settings', order: 43 },
+    { id: 'shop-local', label: 'Delivery & opening hours', icon: 'map', perm: 'shop.settings', order: 44 },
   ],
   // payment providers post their status messages from their own servers
   crossSiteAllowed: [/^\/shop-api\/pay\/[a-z]+\/webhook$/, /^\/shop-api\/ship\/[a-z]+\/webhook$/],
@@ -243,6 +276,17 @@ module.exports = {
         CREATE INDEX shipments_parcel ON shipments(provider, parcel_ref);
       `);
     },
+  }, {
+    id: 'shop_005_local', version: '1.12.0', order: 12, description: 'Webshop: deposit, units per package and brand on products; deposit on orders',
+    up(d) {
+      d.exec(`
+        ALTER TABLE products ADD COLUMN deposit_cents INTEGER;
+        ALTER TABLE products ADD COLUMN units INTEGER;
+        ALTER TABLE products ADD COLUMN unit_label TEXT NOT NULL DEFAULT '';
+        ALTER TABLE products ADD COLUMN brand TEXT NOT NULL DEFAULT '';
+        ALTER TABLE orders ADD COLUMN deposit_cents INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
   }],
 
   blocks: {
@@ -255,6 +299,7 @@ module.exports = {
         { name: 'category', type: 'text', label: 'Category (when showing one category)' },
         { name: 'sort', type: 'select', label: 'Order', options: [['manual', 'As sorted under Products'], ['newest', 'Newest first'], ['price_asc', 'Price, low to high'], ['price_desc', 'Price, high to low'], ['name', 'Name A–Z']], default: 'manual' },
         { name: 'limit', type: 'number', label: 'How many products (0 = all)', default: 0 },
+        { name: 'filters', type: 'checkbox', label: 'Visitors can search, filter by category and sort' },
         ...blocks.COLLECTION_FIELDS(),
         { name: 'ratio', type: 'select', label: 'Image shape', options: [['landscape', 'Landscape 4:3'], ['square', 'Square'], ['portrait', 'Portrait 3:4'], ['wide', 'Wide 16:9']], default: 'landscape' },
         { name: 'show', type: 'checks', label: 'Show', options: [['image', 'Image'], ['summary', 'Short description'], ['price', 'Price'], ['button', 'Add-to-cart button'], ['badge', 'Sale / sold out labels'], ['category', 'Category']], default: ['image', 'summary', 'price', 'button', 'badge'] },
@@ -262,14 +307,34 @@ module.exports = {
         { name: 'more', type: 'link', label: 'Button below the products, e.g. “View all”' },
       ],
       defaults: { title: 'Shop', limit: 0, source: 'all', sort: 'manual', ratio: 'landscape', show: ['image', 'summary', 'price', 'button', 'badge'], button_text: 'Add to cart' },
-      render(d, { f, h, t }) {
+      render(d, ctx) {
+        const { f, h, t } = ctx;
         const lim = Math.max(0, Math.min(100, +d.limit || 0));
         const where = ['active = 1'], args = [];
         if (d.source === 'featured') where.push('featured = 1');
         if (d.source === 'sale') where.push('compare_cents > price_cents');
         if (d.source === 'category' && d.category) { where.push('lower(category) = lower(?)'); args.push(String(d.category).trim()); }
-        const order = { newest: 'id DESC', price_asc: 'price_cents, id', price_desc: 'price_cents DESC, id', name: 'name COLLATE NOCASE, id' }[d.sort] || 'sort, id';
+        // search, category and sorting chosen by the visitor (?q=…&cat=…&sort=…), not while editing
+        const q = d.filters && !ctx.edit && ctx.req && ctx.req.query ? ctx.req.query : {};
+        const fq = String(q.q || '').trim().slice(0, 60), fcat = String(q.cat || '').trim().slice(0, 80), fsort = CATALOG_SORTS[q.sort] && q.sort !== 'manual' ? String(q.sort) : '';
+        const cats = d.filters ? db.get().prepare(`SELECT category, COUNT(*) n FROM products WHERE ${where.join(' AND ')} AND category != '' GROUP BY lower(category) ORDER BY MIN(sort), category`).all(...args) : [];
+        if (fq) { where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')"); const like = '%' + fq.replace(/[\\%_]/g, (m) => '\\' + m) + '%'; args.push(like, like, like, like); }
+        if (fcat) { where.push('lower(category) = lower(?)'); args.push(fcat); }
+        const order = CATALOG_SORTS[fsort || d.sort] || 'sort, id';
         const list = db.get().prepare(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY ${order} ${lim ? 'LIMIT ' + lim : ''}`).all(...args);
+        const bar = d.filters ? (() => {
+          const base = (ctx.path || '') + '';
+          const link = (extra) => { const u = new URLSearchParams(); if (fq) u.set('q', fq); if (fsort) u.set('sort', fsort); for (const [k, v] of Object.entries(extra)) { if (v) u.set(k, v); else u.delete(k); } const x = u.toString(); return h.esc(base + (x ? '?' + x : '') + '#products'); };
+          const sorts = [['manual', t('Popular')], ['price_asc', t('Price, low to high')], ['price_desc', t('Price, high to low')], ['name', t('Name A–Z')], ['sale', t('Offers first')]];
+          return `<form class="shop-filter" method="get" action="${h.esc(base)}#products" role="search">
+    <label class="shop-filter__q"><span class="sr">${t('Search')}</span><input type="search" name="q" value="${h.esc(fq)}" placeholder="${t('Search by name or brand')}" maxlength="60"></label>
+    ${fcat ? `<input type="hidden" name="cat" value="${h.esc(fcat)}">` : ''}
+    <label class="shop-filter__sort"><span class="sr">${t('Sort')}</span><select name="sort" data-autosubmit>${sorts.map(([v, l]) => `<option value="${v}"${(fsort || 'manual') === v ? ' selected' : ''}>${h.esc(l)}</option>`).join('')}</select></label>
+    <button class="btn btn-ghost-dark btn-sm">${t('Search')}</button>
+  </form>
+  ${cats.length > 1 ? `<nav class="shop-cats" aria-label="${t('Categories')}"><a href="${link({ cat: '' })}"${!fcat ? ' aria-current="true"' : ''}>${t('All')}</a>${cats.map((c) => `<a href="${link({ cat: c.category })}"${fcat.toLowerCase() === c.category.toLowerCase() ? ' aria-current="true"' : ''}>${h.esc(c.category)} <small>${c.n}</small></a>`).join('')}</nav>` : ''}
+  ${fq || fcat ? `<p class="shop-filter__count">${t('{} products', list.length)}${fq ? ' · ' + t('for “{}”', h.esc(fq)) : ''} · <a href="${h.esc(base)}#products">${t('Show all')}</a></p>` : ''}`;
+        })() : '';
         const show = Array.isArray(d.show) ? d.show : ['image', 'summary', 'price', 'button', 'badge'];
         const on = (k) => show.includes(k);
         const cards = list.map(p => {
@@ -280,22 +345,105 @@ module.exports = {
       ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
       <h3><a href="/product/${h.esc(p.slug)}">${h.esc(p.name)}</a></h3>
       ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
-      ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}</span>` : '<span></span>'}
+      ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}${unitLine(p, h, t)}</span>` : '<span></span>'}
       ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : `<span class="badge">${t('Sold out')}</span>`) : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || t('Add to cart'))}</button>`) : ''}</div>` : ''}
     </article>`;
         });
+        // "Only products on sale" without any offers: nothing to show on the site (the editor keeps the block visible)
+        if (!cards.length && d.source === 'sale' && !ctx.edit && !fq && !fcat) return '';
         const ratio = ['square', 'portrait', 'wide'].includes(d.ratio) ? d.ratio : 'landscape';
-        return `<section class="sec b-products ratio-${ratio}"><div class="wrap">
+        return `<section class="sec b-products ratio-${ratio}"${d.filters ? ' id="products"' : ''}><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
-  ${cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Products'), t }) : `<p>${t('No products yet.')}</p>`}
+  ${bar}
+  ${cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Products'), t }) : `<p>${fq || fcat ? t('No products found.') : t('No products yet.')}</p>`}
   ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${h.esc(d.more.label || t('View all'))}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
+</div></section>`;
+      },
+    },
+
+    opening_hours: {
+      label: 'Opening hours', icon: 'calendar', group: 'Shop', description: 'The shop’s opening hours, with “open now” or when it opens again',
+      fields: [
+        { name: 'title', type: 'text', label: 'Heading' },
+        { name: 'lead', type: 'textarea', label: 'Intro' },
+        { name: 'status', type: 'checkbox', label: 'Show whether the shop is open now', default: true },
+      ],
+      defaults: { title: 'Opening hours', status: true },
+      render(d, { f, h, t, lang, edit }) {
+        const s = settings();
+        const lines = local.weekLines(s.hours, lang);
+        if (!lines.length) return edit ? `<section class="sec"><div class="wrap"><p class="cms-ph">${t('Set the opening hours under Shop → Delivery & opening hours.')}</p></div></section>` : '';
+        const st = hoursState(s);
+        const badge = d.status === false ? '' : st.open
+          ? `<p class="hours-now is-open"><i></i>${st.until ? t('Open now, until {}', st.until) : t('Open now')}</p>`
+          : `<p class="hours-now is-closed"><i></i>${st.next ? t('Closed now · opens {}', local.nextLabel(st.next, lang)) : t('Closed now')}</p>`;
+        const soon = (s.hours.exceptions || []).filter((x) => x.date >= new Date(now().getTime() - 864e5).toISOString().slice(0, 10)).slice(0, 6);
+        return `<section class="sec b-hours"><div class="wrap">
+  ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
+  ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
+  <div class="card hours-card">${badge}
+    <dl class="hours-list">${lines.map((l) => `<div${l.closed ? ' class="is-closed"' : ''}><dt>${h.esc(l.days)}</dt><dd>${h.esc(l.hours)}</dd></div>`).join('')}</dl>
+    ${soon.length ? `<h3 class="hours-ex">${t('Different opening hours')}</h3><dl class="hours-list">${soon.map((x) => `<div><dt>${h.esc(x.date.split('-').reverse().join('-'))}${x.note ? ' · ' + h.esc(x.note) : ''}</dt><dd>${x.ranges.length ? x.ranges.map(([a, b]) => `${a}–${b}`).join(', ') : t('closed')}</dd></div>`).join('')}</dl>` : ''}
+  </div>
+</div></section>`;
+      },
+    },
+
+    delivery_check: {
+      label: 'Delivery check', icon: 'pin', group: 'Shop', description: '“Do we deliver to you?”: visitors check their postal code against the delivery areas',
+      fields: [
+        { name: 'title', type: 'text', label: 'Heading' },
+        { name: 'lead', type: 'textarea', label: 'Intro' },
+        { name: 'list', type: 'checkbox', label: 'List the places we deliver to', default: true },
+        { name: 'map', type: 'checkbox', label: 'Show the map of the delivery area' },
+      ],
+      defaults: { title: 'Do we deliver to you?', lead: 'Enter your postal code and see straight away.', list: true, map: false },
+      render(d, { f, h, t, req, path: here, edit }) {
+        const s = settings();
+        const q = !edit && req && req.query ? req.query : {};
+        const pc = q.postcode !== undefined ? local.normalizePostcode(q.postcode) : null;
+        let result = '';
+        if (q.postcode !== undefined) {
+          const area = pc && local.areaFor(s.areas, pc);
+          result = !pc ? `<p class="dc-result is-bad" role="status">${t('Enter a postal code like 2611 AB')}</p>`
+            : area || !s.areas_only ? `<p class="dc-result is-ok" role="status">${t('Good news: we deliver to {}', h.esc(local.formatPostcode(pc)) + (area ? ' (' + h.esc(area.name) + ')' : ''))}</p>`
+              : `<p class="dc-result is-bad" role="status">${t('Sorry, we do not deliver to {} yet.', h.esc(local.formatPostcode(pc)))}</p>`;
+        }
+        const names = local.areaNames(s.areas);
+        const map = d.map ? local.mapSvg(local.shapesFor(s.map_box, config.DATA_DIR), s.areas, { label: t('Map of the delivery area'), esc: h.esc }) : '';
+        return `<section class="sec b-dcheck" id="delivery-check"><div class="wrap">
+  ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
+  ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
+  <form class="dc-form" method="get" action="${h.esc(here || '')}#delivery-check" data-delivery-check>
+    <label><span class="sr">${t('Postal code')}</span><input name="postcode" value="${h.esc(pc ? local.formatPostcode(pc) : String(q.postcode || '').slice(0, 10))}" placeholder="2611 AB" autocomplete="postal-code" maxlength="8" required></label>
+    <button class="btn btn-red">${t('Check')}</button>
+  </form>
+  <div data-dc-result aria-live="polite">${result}</div>
+  ${map ? `<figure class="dmap-wrap">${map}<figcaption><span><i class="sw on"></i>${t('We deliver here')}</span><span class="dmap-credit">${t('Postal code areas: CBS / PDOK (CC BY 4.0)')}</span></figcaption></figure>` : d.map && edit ? `<p class="cms-ph">${t('The map appears once the map area is set and the postal code areas have been fetched (Shop → Delivery & opening hours).')}</p>` : ''}
+  ${d.list !== false && names.length ? `<ul class="dc-places">${names.map((n) => `<li>${h.esc(n)}</li>`).join('')}</ul>` : ''}
 </div></section>`;
       },
     },
   },
 
-  settings, priceCart, applyPayment, refresh, countryList,
+  settings, priceCart, applyPayment, refresh, countryList, orderWindow, hoursState, unitLine, local,
+
+  // the age question over every page (minimum age set): shown by shop.js until the visitor answers yes
+  pageFoot(ctx) {
+    const s = settings();
+    if (!(s.min_age > 0) || s.age_gate === false || ctx.edit) return '';
+    const t = ctx.t, n = s.min_age;
+    return `<div class="age-gate" data-age-gate hidden role="dialog" aria-modal="true" aria-labelledby="age-gate-q">
+  <div class="age-gate__box card">
+    <span class="age-badge" aria-hidden="true">${n}+</span>
+    <p class="age-gate__q" id="age-gate-q">${t('Are you {} or older?', n)}</p>
+    <p>${ctx.esc(s.age_text || t('This shop sells alcohol. You must be {} or older to visit it.', n))}</p>
+    <div class="actions"><button type="button" class="btn btn-red" data-age-yes>${t('Yes, I am {} or older', n)}</button><button type="button" class="btn btn-ghost-dark" data-age-no>${t('No')}</button></div>
+    <p class="age-gate__no" data-age-sorry hidden>${t('Sorry, you cannot visit this shop yet.')}</p>
+  </div>
+</div>`;
+  },
 
   setup({ app, api, io, gate, render, live }) {
     const d = () => db.get();
@@ -341,12 +489,46 @@ module.exports = {
         if (b.provider && typeof b.provider === 'object') next_ = pay.save(next_, String(b.provider.id), b.provider);
         if (Array.isArray(b.provider_order)) next_ = pay.save(next_, 'mollie', { order: b.provider_order });
         if (b.shipping && typeof b.shipping === 'object') next_ = ship.save(next_, b.shipping);
+        // local selling
+        if (b.hours !== undefined) next_.hours = b.hours ? local.normalizeHours(b.hours) : null;
+        if (b.areas !== undefined) next_.areas = local.normalizeAreas(b.areas);
+        for (const k of ['order_hours_only', 'areas_only', 'age_gate', 'address_lookup', 'phone_required']) if (b[k] !== undefined) next_[k] = !!b[k];
+        if (b.min_age !== undefined) next_.min_age = Math.max(0, Math.min(25, parseInt(b.min_age, 10) || 0));
+        for (const k of ['closed_message', 'age_text']) if (b[k] !== undefined) next_[k] = String(b[k]).trim().slice(0, 500);
+        if (b.map_box !== undefined) {
+          const box = String(b.map_box || '').replace(/\s+/g, '');
+          if (box && !/^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$/.test(box)) throw err(400, 'Map area: four numbers, west,south,east,north (for example 3.95,51.80,4.75,52.25)');
+          next_.map_box = box;
+        }
+        if (next_.areas_only && !next_.areas.some((a) => a.active)) throw err(400, 'Add at least one delivery area before delivering only within them');
         if (next_.mode === 'live' && next_.checkout_enabled && pay.available(next_).length === 0 && cur.mode !== 'live') {
           throw err(400, 'Add the live details of at least one payment method before switching to live mode');
         }
         db.setSetting('shop', next_);
         res.json({ settings: publicSettings(req) });
       } catch (e) { next(e); }
+    });
+
+    // local selling: the state right now, a postal code against the areas, the map of the delivery area
+    api.get('/shop/local/status', gate, rbac.requirePerm('shop.settings'), (req, res) => {
+      const st = hoursState(), lang = req.user && req.user.ui_lang ? req.user.ui_lang : siteLang();
+      res.json({ ...st, next_label: local.nextLabel(st.next, lang) });
+    });
+    api.get('/shop/local/check', gate, rbac.requirePerm('shop.settings'), (req, res, next) => {
+      try {
+        const pc = local.normalizePostcode(req.query.postcode);
+        if (!pc) throw err(400, 'Enter a postal code like 2611 AB');
+        const a = local.areaFor(settings().areas, pc);
+        res.json({ postcode: local.formatPostcode(pc), area: a ? a.name : null });
+      } catch (e) { next(e); }
+    });
+    api.get('/shop/local/map', gate, rbac.requirePerm('shop.settings'), async (req, res) => {
+      const s = settings();
+      if (!s.map_box) return res.json({ svg: '', error: 'Set the map area first' });
+      let shapes = local.shapesFor(s.map_box, config.DATA_DIR);
+      if (!shapes) { await local.waitForShapes(); shapes = local.shapesFor(s.map_box, config.DATA_DIR); }
+      const svg = local.mapSvg(shapes, s.areas, { label: 'Delivery area', esc: h.esc });
+      res.json({ svg, error: shapes ? (svg ? '' : 'No postal code areas of the delivery areas lie inside the map area') : 'The postal code areas could not be fetched from PDOK' });
     });
 
     // Checks a provider's details for test or live (Mollie also lists its switched-on payment methods)
@@ -380,6 +562,10 @@ module.exports = {
         category: String(b.category ?? cur.category ?? '').trim().slice(0, 80), featured: (b.featured ?? cur.featured ?? false) ? 1 : 0,
         weight_grams: (() => { const v = b.weight_grams !== undefined ? b.weight_grams : cur.weight_grams; const n = Math.round(Number(v)); return v === null || v === '' || v === undefined || !Number.isFinite(n) || n <= 0 ? null : Math.min(n, 70000); })(),
         compare_cents: (() => { const v = b.compare_cents !== undefined ? b.compare_cents : cur.compare_cents; const n = Math.round(Number(v)); return v === null || v === '' || !Number.isFinite(n) || n <= 0 ? null : n; })(),
+        deposit_cents: (() => { const v = b.deposit_cents !== undefined ? b.deposit_cents : cur.deposit_cents; const n = Math.round(Number(v)); return v === null || v === '' || v === undefined || !Number.isFinite(n) || n <= 0 ? null : Math.min(n, 100000); })(),
+        units: (() => { const v = b.units !== undefined ? b.units : cur.units; const n = parseInt(v, 10); return !Number.isFinite(n) || n <= 1 ? null : Math.min(n, 1000); })(),
+        unit_label: String(b.unit_label ?? cur.unit_label ?? '').trim().slice(0, 30),
+        brand: String(b.brand ?? cur.brand ?? '').trim().slice(0, 80),
       };
     };
 
@@ -387,8 +573,8 @@ module.exports = {
       try {
         const p = productInput(req.body);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) p.slug += '-' + crypto.randomBytes(2).toString('hex');
-        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents, weight_grams)
-          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents, @weight_grams)`).run(p);
+        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents, weight_grams, deposit_cents, units, unit_label, brand)
+          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents, @weight_grams, @deposit_cents, @units, @unit_label, @brand)`).run(p);
         res.status(201).json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid)) });
       } catch (e) { next(e); }
     });
@@ -400,7 +586,7 @@ module.exports = {
         const p = productInput(req.body, cur);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, cur.id)) throw err(409, 'Another product already uses this URL');
         d().prepare(`UPDATE products SET slug=@slug, name=@name, summary=@summary, description=@description, price_cents=@price_cents,
-          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, weight_grams=@weight_grams, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
+          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, weight_grams=@weight_grams, deposit_cents=@deposit_cents, units=@units, unit_label=@unit_label, brand=@brand, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
         res.json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(cur.id)) });
       } catch (e) { next(e); }
     });
@@ -566,12 +752,79 @@ module.exports = {
     shopApi.use(express.urlencoded({ extended: false, limit: '10kb' }));
 
     shipments.pointRoutes(shopApi, countryList);
-    shopApi.post('/cart', (req, res, next) => { try { res.json(priceCart(req.body.items, settings(), { delivery: req.body.delivery })); } catch (e) { next(e); } });
+    shopApi.post('/cart', (req, res, next) => {
+      try {
+        const s = settings(), w = orderWindow(s);
+        res.json({ ...priceCart(req.body.items, s, { delivery: req.body.delivery }), ordering: { open: w.open, message: w.message } });
+      } catch (e) { next(e); }
+    });
+
+    // ---- local selling: opening hours, delivery areas, address lookup ----
+    shopApi.get('/hours', (req, res) => {
+      const s = settings(), w = orderWindow(s), st = w.state, lang = siteLang();
+      res.set('Cache-Control', 'no-store').json({ configured: st.configured, open: st.open, until: st.until, next: st.next, next_label: local.nextLabel(st.next, lang), today: st.today,
+        ordering: { open: w.open, message: w.message }, week: local.weekLines(s.hours, lang) });
+    });
+    shopApi.get('/delivery', (req, res) => {
+      const s = settings(), pc = local.normalizePostcode(req.query.postcode);
+      if (!pc) return res.status(400).json({ error: T('Enter a postal code like 2611 AB') });
+      const area = local.areaFor(s.areas, pc);
+      res.json({ postcode: local.formatPostcode(pc), delivers: !s.areas_only || !!area, area: area ? area.name : null });
+    });
+    shopApi.get('/address', async (req, res, next) => {
+      try {
+        const s = settings();
+        if (!s.address_lookup) return res.status(404).json({ error: 'Not found' });
+        const t = security.throttle('address:' + req.ip, 60, 10 * 60 * 1000);
+        if (t.blocked) throw err(429, T('Too many requests. Please try again later.'));
+        t.hit();
+        const pc = local.normalizePostcode(req.query.postcode), nr = parseInt(req.query.number, 10);
+        if (!pc) throw err(400, T('Enter a postal code like 2611 AB'));
+        if (!(nr > 0)) throw err(400, T('Enter your house number'));
+        const area = local.areaFor(s.areas, pc);
+        let a;
+        try { a = await local.lookupAddress(pc, nr); } catch (e) { return res.json({ postcode: local.formatPostcode(pc), reachable: false, delivers: !s.areas_only || !!area, area: area ? area.name : null }); }
+        res.json({ postcode: local.formatPostcode(pc), reachable: true, found: a.found, street: a.street || '', city: a.city || '', additions: a.additions, delivers: !s.areas_only || !!area, area: area ? area.name : null });
+      } catch (e) { next(e); }
+    });
+    // the extra rules of local selling, checked at checkout (customer is cleaned already)
+    async function checkLocal(body, customer, delivery, s) {
+      if (s.phone_required && !customer.phone) throw err(400, T('Enter your phone number, for the delivery'));
+      if (s.min_age > 0) {
+        const age = local.ageOn(customer.birthdate, now());
+        if (age === null) throw err(400, T('Enter your date of birth'));
+        if (age < s.min_age) throw err(403, T('You must be {} or older to order.', s.min_age));
+        if (!body.id_check) throw err(400, T('Confirm that you will show your ID at delivery'));
+      }
+      if (delivery !== 'ship') return;
+      const nl = (customer.country || 'NL') === 'NL';
+      if (nl && (s.areas_only || s.address_lookup)) {
+        const pc = local.normalizePostcode(customer.postal_code);
+        if (!pc) throw err(400, T('Enter a postal code like 2611 AB'));
+        customer.postal_code = local.formatPostcode(pc);
+      }
+      if (s.areas_only) {
+        const area = local.areaFor(s.areas, customer.postal_code);
+        if (!area || (customer.country || 'NL') !== 'NL') throw err(400, T('We do not deliver to postal code {} yet.', customer.postal_code));
+        customer.area = area.name;
+      }
+      if (s.address_lookup && nl) {
+        const parts = local.splitStreet(customer.street);
+        if (!parts.number) throw err(400, T('Enter your street and house number'));
+        let a = null;
+        try { a = await local.lookupAddress(customer.postal_code, parts.number); } catch { a = null; } // the address service is down: trust the customer
+        if (a && !a.found) throw err(400, T('We cannot find this address. Check the postal code and house number.'));
+        if (a && a.additions.length && !(a.additions.length === 1 && a.additions[0] === '') && !local.matchAddition(a.additions, parts.addition))
+          throw err(400, T('Choose the addition of your house number: {}', a.additions.map((x) => x || '–').join(', ')));
+        if (a) { customer.street = `${a.street} ${parts.number}${parts.addition ? (/^\d/.test(parts.addition) ? '-' : '') + parts.addition.toUpperCase() : ''}`; customer.city = a.city; }
+      }
+    }
 
     const cleanCustomer = (c, delivery, s) => {
       const customer = {};
       for (const k of ['name', 'email', 'phone', 'street', 'postal_code', 'city', 'country']) customer[k] = String((c && c[k]) || '').trim().slice(0, 150);
       customer.email = customer.email.toLowerCase();
+      if (s.min_age > 0) customer.birthdate = /^\d{4}-\d{2}-\d{2}$/.test(String(c && c.birthdate)) ? c.birthdate : '';
       if (!customer.name) throw err(400, 'Enter your name');
       if (!customers.EMAIL.test(customer.email)) throw err(400, 'Enter a valid email address');
       if (delivery === 'ship') {
@@ -586,6 +839,8 @@ module.exports = {
       try {
         const s = settings();
         if (!s.checkout_enabled) throw err(503, 'Checkout is closed at the moment');
+        const win = orderWindow(s);
+        if (!win.open) throw err(403, win.message);
         const t = security.throttle('checkout:' + req.ip, 20, 10 * 60 * 1000);
         if (t.blocked) throw err(429, 'Too many attempts, please wait a few minutes');
         t.hit();
@@ -594,6 +849,7 @@ module.exports = {
         let me = accountsOn(s) ? customers.current(req) : null;
         const customer = cleanCustomer(req.body.customer, delivery, s);
         if (me) customer.email = me.email; // orders of an account go to its own address
+        await checkLocal(req.body, customer, delivery, s);
         // an account made during checkout (guest checkout, "create an account")
         if (!me && accountsOn(s) && req.body.create_account) {
           const c = await customers.create({ email: customer.email, name: customer.name, phone: customer.phone, password: req.body.password, marketing: !!req.body.marketing });
@@ -614,9 +870,9 @@ module.exports = {
         const year = new Date().getFullYear();
         const seq = d().prepare('SELECT COUNT(*) + 1 n FROM orders WHERE number LIKE ?').get(`${s.order_prefix}-${year}-%`).n;
         const number = `${s.order_prefix}-${year}-${String(seq).padStart(4, '0')}`;
-        const r = d().prepare(`INSERT INTO orders (number, token, status, customer, items, note, subtotal_cents, shipping_cents, vat_cents, total_cents, currency, payment_mode, payment_provider, delivery, customer_id)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(number, token, 'pending_payment', JSON.stringify(customer), JSON.stringify(cart.lines.map(({ stock, ...l }) => l)),
-          String(req.body.note || '').slice(0, 1000), cart.subtotal_cents, cart.shipping_cents, cart.vat_cents, cart.total_cents, cart.currency, s.mode, provider.id, delivery, me ? me.id : null);
+        const r = d().prepare(`INSERT INTO orders (number, token, status, customer, items, note, subtotal_cents, shipping_cents, vat_cents, total_cents, currency, payment_mode, payment_provider, delivery, customer_id, deposit_cents)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(number, token, 'pending_payment', JSON.stringify(customer), JSON.stringify(cart.lines.map(({ stock, ...l }) => l)),
+          String(req.body.note || '').slice(0, 1000), cart.subtotal_cents, cart.shipping_cents, cart.vat_cents, cart.total_cents, cart.currency, s.mode, provider.id, delivery, me ? me.id : null, cart.deposit_cents || 0);
         const orderId = r.lastInsertRowid;
         if (point) d().prepare('UPDATE orders SET pickup_point = ? WHERE id = ?').run(JSON.stringify(point), orderId);
         event(orderId, 'created', `Order placed by ${customer.email}${me ? ' (account)' : ''} · ${provider.name} · ${delivery === 'pickup' ? 'pick-up' : point ? 'pick-up point ' + point.name + ' (' + point.carrier + ')' : 'delivery'}`);
@@ -633,7 +889,7 @@ module.exports = {
         const lang = String((db.getSetting('site', {}) || {}).language || 'en').slice(0, 2);
         let payment;
         try {
-          payment = await provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping' },
+          payment = await provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit') },
             cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer, description: s.description.replace('{number}', number).slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
         } catch (e) {
           d().prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(orderId);
@@ -798,22 +1054,34 @@ module.exports = {
     app.get('/product/:slug', gate, (req, res, next) => {
       const p = d().prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug);
       if (!p) return next();
-      const html = `<section class="page-head"><div class="wrap"><h1>${h.esc(p.name)}</h1></div></section>
+      const sale = p.compare_cents > p.price_cents;
+      const base = baseUrl(req);
+      const abs = (u) => (/^https?:\/\//.test(u) ? u : base + u);
+      // structured data for search engines (price, stock, brand)
+      const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.summary || undefined, sku: String(p.id), image: p.image ? abs(p.image) : undefined, category: p.category || undefined,
+        brand: p.brand ? { '@type': 'Brand', name: p.brand } : undefined,
+        offers: { '@type': 'Offer', url: base + '/product/' + p.slug, priceCurrency: settings().currency || 'EUR', price: (p.price_cents / 100).toFixed(2), availability: p.stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock' } };
+      const html = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
+<section class="page-head"><div class="wrap">${p.category ? `<p class="eyebrow">${h.esc(p.category)}</p>` : ''}<h1>${h.esc(p.name)}</h1></div></section>
 <section class="sec"><div class="wrap product-detail">
-  <figure class="product-detail__img">${p.image ? h.img(p.image, p.name) : '<span class="product__ph"></span>'}</figure>
+  <figure class="product-detail__img">${p.image ? h.img(p.image, p.name) : '<span class="product__ph"></span>'}${sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : ''}</figure>
   <div class="product-detail__info">
+    ${p.brand ? `<p class="product__brand">${h.esc(p.brand)}</p>` : ''}
     <p class="lead">${h.esc(p.summary)}</p>
-    <p class="price price-lg">${h.money(p.price_cents)}${p.compare_cents > p.price_cents ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>${T('incl. {}% VAT', p.vat_rate)}</small></p>
+    <p class="price price-lg">${h.money(p.price_cents)}${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>${T('incl. {}% VAT', p.vat_rate)}</small></p>
+    ${unitLine(p, h, T) ? `<p class="price-unit-lg">${unitLine(p, h, T)}</p>` : ''}
+    ${sale ? `<p class="price-save">${T('You save {}', h.money(p.compare_cents - p.price_cents))}</p>` : ''}
     ${p.stock === 0 ? `<p class="badge">${T('Sold out')}</p>` : `<div class="actions"><button class="btn btn-red" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${T('Add to cart')}</button><a class="btn btn-ghost-dark" href="/cart">${T('View cart')}</a></div>`}
     <div class="prose">${security.sanitizeHtml(p.description)}</div>
   </div>
 </div></section>`;
-      render.custom(req, res, { title: p.name, description: p.summary, html });
+      render.custom(req, res, { title: p.name, description: p.summary || p.name, html, extra: { og: { type: 'product', image: p.image ? abs(p.image) : '' } } });
     });
 
     app.get('/cart', gate, (req, res) => {
       const s = settings();
-      render.custom(req, res, { title: T('Cart'), html: pages.checkout({ s, T, h, customer: accountsOn(s) ? customers.current(req) : null, providers: pay.available(s), social: accountsOn(s) ? require('../auth').enabledProviders() : [], lang: (db.getSetting('site', {}) || {}).language || 'en',
+      const w = orderWindow(s);
+      render.custom(req, res, { title: T('Cart'), html: pages.checkout({ s, T, h, ordering: { open: w.open, message: w.message }, customer: accountsOn(s) ? customers.current(req) : null, providers: pay.available(s), social: accountsOn(s) ? require('../auth').enabledProviders() : [], lang: (db.getSetting('site', {}) || {}).language || 'en',
         points: ship.pointsProvider(s) ? { label: ship.conf(s).points_label || T('Pick-up point'), cents: shipments.pointCents(s), carriers: ship.pointCarriers(s) } : null }), noindex: true });
     });
 

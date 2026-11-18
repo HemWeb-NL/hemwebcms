@@ -20,7 +20,7 @@ const socialButtons = (social, T, h, next) => social.length ? `<div class="acct-
 const STEPS = [['cart', 'Cart'], ['details', 'Details'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['review', 'Check and pay']];
 
 // ---------- checkout ----------
-function checkout({ s, T, h, customer, providers, social, lang, points }) {
+function checkout({ s, T, h, customer, providers, social, lang, points, ordering = { open: true, message: '' } }) {
   const countries = require('./index').countryList(s);
   const cfg = {
     currency: s.currency, mode: s.mode, open: !!s.checkout_enabled, terms: s.terms_url || '',
@@ -29,7 +29,11 @@ function checkout({ s, T, h, customer, providers, social, lang, points }) {
     providers, accounts: s.accounts !== false, guest: s.guest_checkout !== false,
     customer: customer ? { name: customer.name, email: customer.email, phone: customer.phone || '', addresses: db.json.parse(customer.addresses, []) } : null,
     countries, points: points || null,
+    // local selling (./local.js)
+    ordering, min_age: s.min_age || 0, phone_required: !!s.phone_required, lookup: !!s.address_lookup, areas_only: !!s.areas_only,
   };
+  const lookup = cfg.lookup;
+  const maxBirth = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - (cfg.min_age || 0)); return d.toISOString().slice(0, 10); })();
   const field = (name, label, attrs = '', cls = '') => `<label class="ck-field${cls ? ' ' + cls : ''}"><span>${label}</span><input name="${name}" ${attrs}><small class="ck-err" data-err="${name}"></small></label>`;
   const steps = STEPS.map(([id, label], i) => `<li data-step-tab="${id}"><button type="button" data-goto="${id}" disabled><span class="ck-num">${i + 1}</span><span class="ck-label">${T(label)}</span></button></li>`).join('');
   return `<section class="page-head ck-head"><div class="wrap"><h1>${T('Checkout')}</h1></div></section>
@@ -41,6 +45,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points }) {
       <h2 id="ck-h-cart">${T('Your cart')}</h2>
       <div class="ck-lines" data-cart-lines><p>${T('Loading…')}</p></div>
       <div class="ck-free" data-free hidden></div>
+      <p class="ck-closed" data-closed role="status"${ordering.open ? ' hidden' : ''}>${h.esc(ordering.message)}</p>
       <div class="ck-actions"><a class="btn btn-ghost-dark" href="/">${T('Continue shopping')}</a><button type="button" class="btn btn-red" data-next ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? T('Checkout') : T('Checkout is closed')}</button></div>
     </section>
 
@@ -63,7 +68,8 @@ function checkout({ s, T, h, customer, providers, social, lang, points }) {
         <div class="grid2">
           ${field('email', T('Email'), 'type="email" autocomplete="email" required', 'span2')}
           ${field('name', T('Name'), 'autocomplete="name" required')}
-          ${field('phone', T('Phone (optional)'), 'type="tel" autocomplete="tel"')}
+          ${field('phone', cfg.phone_required ? T('Phone (for the delivery)') : T('Phone (optional)'), `type="tel" autocomplete="tel"${cfg.phone_required ? ' required' : ''}`)}
+          ${cfg.min_age ? field('birthdate', T('Date of birth'), `type="date" autocomplete="bday" required max="${maxBirth}" min="1900-01-01"`, 'span2') + `<p class="note span2 ck-age-note">${T('We only sell to customers of {} and older. Keep your ID ready at delivery.', cfg.min_age)}</p>` : ''}
         </div>
         <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red">${T('Continue')}</button></div>
       </form>
@@ -79,12 +85,23 @@ function checkout({ s, T, h, customer, providers, social, lang, points }) {
         </div>
         <div data-address>
           <label class="ck-field" data-saved-wrap hidden><span>${T('Saved addresses')}</span><select data-saved></select></label>
+          ${lookup ? `<div class="grid3 ck-lookup" data-lookup>
+            ${field('postal_code', T('Postal code'), 'autocomplete="postal-code" required placeholder="2611 AB" maxlength="8"')}
+            ${field('house_number', T('House number'), 'inputmode="numeric" autocomplete="off" required maxlength="5"')}
+            ${field('house_addition', T('Addition'), 'autocomplete="off" maxlength="6"')}
+          </div>
+          <p class="ck-lookup-msg" data-lookup-msg aria-live="polite"></p>
           <div class="grid2">
+            ${field('street_name', T('Street'), 'autocomplete="address-line1" required')}
+            ${field('city', T('City'), 'autocomplete="address-level2" required')}
+            <input type="hidden" name="street"><input type="hidden" name="country" value="${h.esc(countries[0] || 'NL')}">
+          </div>` : `<div class="grid2">
             ${field('street', T('Street and number'), 'autocomplete="street-address" required', 'span2')}
             ${field('postal_code', T('Postal code'), 'autocomplete="postal-code" required')}
             ${field('city', T('City'), 'autocomplete="address-level2" required')}
             <label class="ck-field span2"><span>${T('Country')}</span><select name="country" autocomplete="country">${countryOptions(countries, lang, countries[0])}</select></label>
-          </div>
+          </div>`}
+          ${cfg.areas_only ? `<p class="note ck-area" data-area-msg></p>` : ''}
         </div>
         ${cfg.points ? `<div class="ck-points" data-points hidden>
           <div class="ck-points__search">
@@ -121,6 +138,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points }) {
           <div data-create-fields hidden>${field('password', T('Choose a password (at least 8 characters)'), 'type="password" autocomplete="new-password" minlength="8"')}
           <label class="check"><input type="checkbox" name="marketing"> ${T('Send me news and offers now and then')}</label></div>
         </div>` : ''}
+        ${cfg.min_age ? `<label class="check ck-idcheck"><input type="checkbox" name="id_check"> ${T('I am {} or older and will show my ID at delivery', cfg.min_age)}</label><p class="ck-err" data-err="id_check"></p>` : ''}
         ${s.terms_url ? `<label class="check ck-terms"><input type="checkbox" name="terms"> ${T('I accept the')} <a href="${h.esc(s.terms_url)}" target="_blank" rel="noopener">${T('terms and conditions')}</a></label><p class="ck-err" data-err="terms"></p>` : ''}
         <p class="form-error" data-error hidden></p>
         <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red ck-pay" data-pay>${T('Pay')}</button></div>
@@ -165,6 +183,7 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
   ${pickup && ok ? `<div class="card"><h2>${h.esc(pickup.pickup_label || T('Pick up'))}</h2>${pickup.pickup_address ? `<p>${h.esc(pickup.pickup_address)}</p>` : ''}${pickup.pickup_note ? `<p class="note">${h.esc(pickup.pickup_note)}</p>` : ''}</div>` : ''}
   <div class="card order-summary">
     ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${h.money(l.total_cents, o.currency)}</span></div>`).join('')}
+    ${o.deposit_cents ? `<div class="line"><span>${T('Deposit')}</span><span>${h.money(o.deposit_cents, o.currency)}</span></div>` : ''}
     <div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>
     <div class="line total"><span>${T('Total')}</span><span>${h.money(o.total_cents, o.currency)}</span></div>
     <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}${provider ? ' · ' + h.esc(T(provider.name)) : ''}</p>

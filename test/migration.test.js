@@ -44,14 +44,14 @@ test('a 1.0.0 site (old content format, old roles) is backed up and migrated to 
 
   const srv = await startServer({ HEMWEB_NO_SEED: '1' }, { dataDir });
   try {
-    assert.match(srv.log(), /Upgraded site from 1\.0\.0 to 1\.11\.0/);
+    assert.match(srv.log(), /Upgraded site from 1\.0\.0 to 1\.12\.0/);
     // a backup of the 1.0.0 database was made before migrating
     const backups = fs.readdirSync(path.join(dataDir, 'backups'));
-    assert.ok(backups.some(f => /^cms-1\.0\.0-to-1\.11\.0-/.test(f)), backups.join());
+    assert.ok(backups.some(f => /^cms-1\.0\.0-to-1\.12\.0-/.test(f)), backups.join());
 
     const c = client(srv.base); await c.login();
     const sys = (await c.get('/admin/api/system')).json;
-    assert.equal(sys.siteVersion, '1.11.0'); assert.equal(sys.createdWith, '1.0.0'); assert.equal(sys.pending.length, 0);
+    assert.equal(sys.siteVersion, '1.12.0'); assert.equal(sys.createdWith, '1.0.0'); assert.equal(sys.pending.length, 0);
 
     // content converted to the new block format
     const pages = (await c.get('/admin/api/pages')).json.tree;
@@ -78,13 +78,13 @@ test('a 1.0.0 site (old content format, old roles) is backed up and migrated to 
   } finally { await srv.stop(); }
 });
 
-test('a 1.2.0 site gets only the 1.3.0 – 1.11.0 migrations', async () => {
+test('a 1.2.0 site gets only the 1.3.0 – 1.12.0 migrations', async () => {
   const dataDir = makeSite('1.2.0', (d) => {
     d.prepare("INSERT INTO pages (slug, title, status, draft, published) VALUES ('home','Home','published','[]','[]')").run();
   });
   const srv = await startServer({ HEMWEB_NO_SEED: '1' }, { dataDir });
   try {
-    assert.match(srv.log(), /Upgraded site from 1\.2\.0 to 1\.11\.0 \(21 migrations\)/);
+    assert.match(srv.log(), /Upgraded site from 1\.2\.0 to 1\.12\.0 \(22 migrations\)/);
   } finally { await srv.stop(); }
 });
 
