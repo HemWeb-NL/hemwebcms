@@ -11,7 +11,7 @@ const { startServer, client, tmpDir, TARGET, wait } = require('./helpers');
 const BUILD = `const fs = require('fs'); const path = require('path');
 const d = path.join(__dirname, '..', 'dist'); fs.rmSync(d, { recursive: true, force: true });
 const w = (f, s) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), s); };
-w('server.js', "require('http').createServer((q, r) => r.end('new cms')).listen(process.env.PORT, '127.0.0.1', () => console.log('Hemweb CMS 99.0.0 running on http://localhost:' + process.env.PORT));");
+w('server.js', "require('http').createServer((q, r) => r.end('new cms')).listen(process.env.PORT, '127.0.0.1', () => console.log('HemWeb CMS 99.0.0 running on http://localhost:' + process.env.PORT));");
 w('package.json', JSON.stringify({ name: 'hemwebcms', version: '99.0.0', dependencies: {} }));
 w('themes/hemweb/theme.js', 'module.exports = { name: "new theme" };');
 w('modules/README.txt', 'modules');
@@ -63,7 +63,7 @@ test('CMS update: check, build, trial start, install on restart, data kept, rest
 
   // next start: the new files go in place before anything loads, then the CMS restarts
   const r1 = await runOnce(env);
-  assert.equal(r1.code, 1, r1.out); assert.match(r1.out, /\[update\] installing Hemweb CMS 99\.0\.0/);
+  assert.equal(r1.code, 1, r1.out); assert.match(r1.out, /\[update\] installing HemWeb CMS 99\.0\.0/);
   assert.match(fs.readFileSync(path.join(root, 'server.js'), 'utf8'), /new cms/);
   assert.match(fs.readFileSync(path.join(root, 'themes', 'hemweb', 'theme.js'), 'utf8'), /new theme/);
   assert.ok(fs.existsSync(path.join(dataDir, 'cms.sqlite')), 'the data is kept');
@@ -84,7 +84,7 @@ test('CMS update: check, build, trial start, install on restart, data kept, rest
     assert.equal(await exited, 1);
   } finally { if (srv.child.exitCode === null) await srv.stop(); }
   const r2 = await runOnce(env);
-  assert.equal(r2.code, 1, r2.out); assert.match(r2.out, /putting Hemweb CMS .* back/);
+  assert.equal(r2.code, 1, r2.out); assert.match(r2.out, /putting HemWeb CMS .* back/);
   assert.equal(fs.existsSync(path.join(root, 'server.js')), false, 'the files the update added are gone');
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'themes', 'hemweb', 'theme.js'), 'utf8'), /new theme/, 'the old theme is back');
 });

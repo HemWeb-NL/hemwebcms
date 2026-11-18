@@ -194,7 +194,7 @@ async function compose(a, req) {
   const files = req.files || [];
   let total = files.reduce((n, f) => n + f.size, 0);
   const attachments = files.map((f) => ({ filename: String(f.originalname || 'attachment').replace(/[\r\n"]/g, ' ').slice(0, 200), content: f.buffer, contentType: f.mimetype || 'application/octet-stream' }));
-  const headers = { 'X-Mailer': `Hemweb CMS ${config.CMS_VERSION} Webmail` };
+  const headers = { 'X-Mailer': `HemWeb CMS ${config.CMS_VERSION} Webmail` };
   // replying: thread headers; forwarding or a draft: the original's attachments that were kept
   if (b.reply_uid && b.reply_folder) {
     try {
@@ -216,6 +216,18 @@ async function compose(a, req) {
     html: html || undefined, text: html ? M.toText(html) : '',
     attachments, headers, date: new Date(),
   };
+}
+
+// a mailbox for a user, made by the CMS itself (the setup wizard on a HemWeb server connects the mailboxes it created)
+function addAccount(ownerId, body) {
+  const a = clean(body || {});
+  const cols = [...FIELDS, 'imap_pass', 'smtp_pass'];
+  const id = d().prepare(`INSERT INTO webmail_accounts (owner_id, shared_with, ${cols.join(', ')}) VALUES (?, '[]', ${cols.map(() => '?').join(', ')})`)
+    .run(+ownerId, ...cols.map((k) => a[k] ?? '')).lastInsertRowid;
+  const row = load(id);
+  // watched like the others (not in the test runs, unless asked); otherwise from the next start
+  if (process.env.HEMWEB_WEBMAIL_NO_WATCH !== '1' && (process.env.NODE_ENV !== 'test' || process.env.HEMWEB_WEBMAIL_WATCH === '1')) { try { imap.watch(row, onNew); } catch { /* from the next start */ } }
+  return id;
 }
 
 // ---------- module ----------
@@ -242,6 +254,7 @@ module.exports = {
       `);
     },
   }],
+  addAccount,
   stats: () => { try { return { mailboxes: d().prepare('SELECT COUNT(*) n FROM webmail_accounts').get().n }; } catch { return { mailboxes: 0 }; } },
 
   setup({ api, io: socketIo, gate }) {

@@ -93,8 +93,8 @@ test('automatic updates: a new CMS and a new website are tested together and ins
     assert.equal(run.suite_name, 'Automatic updates: everything together');
     assert.deepEqual(run.results.results.map((x) => [x.group, x.name, x.status]), [['CMS · Cms', 'the CMS works', 'pass'], ['Website · Site', 'the site works on the new CMS', 'pass']]);
     const titles = st.console.sections.map((x) => x.title);
-    assert.deepEqual(titles.map((t) => t.replace(/[0-9a-f]{7}/g, 'x')), ['Looking for updates', 'Hemweb CMS: downloading x', 'Hemweb CMS: packages', 'Website: downloading x', 'Website: packages',
-      'Tests: Hemweb CMS x', 'Tests: website x on CMS x', 'Installing the website x', 'Installing the CMS x', 'Restarting']);
+    assert.deepEqual(titles.map((t) => t.replace(/[0-9a-f]{7}/g, 'x')), ['Looking for updates', 'HemWeb CMS: downloading x', 'HemWeb CMS: packages', 'Website: downloading x', 'Website: packages',
+      'Tests: HemWeb CMS x', 'Tests: website x on CMS x', 'Installing the website x', 'Installing the CMS x', 'Restarting']);
     assert.ok(st.console.sections.every((x) => x.status === 'ok'), JSON.stringify(st.console.sections.map((x) => [x.title, x.status])));
     assert.match(st.console.sections[0].text, /To test and install together: website [0-9a-f]{7}, CMS [0-9a-f]{7}/);
     assert.match(st.console.sections[5].text, /✓ Cms › the CMS works/);

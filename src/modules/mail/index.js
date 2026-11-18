@@ -29,7 +29,7 @@ function transporter(s = settings()) {
 
 function siteVars() {
   const site = db.getSetting('site', {}) || {};
-  return { name: site.name || 'Hemweb CMS', email: site.email || '', phone: site.phone || '', address: site.address || '', url: (site.public_url || config.SITE_URL || `http://localhost:${config.PORT}`).replace(/\/$/, '') };
+  return { name: site.name || 'HemWeb CMS', email: site.email || '', phone: site.phone || '', address: site.address || '', url: (site.public_url || config.SITE_URL || `http://localhost:${config.PORT}`).replace(/\/$/, '') };
 }
 
 function loadTemplate(where, v) {
@@ -65,7 +65,7 @@ async function send(key, to, vars = {}, opts = {}) {
     if (!emailOk(fromEmail)) throw new Error('Set a valid sender address under Mail → SMTP settings');
     const info = await tr.sendMail({
       from: { name: s.from_name || all.site.name, address: fromEmail }, to, subject, html, text: T.toText(html),
-      replyTo: opts.replyTo || s.reply_to || undefined, headers: { 'X-Mailer': `Hemweb CMS ${config.CMS_VERSION}` },
+      replyTo: opts.replyTo || s.reply_to || undefined, headers: { 'X-Mailer': `HemWeb CMS ${config.CMS_VERSION}` },
     });
     log({ ...entry, status: 'sent', messageId: info.messageId });
     return { status: 'sent', messageId: info.messageId };
@@ -117,7 +117,7 @@ const SEED = [
   { key: 'test', name: 'Test message', description: 'Used by "Send test mail" in the SMTP settings.',
     subject: 'Test mail from {{site.name}}', preheader: 'Your mail settings work.', variables: [], sample: {},
     blocks: [header, { type: 'heading', data: { text: 'It works!' } },
-      { type: 'text', data: { html: '<p>This test message was sent by Hemweb CMS. Your SMTP settings are correct.</p>' } }, footer] },
+      { type: 'text', data: { html: '<p>This test message was sent by HemWeb CMS. Your SMTP settings are correct.</p>' } }, footer] },
 ];
 
 module.exports = {

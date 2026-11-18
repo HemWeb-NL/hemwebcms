@@ -104,7 +104,7 @@ test('mail templates: variables, visual designer preview, test send, log', async
   const created = (await admin.post('/admin/api/mail/templates', { name: 'Newsletter', subject: 'Hello {{site.name}}' })).json.template;
   const sent = await admin.post(`/admin/api/mail/templates/${created.id}/send-test`, { to: 'me@example.com' });
   assert.equal(sent.json.status, 'sent');
-  assert.ok(smtp.messages.some(m => subjectOf(m.raw) === 'Hello Hemweb Demo'));
+  assert.ok(smtp.messages.some(m => subjectOf(m.raw) === 'Hello HemWeb Demo'));
   assert.equal((await admin.del(`/admin/api/mail/templates/${tpl.id}`)).status, 400, 'system templates cannot be deleted');
   const log = (await admin.get('/admin/api/mail/log')).json.log;
   assert.ok(log.filter(l => l.status === 'sent').length >= 3);

@@ -1,4 +1,4 @@
-// Hemweb CMS admin core: API, live collaboration client, forms, router, shell, sign-in.
+// HemWeb CMS admin core: API, live collaboration client, forms, router, shell, sign-in.
 (function () {
   'use strict';
   var App = window.App = { views: {}, csrf: null, user: null, boot: null, socket: null };
@@ -28,6 +28,7 @@
     lock: 'M5 11h14v10H5zM8 11V8a4 4 0 0 1 8 0v3', chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2', palette: 'M12 22a10 10 0 1 1 10-10c0 2.5-2 3-3.5 3H16a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 22zM7.5 11.5h.01M10.5 7.5h.01M15.5 8.5h.01', history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3', link: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1',
     inbox: 'M22 12h-6l-2 3h-4l-2-3H2M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z', bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0',
     external: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3', download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3', check: 'M20 6L9 17l-5-5', map: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01',
+    video: 'M3 6h13v12H3zM16 10l5-3v10l-5-3z', music: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', play: 'M7 4l13 8-13 8z', film: 'M3 3h18v18H3zM7 3v18M17 3v18M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4',
     sparkle: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z', alert: 'M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01'
   };
   App.icon = function (n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || P.file) + '"/></svg>'; };
@@ -386,7 +387,7 @@
       topTools();
     }
     var groups = { AI: ['assistant'], Insights: ['analytics'], Content: ['pages', 'navigation', 'fixed', 'media', 'themes'], Shop: ['orders', 'products', 'shop-settings'], Mail: ['mail-templates', 'mail-log', 'mail-settings'], Admin: ['users', 'roles', 'login-providers', 'security', 'tests', 'settings', 'system'] };
-    var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b translate="no">' + esc(App.boot.site.name || 'Hemweb CMS') + '</b><small>Hemweb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
+    var secs = App.boot.sections, html = '<a class="side-brand" href="#/"><img src="/admin/assets/logo.svg" alt=""><span><b translate="no">' + esc(App.boot.site.name || 'HemWeb CMS') + '</b><small>HemWeb CMS ' + esc(App.boot.version) + '</small></span></a><nav>';
     html += '<a class="nav' + (active === 'dashboard' ? ' on' : '') + '" href="' + (App.boot.home ? '#/dashboard' : '#/') + '">' + App.icon('home') + (App.boot.home ? 'CMS dashboard' : 'Dashboard') + '</a>';
     // a module's section: its own view (#/<id>) or one of its server-rendered screens (#/s/<module><screen>)
     var hrefOf = function (s) { return s.frame ? '#/f' + s.frame : s.screen ? '#/s/' + s.module + s.screen : '#/' + s.id; };
@@ -559,7 +560,7 @@
   function showLogin(message) {
     runLeave();
     var app = $('#app');
-    app.innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>Hemweb CMS</strong><span>Sign in to manage your website</span></div>' + App.langSwitch() + '</div>' +
+    app.innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>HemWeb CMS</strong><span>Sign in to manage your website</span></div>' + App.langSwitch() + '</div>' +
       (message ? '<p class="unsaved-note" style="margin-bottom:1rem">' + esc(message) + '</p>' : '') +
       '<div id="providers"></div><form class="form" id="login-form" hidden><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="username" required></label>' +
       '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>' +
@@ -628,7 +629,7 @@
   // the link from the "forgotten password" e-mail: choose a new password, then sign in with it
   function showReset(token) {
     runLeave();
-    $('#app').innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>Hemweb CMS</strong><span>Choose a new password</span></div></div>' +
+    $('#app').innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>HemWeb CMS</strong><span>Choose a new password</span></div></div>' +
       '<form class="form" id="reset-form"><label class="field"><span>New password</span><input name="password" type="password" autocomplete="new-password" minlength="10" required autofocus></label>' +
       '<label class="field"><span>Repeat new password</span><input name="again" type="password" autocomplete="new-password" required></label>' +
       '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="reset-err"></p><button class="btn btn-red" style="min-height:2.8rem">Save password</button>' +
@@ -690,25 +691,54 @@
   App.start = start;
 
   // ---------- media picker (used by the editor and forms) ----------
-  App.pickMedia = function () {
+  // kind: 'image' (default), 'video', 'audio' or 'subtitles'; resolves with the address of the chosen file, or null
+  var PICK = {
+    image: { title: 'Choose an image', drop: 'Drop images here or', accept: 'image/*', none: 'No images yet.' },
+    video: { title: 'Choose a video', drop: 'Drop a video here (mp4, webm, mov) or', accept: 'video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.m4v,.webm,.ogv,.mov', none: 'No videos yet.' },
+    audio: { title: 'Choose a sound file', drop: 'Drop music or audio here (mp3, m4a, ogg, wav, flac) or', accept: 'audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.weba', none: 'No music or audio yet.' },
+    subtitles: { title: 'Choose subtitles', drop: 'Drop a subtitles file (.vtt) here or', accept: '.vtt,text/vtt', none: 'No subtitles yet.' },
+  };
+  App.mediaTile = function (x) {
+    var name = esc(x.original || x.filename), dur = x.duration ? '<span class="media-dur">' + App.clock(x.duration) + '</span>' : '';
+    if (x.kind === 'video') return x.poster ? '<img src="' + esc(x.poster) + '" alt="" loading="lazy"><span class="media-badge">' + App.icon('play') + '</span>' + dur
+      : '<span class="media-ph">' + App.icon('video') + '</span>' + dur;
+    if (x.kind === 'audio') return '<span class="media-ph media-ph-audio">' + App.icon('music') + '</span>' + dur;
+    if (x.kind === 'subtitles') return '<span class="media-ph">' + App.icon('text') + '</span>';
+    return '<img src="' + esc(x.url) + '" alt="' + esc(x.alt) + '" loading="lazy">';
+  };
+  App.clock = function (sec) { sec = Math.round(+sec || 0); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + ('0' + m).slice(-2) : m) + ':' + ('0' + s).slice(-2); };
+  App.pickMedia = function (kind) {
+    kind = PICK[kind] ? kind : 'image';
+    var k = PICK[kind];
     return new Promise(function (resolve) {
-      var m = App.modal('Choose an image', '<div class="drop" id="pick-drop">Drop images here or <label class="btn btn-sm">upload<input type="file" accept="image/*" multiple hidden></label></div><div class="media-grid" id="pick-grid" style="margin-top:1rem"></div>',
+      var m = App.modal(k.title, '<div class="drop" id="pick-drop">' + esc(k.drop) + ' <label class="btn btn-sm">upload<input type="file" accept="' + esc(k.accept) + '" multiple hidden></label></div><div class="media-grid" id="pick-grid" style="margin-top:1rem"></div>',
         { wide: true, foot: '<button class="btn" data-close>Cancel</button>', onClose: function () { resolve(null); } });
       var grid = $('#pick-grid', m.el);
       var load = function () {
         App.api('GET', '/media').then(function (r) {
-          grid.innerHTML = r.media.map(function (x) { return '<button class="media-tile" data-url="' + esc(x.url) + '"><img src="' + esc(x.url) + '" alt="' + esc(x.alt) + '" loading="lazy"><div class="meta">' + esc(x.original || x.filename) + '</div></button>'; }).join('') || '<p class="muted">No images yet.</p>';
+          var list = r.media.filter(function (x) { return (x.kind || 'image') === kind; });
+          grid.innerHTML = list.map(function (x) { return '<button class="media-tile is-' + esc(x.kind || 'image') + '" data-url="' + esc(x.url) + '">' + App.mediaTile(x) + '<div class="meta" translate="no">' + esc(x.original || x.filename) + '</div></button>'; }).join('') || '<p class="muted">' + esc(k.none) + '</p>';
         });
       };
       grid.addEventListener('click', function (e) { var t = e.target.closest('[data-url]'); if (t) { m.el.remove(); resolve(t.getAttribute('data-url')); } });
-      App.uploader($('#pick-drop', m.el), function (saved) { if (saved.length === 1) { m.el.remove(); resolve(saved[0].url); } else load(); });
+      App.uploader($('#pick-drop', m.el), function (saved) { saved = saved.filter(function (x) { return (x.kind || 'image') === kind; }); if (saved.length === 1) { m.el.remove(); resolve(saved[0].url); } else load(); }, { kinds: [kind] });
       load();
     });
   };
   // image files out of a drop (or a file input); other files are left out
   App.imageFiles = function (list) {
-    return Array.prototype.filter.call(list || [], function (f) { return /^image\/(jpeg|png|gif|webp|avif)$/i.test(f.type) || (!f.type && /\.(jpe?g|png|gif|webp|avif)$/i.test(f.name)); });
+    return Array.prototype.filter.call(list || [], function (f) { return App.fileKind(f) === 'image'; });
   };
+  // what a file from the computer is: image, video, audio or subtitles (null: not something for the library)
+  App.fileKind = function (f) {
+    var t = String(f.type || '').toLowerCase(), n = String(f.name || '').toLowerCase();
+    if (/^image\/(jpeg|png|gif|webp|avif)$/.test(t) || (!t && /\.(jpe?g|png|gif|webp|avif)$/.test(n))) return 'image';
+    if (/\.vtt$/.test(n) || t === 'text/vtt') return 'subtitles';
+    if (/^video\/(mp4|webm|ogg|quicktime|x-m4v)$/.test(t) || /\.(mp4|m4v|webm|ogv|mov)$/.test(n)) return t.indexOf('audio/') === 0 ? 'audio' : 'video';
+    if (/^audio\//.test(t) || /\.(mp3|m4a|aac|oga|ogg|opus|wav|flac|weba)$/.test(n)) return 'audio';
+    return null;
+  };
+  App.avFiles = function (list, kind) { return Array.prototype.filter.call(list || [], function (f) { var k = App.fileKind(f); return kind ? k === kind : k === 'video' || k === 'audio' || k === 'subtitles'; }); };
   // a drag that carries files (not text or a link being dragged inside the page)
   App.dragHasFiles = function (e) { var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, 'Files') >= 0; };
   // upload to the media library (converted to WebP and sized by the server); resolves with the saved images
@@ -725,16 +755,82 @@
       return [];
     });
   };
+  // length and size of a video or sound file, read in this browser before uploading
+  App.avMeta = function (file) {
+    return new Promise(function (resolve) {
+      var k = App.fileKind(file);
+      if (k !== 'video' && k !== 'audio') return resolve({});
+      var el = document.createElement(k), url = URL.createObjectURL(file), done = false;
+      var end = function (v) { if (done) return; done = true; URL.revokeObjectURL(url); el.removeAttribute('src'); resolve(v); };
+      el.preload = 'metadata'; el.muted = true;
+      el.onloadedmetadata = function () { end({ duration: isFinite(el.duration) ? el.duration : 0, width: el.videoWidth || 0, height: el.videoHeight || 0 }); };
+      el.onerror = function () { end({}); };
+      setTimeout(function () { end({}); }, 8000);
+      el.src = url;
+    });
+  };
+  // one video, sound or subtitles file, with progress; resolves with the saved file (or null)
+  App.uploadAV = function (file, onProgress) {
+    return App.avMeta(file).then(function (meta) {
+      return new Promise(function (resolve) {
+        var fd = new FormData();
+        Object.keys(meta).forEach(function (k) { if (meta[k]) fd.append(k, String(meta[k])); });
+        fd.append('file', file);
+        var x = new XMLHttpRequest();
+        x.open('POST', '/admin/api/media/av');
+        x.setRequestHeader('Accept', 'application/json');
+        if (App.csrf) x.setRequestHeader('X-CSRF-Token', App.csrf);
+        x.upload.onprogress = function (e) { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+        x.onload = function () {
+          var j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+          if (x.status === 401) App.signedOut();
+          if (x.status >= 300 || !j.saved) { App.toast(file.name + ': ' + (j.error || x.statusText || 'Upload failed'), 'err'); return resolve(null); }
+          var saved = j.saved;
+          // a video gets a thumbnail straight away: a frame from about a tenth in (not a black one)
+          if (saved.kind === 'video' && !saved.poster && App.autoPoster) App.autoPoster(saved, file).then(function (m) { resolve(m || saved); }, function () { resolve(saved); });
+          else resolve(saved);
+        };
+        x.onerror = function () { App.toast(file.name + ': the connection was lost', 'err'); resolve(null); };
+        x.send(fd);
+      });
+    });
+  };
+  // any mix of files: images in one go, videos and sound one by one with a progress bar; resolves with everything saved
+  App.uploadFiles = function (files, opts) {
+    opts = opts || {};
+    var kinds = opts.kinds || ['image', 'video', 'audio', 'subtitles'];
+    var all = Array.prototype.slice.call(files || []);
+    var imgs = kinds.indexOf('image') >= 0 ? App.imageFiles(all) : [];
+    var avs = all.filter(function (f) { var k = App.fileKind(f); return k && k !== 'image' && kinds.indexOf(k) >= 0; });
+    var skipped = all.length - imgs.length - avs.length;
+    if (skipped) App.toast(skipped === 1 ? 'One file was skipped: this kind of file cannot be used here' : skipped + ' files were skipped: this kind of file cannot be used here', 'err');
+    var saved = [];
+    var bar = null;
+    if (avs.length) {
+      bar = document.createElement('div'); bar.className = 'toast upload-toast';
+      bar.innerHTML = '<span data-name></span><div class="upload-bar"><i></i></div>';
+      $('#toasts').appendChild(bar);
+    }
+    var p = imgs.length ? App.uploadImages(imgs).then(function (r) { saved = saved.concat(r.map(function (x) { return Object.assign({ kind: 'image' }, x); })); }) : Promise.resolve();
+    avs.forEach(function (f, i) {
+      p = p.then(function () {
+        $('[data-name]', bar).textContent = (avs.length > 1 ? (i + 1) + '/' + avs.length + ' · ' : '') + f.name;
+        var fill = $('.upload-bar i', bar); fill.style.width = '0%';
+        return App.uploadAV(f, function (x) { fill.style.width = Math.round(x * 100) + '%'; if (x >= 1) $('[data-name]', bar).textContent = f.name + ' · ' + App.t('Processing…'); }).then(function (m) { if (m) saved.push(m); });
+      });
+    });
+    return p.then(function () { if (bar) bar.remove(); return saved; }, function () { if (bar) bar.remove(); return saved; });
+  };
   // a file dropped anywhere else must not open in the tab (and lose unsaved typing)
   ['dragover', 'drop'].forEach(function (type) {
     window.addEventListener(type, function (e) { if (!e.defaultPrevented && App.dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
   });
-  App.uploader = function (drop, done) {
+  App.uploader = function (drop, done, opts) {
     var send = function (files) {
       if (!files.length) return;
       drop.classList.add('over');
-      App.uploadImages(files).then(function (saved) {
-        if (saved.length) App.toast(saved.length + ' image(s) uploaded');
+      App.uploadFiles(files, opts).then(function (saved) {
+        if (saved.length) App.toast(saved.length === 1 ? '1 file uploaded' : saved.length + ' files uploaded');
         done(saved);
       }).finally(function () { drop.classList.remove('over'); });
     };

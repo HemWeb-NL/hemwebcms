@@ -1,4 +1,4 @@
-// Hemweb CMS built-in analytics: one anonymous page view beacon. No cookies, no local storage, no fingerprinting.
+// HemWeb CMS built-in analytics: one anonymous page view beacon. No cookies, no local storage, no fingerprinting.
 (function () {
   'use strict';
   var me = document.currentScript;

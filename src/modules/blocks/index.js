@@ -276,6 +276,9 @@ const BLOCKS = {
       return ctx.fixed(d.key);
     },
   },
+  // video (library or YouTube) and music: media-blocks.js
+  video: require('./media-blocks').video,
+  audio: require('./media-blocks').audio,
 };
 
 // ---------- fixed blocks storage ----------
@@ -292,8 +295,8 @@ module.exports = {
   admin: [{ id: 'fixed', label: 'Fixed blocks', icon: 'pin', perm: 'blocks.manage', order: 20 }],
   blocks: BLOCKS,
   loadFixed, contactDetails,
-  // maps load in an iframe from Google Maps or OpenStreetMap
-  cspExtras: () => ({ frame: ['https://maps.google.com', 'https://www.google.com', 'https://www.openstreetmap.org'] }),
+  // maps load in an iframe from Google Maps or OpenStreetMap; YouTube videos from its privacy-enhanced address
+  cspExtras: () => ({ frame: ['https://maps.google.com', 'https://www.google.com', 'https://www.openstreetmap.org', 'https://www.youtube-nocookie.com', 'https://www.youtube.com'] }),
   pageFoot: (ctx) => `<script src="/site-assets/blocks.js?v=${encodeURIComponent(ctx.version)}" defer></script>`,
 
   setup({ app, api, io, live, render }) {

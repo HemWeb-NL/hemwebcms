@@ -160,7 +160,7 @@ test('Content', 'Every block type renders when it is empty', () => {
 });
 test('Content', 'Every block type has a label and valid fields', () => {
   const blocks = require('../../core/blocks');
-  const TYPES = ['text', 'textarea', 'richtext', 'image', 'number', 'checkbox', 'checks', 'select', 'link', 'page', 'list', 'url', 'fixed', 'form', 'color', 'date', 'email', 'tel', 'products', 'category', 'media', 'html'];
+  const TYPES = ['text', 'textarea', 'richtext', 'image', 'number', 'checkbox', 'checks', 'select', 'link', 'page', 'list', 'url', 'fixed', 'form', 'color', 'date', 'email', 'tel', 'products', 'category', 'media', 'html', 'video', 'audio', 'subtitles', 'youtube'];
   const bad = [];
   for (const t of blocks.list()) {
     if (!t.label) bad.push(`${t.type}: no label`);
@@ -303,8 +303,44 @@ test('Media', 'Images are optimised (WebP, sized)', () => {
   if (!s.webp) notes.push('converting to WebP is switched off');
   if (n) throw warn(`${n} image(s) from before are not optimised yet: Media → Optimise existing images` + (notes.length ? '; ' + notes.join('; ') : ''));
   if (notes.length) throw warn(notes.join('; '));
-  const t = db().get().prepare("SELECT COUNT(*) n, SUM(CASE WHEN mime = 'image/webp' THEN 1 ELSE 0 END) w FROM media WHERE mime <> 'image/svg+xml'").get();
+  const t = db().get().prepare("SELECT COUNT(*) n, SUM(CASE WHEN mime = 'image/webp' THEN 1 ELSE 0 END) w FROM media WHERE mime LIKE 'image/%' AND mime <> 'image/svg+xml'").get();
   return `${t.w || 0} of ${t.n} images are WebP`;
+});
+test('Media', 'Videos, music and subtitles are recognised by their content', () => {
+  const av = require('../media/av');
+  const box = (brand) => Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftyp' + brand + '\0\0\0\0isom', 'binary')]);
+  const cases = [
+    [box('isom'), 'video/mp4'], [box('qt  '), 'video/quicktime'], [box('M4A '), 'audio/mp4'],
+    [Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d]), 'video/webm'],
+    [Buffer.from('ID3\x04\0\0\0\0\0\0', 'binary'), 'audio/mpeg'], [Buffer.from('RIFF\0\0\0\0WAVEfmt ', 'binary'), 'audio/wav'],
+    [Buffer.from('fLaC\0\0\0\x22', 'binary'), 'audio/flac'], [Buffer.from('WEBVTT\n\n'), 'text/vtt'],
+  ];
+  for (const [head, mime] of cases) assert.equal((av.detect(Buffer.concat([head, Buffer.alloc(32)])) || {}).mime, mime, mime);
+  assert.equal(av.detect(Buffer.from('<html><script>alert(1)</script>')), null, 'a web page is not a video');
+  assert.equal(av.detect(box('heic')), null, 'a HEIC photo is not a video');
+  assert.equal(av.detect(Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0xa3, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x88, 0x6d, 0x61, 0x74, 0x72, 0x6f, 0x73, 0x6b, 0x61])), null, 'mkv does not play in browsers');
+  return `${cases.length} kinds of file`;
+});
+test('Media', 'YouTube addresses are read correctly', () => {
+  const av = require('../media/av');
+  const id = 'dQw4w9WgXcQ';
+  for (const [u, start] of [[`https://www.youtube.com/watch?v=${id}&t=1m30s`, 90], [`https://youtu.be/${id}?t=42`, 42], [`https://youtube.com/shorts/${id}`, 0], [`https://www.youtube-nocookie.com/embed/${id}?start=5`, 5], [`https://m.youtube.com/watch?feature=share&v=${id}`, 0], [`https://www.youtube.com/live/${id}`, 0], [id, 0]]) {
+    assert.deepEqual(av.youtube(u), { id, start }, u);
+  }
+  for (const u of [`https://evil.example/watch?v=${id}`, 'https://www.youtube.com/watch?v=short', 'https://vimeo.com/1234', '']) assert.equal(av.youtube(u), null, u || '(empty)');
+});
+test('Content', 'The video block loads YouTube only after a click and plays library files', () => {
+  const blocks = require('../../core/blocks');
+  const ctx = { ...require('../../core/render').context(fakeReq(), { m: 'public' }), edit: false };
+  const yt = blocks.renderBlock({ id: 'u', type: 'video', data: blocks.normData(blocks.get('video').fields, { source: 'youtube', youtube: 'https://youtu.be/dQw4w9WgXcQ?t=10' }) }, ctx, 'u');
+  assert.doesNotMatch(yt, /<iframe/, 'no YouTube frame before a click');
+  assert.match(yt, /data-yt-src="https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?[^"]*start=10/);
+  const up = blocks.renderBlock({ id: 'u', type: 'video', data: blocks.normData(blocks.get('video').fields, { source: 'upload', src: '/uploads/film.mp4', autoplay: true }) }, ctx, 'u');
+  assert.match(up, /<video[^>]* autoplay muted/, 'autoplay is always without sound');
+  const bad = blocks.renderBlock({ id: 'u', type: 'video', data: blocks.normData(blocks.get('video').fields, { source: 'upload', src: 'javascript:alert(1)' }) }, ctx, 'u');
+  assert.doesNotMatch(bad, /javascript:/);
+  const au = blocks.renderBlock({ id: 'u', type: 'audio', data: blocks.normData(blocks.get('audio').fields, { tracks: [{ src: '/uploads/a.mp3', title: 'A' }, { src: 'https://evil.example/x.mp3', title: 'B' }] }) }, ctx, 'u');
+  assert.match(au, /<audio controls preload="none" src="\/uploads\/a\.mp3"/); assert.doesNotMatch(au, /evil\.example/);
 });
 
 // ===================== Languages =====================

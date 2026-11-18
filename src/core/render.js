@@ -34,7 +34,7 @@ function context(req, { page = null, title = '', description = '', noindex = fal
   const theme = themes.active();
   // the page's language, or the language of the URL (404s, module pages); themes read site.language
   const lang = page ? i18n.langOf(page) : (i18n.fromPath(req.path) || i18n.defaultLang());
-  const site = { name: 'Hemweb CMS', ...(db.getSetting('site', {}) || {}), language: lang };
+  const site = { name: 'HemWeb CMS', ...(db.getSetting('site', {}) || {}), language: lang };
   // theme editor preview: an unsaved own theme, for signed-in users who may change the theme
   if (req.query && typeof req.query.cms_custom === 'string' && req.query.cms_custom.length < 6000 && rbac.can(req.user, 'settings.manage')) {
     try { site.theme_custom = JSON.parse(Buffer.from(req.query.cms_custom, 'base64url').toString('utf8')); } catch {}

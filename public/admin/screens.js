@@ -1,4 +1,4 @@
-/* Hemweb CMS – server-rendered screens of modules (src/core/screens.js), shown in the admin app at #/s/<module>/<path>.
+/* HemWeb CMS – server-rendered screens of modules (src/core/screens.js), shown in the admin app at #/s/<module>/<path>.
    Links to /admin/screen/… stay in the app, forms are sent with fetch (with the CSRF token), and after every screen
    'hemweb:screen' is fired on document so a module's scripts can wire it up. */
 (function () {

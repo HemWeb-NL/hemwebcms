@@ -15,8 +15,23 @@
   // =====================================================================================
   var F = {};
   F.html = function (fields, base, state, ctx) {
-    return fields.map(function (f) { var path = f.path || base.concat([f.name]); return F.one(f, path, f.type === 'html' ? null : HemwebOps.get(state, path), ctx || {}); }).join('');
+    // a field with when: { field, is: [...] } is only shown while that other field has one of those values
+    var ctl = {};
+    fields.forEach(function (f) { if (f.when && f.when.field) ctl[f.when.field] = 1; });
+    var cur = function (name) {
+      var v = HemwebOps.get(state, base.concat([name]));
+      if (v === undefined || v === null || v === '') { var d = fields.find(function (x) { return x.name === name; }); v = d && d.default !== undefined ? d.default : v; }
+      return v;
+    };
+    return fields.map(function (f) {
+      if (f.when && f.when.field && (f.when.is || []).map(String).indexOf(String(cur(f.when.field))) < 0) return '';
+      var path = f.path || base.concat([f.name]);
+      if (ctl[f.name]) f = Object.assign({}, f, { _ctl: true });
+      return F.one(f, path, f.type === 'html' ? null : HemwebOps.get(state, path), ctx || {});
+    }).join('');
   };
+  F.ytStatus = {}; // the last YouTube look-up per field (kept when the panel is redrawn)
+  F.AV = { video: ['video', 'No video: drop one here'], audio: ['music', 'No sound file: drop one here'], subtitles: ['text', 'No subtitles: drop a .vtt file here'] };
   F.one = function (f, path, v, ctx) {
     var p = esc(JSON.stringify(path)), label = '<span>' + esc(f.label || f.name) + '</span>';
     var hint = f.hint ? '<small>' + esc(f.hint) + '</small>' : '';
@@ -28,11 +43,20 @@
       case 'form': return '<label class="field">' + label + '<select data-p="' + p + '"><option value="">Choose a form…</option>' + (ctx.forms || App.formList || []).map(function (x) { return '<option translate="no" value="' + esc(x.key) + '"' + (x.key === v ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select><small>Build and change forms under <a href="#/forms">Forms</a>.</small></label>';
       case 'code': return '<label class="field">' + label + '<textarea class="mono" data-p="' + p + '" rows="8" spellcheck="false">' + esc(v) + '</textarea>' + (f.hint ? '<small>' + esc(f.hint) + '</small>' : '') + '</label>';
       case 'richtext': return '<div class="field">' + label + '<div class="rte"><div class="rte-bar">' + [['bold', 'B'], ['italic', 'I'], ['h2', 'H2'], ['h3', 'H3'], ['insertUnorderedList', '•'], ['createLink', '🔗']].map(function (b) { return '<button type="button" data-rte="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div><div class="rte-area" contenteditable="true" data-p="' + p + '" data-kind="richtext">' + (v || '') + '</div></div></div>';
-      case 'select': return '<label class="field">' + label + '<select data-p="' + p + '">' + (f.options || []).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
+      case 'select': return '<label class="field">' + label + '<select data-p="' + p + '"' + (f._ctl ? ' data-rebuild' : '') + '>' + (f.options || []).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
       case 'number': return '<label class="field">' + label + '<input type="number" data-p="' + p + '" value="' + esc(v) + '"></label>';
-      case 'checkbox': return '<label class="switch field"><input type="checkbox" data-p="' + p + '"' + (v ? ' checked' : '') + '>' + esc(f.label) + '</label>';
+      case 'checkbox': return '<label class="switch field"><input type="checkbox" data-p="' + p + '"' + (f._ctl ? ' data-rebuild' : '') + (v ? ' checked' : '') + '>' + esc(f.label) + '</label>';
       case 'color': return '<div class="field">' + label + '<div class="color-row"><input type="color" data-p="' + p + '" data-pair value="' + esc(/^#[0-9a-f]{6}$/i.test(v || '') ? v : (/^#[0-9a-f]{6}$/i.test(f.placeholder || '') ? f.placeholder : '#000000')) + '"' + (f.label ? ' aria-label="' + esc(f.label) + '"' : '') + '><input type="text" data-p="' + p + '" value="' + esc(v) + '"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + ' spellcheck="false">' + (f.clearable ? '<button type="button" class="icon-btn" data-clear-color title="Back to the theme colour">' + App.icon('x') + '</button>' : '') + '</div>' + hint + '</div>';
       case 'image': return '<div class="field">' + label + '<div class="img-field" data-p="' + p + '" data-kind="image">' + (v ? '<img src="' + esc(v) + '" alt="">' : '<span class="muted small">No image: drop one here</span>') + '<button type="button" class="btn btn-sm" data-pick>Choose</button>' + (v ? '<button type="button" class="btn btn-sm btn-ghost" data-clear>Remove</button>' : '') + '</div></div>';
+      // a video, sound or subtitles file from the media library
+      case 'video': case 'audio': case 'subtitles': {
+        var av = F.AV[f.type];
+        return '<div class="field">' + label + '<div class="av-field" data-p="' + p + '" data-kind="' + f.type + '"><span class="av-thumb"' + (v && f.type === 'video' ? ' data-av-thumb="' + esc(v) + '"' : '') + '>' + App.icon(av[0]) + '</span>' +
+          '<span class="av-name">' + (v ? '<span translate="no">' + esc(String(v).replace(/^\/uploads\//, '')) + '</span>' : '<span class="muted">' + esc(av[1]) + '</span>') + '</span>' +
+          '<button type="button" class="btn btn-sm" data-pick="' + f.type + '">Choose</button>' + (v ? '<button type="button" class="btn btn-sm btn-ghost" data-clear>Remove</button>' : '') + '</div>' + hint + '</div>';
+      }
+      // a YouTube address: the thumbnail and title are fetched and filled in when they are still empty
+      case 'youtube': { var ys = F.ytStatus[JSON.stringify(path)] || null; return '<label class="field yt-field">' + label + '<input type="url" data-p="' + p + '" data-yt value="' + esc(v) + '" placeholder="' + esc(f.placeholder || 'https://www.youtube.com/watch?v=…') + '" spellcheck="false">' + hint + '<span class="yt-status' + (ys && ys.err ? ' err' : '') + '" data-yt-status>' + (ys && ys.url === v ? esc(ys.text) : '') + '</span></label>'; }
       case 'link': return '<fieldset class="field link-field" data-p="' + p + '" data-kind="link"><legend>' + esc(f.label) + '</legend><div class="form"><input placeholder="Button text" data-link="label" value="' + esc(v && v.label) + '">' + F.linkTarget(v && v.url, ctx.pages || App.pageList) + '</div></fieldset>';
       // an address only (a page of the site, or typed): stored as a string
       case 'url': return '<div class="field link-field" data-p="' + p + '" data-kind="url">' + label + '<div class="form">' + F.linkTarget(v || '', ctx.pages || App.pageList) + '</div>' + hint + '</div>';
@@ -87,10 +111,35 @@
       if (el.type === 'number') return el.value === '' ? 0 : +el.value;
       return el.value;
     };
-    var send = function (el) { live.set(pathOf(el), valueOf(el)).then(opts.after || null).catch(function () {}); };
+    var send = function (el) {
+      live.set(pathOf(el), valueOf(el)).then(opts.after || null).then(function () {
+        if (el.hasAttribute('data-rebuild') && opts.rebuild) opts.rebuild();
+        if (el.hasAttribute('data-yt')) ytLookup(el);
+      }).catch(function () {});
+    };
+    // a pasted YouTube address: fetch its title and thumbnail (stored on this site) into the empty fields next to it
+    var ytLookup = App.debounce(function (el) {
+      var st = $('[data-yt-status]', el.parentNode), url = el.value.trim();
+      if (!st) return;
+      if (!url) { st.textContent = ''; return; }
+      st.className = 'yt-status'; st.textContent = App.t('Looking up the video…');
+      App.api('POST', '/media/youtube', { url: url }, { quiet: true }).then(function (r) {
+        var base = pathOf(el).slice(0, -1), sets = [];
+        if (r.poster && !HemwebOps.get(live.state, base.concat(['poster']))) sets.push(live.set(base.concat(['poster']), r.poster));
+        if (r.title && !HemwebOps.get(live.state, base.concat(['title']))) sets.push(live.set(base.concat(['title']), r.title));
+        return Promise.all(sets).then(opts.after || null).then(function () {
+          st.textContent = r.title ? App.t('Found: {}', r.title) : App.t('Video found');
+          F.ytStatus[el.getAttribute('data-p')] = { url: url, text: st.textContent };
+          if (sets.length && opts.rebuild) opts.rebuild();
+        });
+      }).catch(function (e) { st.className = 'yt-status err'; st.textContent = e.status === 400 ? App.t('This is not a YouTube address') : (e.message || String(e)); F.ytStatus[el.getAttribute('data-p')] = { url: url, text: st.textContent, err: true }; });
+    }, 500);
+    // the thumbnail of a chosen video, from the library
+    var thumbs = $$('[data-av-thumb]', root);
+    if (thumbs.length) App.mediaIndex().then(function (idx) { thumbs.forEach(function (t) { var m = idx[t.getAttribute('data-av-thumb')]; if (m && m.poster) { t.style.backgroundImage = 'url("' + m.poster.replace(/"/g, '') + '")'; t.innerHTML = ''; } }); });
     var target = function (t) { return t.closest('[data-kind=link]') || t.closest('[data-kind=checks]') || t.closest('[data-p]'); };
     root.addEventListener('input', function (e) {
-      var el = target(e.target); if (!el || el.getAttribute('data-kind') === 'image') return;
+      var el = target(e.target); if (!el || MEDIA_KIND[el.getAttribute('data-kind')]) return;
       if (el.getAttribute('data-kind') === 'link' || el.getAttribute('data-kind') === 'url') { el._src = e.target; F.linkValue(el, e.target); }
       if (el.hasAttribute('data-pair')) { var tx = el.parentNode.querySelector('input[type=text]'); tx.value = el.value; el = tx; }
       var k = el.getAttribute('data-p');
@@ -98,7 +147,7 @@
       timers[k] = setTimeout(function () { send(el); }, el.tagName === 'SELECT' || el.type === 'checkbox' ? 0 : 180);
     });
     // drop an image file on an image field: uploaded (WebP, sized) and set
-    var imgHost = function (e) { var h = e.target.closest && e.target.closest('[data-kind=image]'); return h && root.contains(h) ? h : null; };
+    var imgHost = function (e) { var h = e.target.closest && e.target.closest('[data-kind=image], [data-kind=video], [data-kind=audio], [data-kind=subtitles]'); return h && root.contains(h) ? h : null; };
     root.addEventListener('dragover', function (e) {
       var h = imgHost(e); if (!h || !App.dragHasFiles(e)) return;
       e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; h.classList.add('drop-over');
@@ -107,6 +156,17 @@
     root.addEventListener('drop', function (e) {
       var h = imgHost(e); if (!h || !App.dragHasFiles(e)) return;
       e.preventDefault(); h.classList.remove('drop-over');
+      var kind = h.getAttribute('data-kind');
+      if (kind !== 'image') {
+        var avs = App.avFiles(e.dataTransfer.files, kind);
+        if (!avs.length) { App.toast(kind === 'video' ? 'Drop a video (mp4, webm or mov)' : kind === 'audio' ? 'Drop a sound file (mp3, m4a, ogg, wav or flac)' : 'Drop a subtitles file (.vtt)', 'err'); return; }
+        h.classList.add('uploading');
+        App.uploadFiles(avs.slice(0, 1), { kinds: [kind] }).then(function (saved) {
+          h.classList.remove('uploading'); App.mediaIndex.reset();
+          if (saved[0]) live.set(pathOf(h), saved[0].url).then(opts.after).then(function () { if (opts.rebuild) opts.rebuild(); }).catch(function () {});
+        });
+        return;
+      }
       var files = App.imageFiles(e.dataTransfer.files);
       if (!files.length) { App.toast('Drop an image (jpg, png, gif, webp or avif)', 'err'); return; }
       h.classList.add('uploading');
@@ -120,7 +180,7 @@
     root.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       var host = b.closest('[data-p]');
-      if (b.hasAttribute('data-pick')) { App.pickMedia().then(function (url) { if (url) live.set(pathOf(host), url).then(opts.after).catch(function () {}); }); }
+      if (b.hasAttribute('data-pick')) { App.pickMedia(b.getAttribute('data-pick') || 'image').then(function (url) { if (url) live.set(pathOf(host), url).then(opts.after).catch(function () {}); }); }
       else if (b.hasAttribute('data-clear')) { live.set(pathOf(host), '').then(opts.after).catch(function () {}); }
       else if (b.hasAttribute('data-clear-color')) { var tx = $('input[type=text]', b.parentNode); tx.value = ''; live.set(pathOf(tx), '').then(opts.after).catch(function () {}); }
       else if (b.hasAttribute('data-rte')) {
@@ -161,7 +221,8 @@
           else if (kind === 'checks') { $$('input', el).forEach(function (c) { c.checked = Array.isArray(v) && v.indexOf(c.value) >= 0; }); }
           else if (kind === 'link') F.linkRefresh(el, v);
           else if (kind === 'url') F.linkRefresh(el, { url: v || '' });
-          else if (kind === 'image') { if (opts.rebuild) opts.rebuild(); }
+          else if (MEDIA_KIND[kind]) { if (opts.rebuild) opts.rebuild(); }
+          else if (el.hasAttribute('data-rebuild') && String(el.type === 'checkbox' ? el.checked : el.value) !== String(el.type === 'checkbox' ? !!v : (v == null ? '' : v))) { if (opts.rebuild) opts.rebuild(); }
           else if (el.type === 'checkbox') el.checked = !!v;
           else if (el.type === 'color') { if (/^#[0-9a-f]{6}$/i.test(v || '')) el.value = v; }
           else if (el.value !== String(v == null ? '' : v)) el.value = v == null ? '' : v;
@@ -180,7 +241,17 @@
       },
     };
   };
+  var MEDIA_KIND = { image: 1, video: 1, audio: 1, subtitles: 1 };
   App.fields = F;
+  // the library by address (for the thumbnails of chosen videos); kept for a short while
+  var mediaCache = null, mediaAt = 0;
+  App.mediaIndex = function () {
+    if (mediaCache && Date.now() - mediaAt < 15000) return mediaCache;
+    mediaAt = Date.now();
+    mediaCache = App.api('GET', '/media', undefined, { quiet: true }).then(function (r) { var o = {}; r.media.forEach(function (m) { o[m.url] = m; }); return o; }).catch(function () { mediaCache = null; return {}; });
+    return mediaCache;
+  };
+  App.mediaIndex.reset = function () { mediaCache = null; };
   // Dialog to choose where a button or link goes. Resolves { label, url }, null (remove) or undefined (cancelled).
   App.loadPageList = function () {
     if (App.pageList) return Promise.resolve(App.pageList);
@@ -291,36 +362,49 @@
       fieldFocus: function (r) { var d = docs[r.owner]; if (d) d.live.focus(BASE(r.owner).concat([r.block, 'data'], segs(r.path))); },
       fieldBlur: function (r) { var d = docs[r && r.owner]; if (d) d.live.focus(null); },
       fieldInput: function (r, value) { var d = docs[r.owner]; if (d) d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), value).catch(function () {}); },
-      pickImage: function (r) { var d = docs[r.owner]; if (!d) return; App.pickMedia().then(function (url) { if (url) d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), url).catch(function () {}); }); },
+      pickImage: function (r) { var d = docs[r.owner]; if (!d) return; App.pickMedia(r.kind === 'video' || r.kind === 'audio' ? r.kind : 'image').then(function (url) { if (url) d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), url).catch(function () {}); }); },
       // drag and drop from the computer into the page: on an image it replaces it, elsewhere new image blocks are added
       dropImage: function (r, files) {
         var d = docs[r.owner]; if (!d) return Promise.resolve();
+        var kind = r.kind === 'video' || r.kind === 'audio' ? r.kind : 'image';
+        var list = kind === 'image' ? App.imageFiles(files) : App.avFiles(files, kind);
+        if (!list.length) { App.toast(kind === 'video' ? 'Drop a video (mp4, webm or mov)' : kind === 'audio' ? 'Drop a sound file (mp3, m4a, ogg, wav or flac)' : 'Drop an image (jpg, png, gif, webp or avif)', 'err'); return Promise.resolve(); }
         status('Uploading…');
-        return App.uploadImages(App.imageFiles(files).slice(0, 1)).then(function (saved) {
+        return App.uploadFiles(list.slice(0, 1), { kinds: [kind] }).then(function (saved) {
+          App.mediaIndex.reset();
           status('All changes saved');
           if (saved[0]) return d.live.set(BASE(r.owner).concat([r.block, 'data'], segs(r.path)), saved[0].url).catch(function () {});
         });
       },
+      // files dropped between blocks: an image block per image, a video block per video, one music block with all sound files
       dropImages: function (owner, index, files) {
         var d = docs[owner]; if (!d) return Promise.resolve();
-        var list = App.imageFiles(files);
-        if (!list.length) { App.toast('Drop an image (jpg, png, gif, webp or avif)', 'err'); return Promise.resolve(); }
-        var t = typeMap.image;
-        if (!t || (t.fields || []).every(function (f) { return f.name !== 'src'; })) { App.toast('Drop the image on an image in the page', 'err'); return Promise.resolve(); }
+        var all = Array.prototype.slice.call(files || []);
+        var want = ['image', 'video', 'audio'].filter(function (k) { return typeMap[k === 'audio' ? 'audio' : k]; });
+        var usable = all.filter(function (f) { return want.indexOf(App.fileKind(f)) >= 0; });
+        if (!usable.length) { App.toast(want.length > 1 ? 'Drop images, videos or music' : 'Drop an image (jpg, png, gif, webp or avif)', 'err'); return Promise.resolve(); }
         status('Uploading…');
-        return App.uploadImages(list).then(function (saved) {
-          status('All changes saved');
+        return App.uploadFiles(usable, { kinds: want }).then(function (saved) {
+          status('All changes saved'); App.mediaIndex.reset();
           if (!saved.length) return;
-          var first = null;
-          return saved.reduce(function (p, m, i) {
-            return p.then(function () {
-              var data = clone(t.defaults || {}); data.src = m.url;
-              var blk = { id: rid(), type: 'image', data: data };
-              first = first || blk.id;
-              return d.live.op({ t: 'ins', path: BASE(owner), index: index + i, v: blk });
-            });
+          var add = [];
+          saved.filter(function (m) { return m.kind === 'image' || m.kind === 'video'; }).forEach(function (m) {
+            var t = typeMap[m.kind], data = clone(t.defaults || {});
+            if (m.kind === 'video') { data.source = 'upload'; data.src = m.url; } else data.src = m.url;
+            add.push({ id: rid(), type: m.kind, data: data });
+          });
+          var tracks = saved.filter(function (m) { return m.kind === 'audio'; });
+          if (tracks.length) {
+            var ad = clone(typeMap.audio.defaults || {});
+            ad.tracks = tracks.map(function (m) { return { src: m.url, title: String(m.original || '').replace(/\.[a-z0-9]+$/i, ''), artist: '' }; });
+            add.push({ id: rid(), type: 'audio', data: ad });
+          }
+          return add.reduce(function (p, blk, i) {
+            return p.then(function () { return d.live.op({ t: 'ins', path: BASE(owner), index: index + i, v: blk }); });
           }, Promise.resolve()).then(function () {
-            App.toast(saved.length > 1 ? saved.length + ' images added' : 'Image added: add an alternative text in the panel', 'info');
+            var first = add[0] && add[0].id;
+            App.toast(add.length > 1 ? App.t('{} blocks added', add.length) : add[0].type === 'image' ? 'Image added: add an alternative text in the panel' : add[0].type === 'video' ? 'Video added: a thumbnail was made automatically' : 'Music added', 'info');
+            if (!first) return;
             selected = { doc: owner, id: first }; showBlockPanel();
             setTimeout(function () { if (frameWin) frameWin.CMSFrame.select(owner, first); }, 250);
           }).catch(function () {});

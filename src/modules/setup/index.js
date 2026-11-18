@@ -25,13 +25,13 @@ function needed() {
 function begin(log = console.log) {
   if (!needed()) return;
   // Installed by HemWeb: the code is the token in the owner's welcome link (/setup?token=…)
-  if (hemweb.managed()) { code = process.env.SETUP_TOKEN; log('\n  Hemweb CMS is not set up yet: open the setup link from the HemWeb welcome email.\n'); return; }
+  if (hemweb.managed()) { code = process.env.SETUP_TOKEN; log('\n  HemWeb CMS is not set up yet: open the setup link from the HemWeb welcome email.\n'); return; }
   const raw = crypto.randomBytes(5).toString('hex').toUpperCase(); // 10 hex chars
   code = raw.slice(0, 5) + '-' + raw.slice(5);
   try { fs.writeFileSync(codeFile(), code + '\n', { mode: 0o600 }); } catch {}
   const W = 58, line = (t) => '  │  ' + t.padEnd(W - 4) + '  │';
   log('\n  ┌' + '─'.repeat(W) + '┐');
-  log(line('Hemweb CMS is not set up yet.'));
+  log(line('HemWeb CMS is not set up yet.'));
   log(line('Open /admin and enter this setup code: ' + code));
   log(line('(also saved in data/setup-code.txt)'));
   log('  └' + '─'.repeat(W) + '┘\n');
@@ -89,6 +89,11 @@ module.exports = {
         const t2 = themes.load('hemweb');
         const preset = (t2?.presets || []).some(p => p.id === b.theme_preset) ? b.theme_preset : t2?.defaultPreset;
         const h = await security.hashPassword(a.hash);
+        // a HemWeb server: the email addresses the owner chose are made on the server's own mail server first
+        // (an error stops the installation before anything is stored, so the owner can correct it)
+        const mailboxes = require('../hemweb/mailboxes');
+        const boxes = hemweb.managed() && mailboxes.available() && Array.isArray(b.mailboxes) ? mailboxes.check(b.mailboxes) : [];
+        if (boxes.length) await mailboxes.create(boxes);
 
         const d = db.get();
         d.transaction(() => {
@@ -150,7 +155,12 @@ module.exports = {
         code = null;
         try { fs.unlinkSync(codeFile()); } catch {}
         const user = d.prepare('SELECT id FROM users WHERE email = ?').get(email);
-        security.audit('setup_completed', { userId: user.id, email, ip: req.ip, ua: req.get('user-agent') });
+        // ... and connected to the owner's webmail, so the mail is there when the CMS opens
+        for (const x of boxes) {
+          try { require('../webmail').addAccount(user.id, mailboxes.webmailFields(x.address, x.password, String(a.name || '').slice(0, 100))); }
+          catch (e) { console.warn(`[setup] webmail for ${x.address}: ${e.message}`); }
+        }
+        security.audit('setup_completed', { userId: user.id, email, ip: req.ip, ua: req.get('user-agent'), ...(boxes.length ? { detail: boxes.map((x) => x.address).join(', ') } : {}) });
         const { token, csrf } = security.createSession(user.id, req, 'password');
         res.setHeader('Set-Cookie', security.cookieHeader(token, security.TTL / 1000));
         res.json({ ok: true, csrf });

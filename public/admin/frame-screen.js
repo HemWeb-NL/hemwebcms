@@ -1,4 +1,4 @@
-/* Hemweb CMS – for a module's admin page shown in the admin app's frame (#/f/…): tells the admin app where the frame
+/* HemWeb CMS – for a module's admin page shown in the admin app's frame (#/f/…): tells the admin app where the frame
    is, so its address, title and menu follow. Links to the admin app itself (/admin, /admin#/…) open it in the whole
    window instead of inside the frame. A page that must leave the frame (signed out) sets
    <html data-hemweb-top="/admin#/f/…">. Outside the frame it does nothing. */

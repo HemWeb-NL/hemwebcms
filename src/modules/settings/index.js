@@ -8,7 +8,7 @@ const rbac = require('../../core/rbac');
 const migrator = require('../../core/migrator');
 const i18n = require('../../core/i18n');
 
-const DEFAULT_SITE = { name: 'Hemweb CMS', tagline: '', email: '', phone: '', address: '', hours: '', company_id: '', vat_id: '', theme: 'hemweb', home_page_id: null, language: 'en', public_url: '', logo: '', logo_has_name: false, theme_preset: '', languages: [], home_pages: {}, theme_custom: null };
+const DEFAULT_SITE = { name: 'HemWeb CMS', tagline: '', email: '', phone: '', address: '', hours: '', company_id: '', vat_id: '', theme: 'hemweb', home_page_id: null, language: 'en', public_url: '', logo: '', logo_has_name: false, theme_preset: '', languages: [], home_pages: {}, theme_custom: null };
 const siteSettings = () => ({ ...DEFAULT_SITE, ...(db.getSetting('site', {}) || {}) });
 
 module.exports = {

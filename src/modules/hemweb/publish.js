@@ -143,7 +143,7 @@ function applyPending(log = console.log) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backup = path.join(cfg.DATA_DIR, 'publish-backups', stamp);
   try {
-    log(`[publish] the test site (${p.id}) becomes the live site; the current data goes to ${backup}`);
+    log(`[publish] the test site (${p.id}) becomes this site (${process.env.HEMWEB_ENV || 'live'}); the current data goes to ${backup}`);
     // what belongs to this live copy
     let keep = [];
     const oldSecret = appSecret(cfg.DATA_DIR);
@@ -185,7 +185,7 @@ function applyPending(log = console.log) {
     })();
     db.close();
     fs.writeFileSync(path.join(cfg.DATA_DIR, 'publish-last.json'), JSON.stringify({ ...p, applied_at: new Date().toISOString(), backup }, null, 2));
-    log('[publish] done: the live site now has the content of the test site');
+    log(`[publish] done: this site (${process.env.HEMWEB_ENV || 'live'}) now has the content of the test site`);
   } catch (e) {
     log('[publish] failed, the previous data is put back: ' + e.message);
     try {

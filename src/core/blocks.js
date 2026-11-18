@@ -23,6 +23,9 @@ function normField(field, v) {
       return String(v ?? field.default ?? '').slice(0, field.max || 5000);
     case 'richtext': return sanitizeHtml(v ?? field.default ?? '');
     case 'image': return String(v ?? '').slice(0, 500);
+    // files of the media library (an /uploads address) and a YouTube address
+    case 'video': case 'audio': case 'subtitles': return /^\/uploads\/[^/?#"'<>\s]+$/.test(String(v ?? '')) ? String(v) : '';
+    case 'youtube': return String(v ?? '').trim().slice(0, 300);
     case 'url': { const u = String(v ?? field.default ?? '').trim().slice(0, 500); return u ? safeUrl(u) : ''; }
     case 'number': { const n = Number(v ?? field.default ?? 0); return Number.isFinite(n) ? n : 0; }
     case 'checkbox': return !!(v ?? field.default);

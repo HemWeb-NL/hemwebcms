@@ -88,7 +88,7 @@ function applyPending(log = console.log) {
     if (p.state === 'staged') {
       if (!fs.existsSync(p.staged)) { remember({ ...p, state: 'failed', error: 'The prepared files are gone' }); fs.rmSync(file, { force: true }); return; }
       const backup = path.join(config.DATA_DIR, 'cms-backups', `${p.from}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
-      log(`[update] installing Hemweb CMS ${p.to} (was ${p.from}); the old files go to ${backup}`);
+      log(`[update] installing HemWeb CMS ${p.to} (was ${p.from}); the old files go to ${backup}`);
       let moved = [];
       try { moved = swap(root, p.staged, backup); } catch (e) {
         log('[update] could not install: ' + e.message + ' — putting the old files back');
@@ -103,7 +103,7 @@ function applyPending(log = console.log) {
     if (p.state === 'applied') {
       p.attempts = (p.attempts || 0) + 1;
       if (p.attempts > 3) {
-        log(`[update] Hemweb CMS ${p.to} did not start 3 times: putting ${p.from} back`);
+        log(`[update] HemWeb CMS ${p.to} did not start 3 times: putting ${p.from} back`);
         unswap(root, p.backup, p.moved || []);
         remember({ ...p, state: 'rolled-back', error: `Version ${p.to} did not start; ${p.from} is back` });
         fs.rmSync(file, { force: true });
@@ -115,7 +115,7 @@ function applyPending(log = console.log) {
     if (p.state === 'rollback') {
       const last = (read(paths().history) || []).find((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup));
       if (!last) { fs.rmSync(file, { force: true }); return; }
-      log(`[update] putting Hemweb CMS ${last.from} back`);
+      log(`[update] putting HemWeb CMS ${last.from} back`);
       unswap(root, last.backup, last.moved || []);
       remember({ from: last.to, to: last.from, state: 'restored' });
       fs.rmSync(file, { force: true });

@@ -47,6 +47,8 @@ function cspHeader(req) {
   return [
     "default-src 'self'",
     "img-src 'self' data: blob: https:",
+    // videos and music from the library; blob: lets the admin read a chosen file before uploading it (length, thumbnail)
+    "media-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self'",
     `script-src 'self'${j(extra?.script)}`,
@@ -299,13 +301,13 @@ async function start({ port = config.PORT, log = console.log, serve = null } = {
   let updated = false;
   // a CMS update from git (modules/updates): its tests run after this start
   try { const f = path.join(config.DATA_DIR, 'cms-update', 'run-tests'); if (fs.existsSync(f)) { fs.rmSync(f, { force: true }); updated = true; } } catch {}
-  try { const u = require('./core/updater').confirm(); if (u) { updated = true; log(`[update] Hemweb CMS ${u.to} is running (was ${u.from})`); } } catch {}
+  try { const u = require('./core/updater').confirm(); if (u) { updated = true; log(`[update] HemWeb CMS ${u.to} is running (was ${u.from})`); } } catch {}
   try { const u = require('./modules/updates/site').confirm(); if (u) { updated = true; log(`[update] the website runs ${String(u.to).slice(0, 10)} (was ${String(u.from).slice(0, 10)})`); } } catch {}
   // after an update of the CMS or the website: every test suite, a moment after the start (a failure becomes a notification)
   if (updated && process.env.NODE_ENV !== 'test' && process.env.HEMWEB_TESTS_AFTER_UPDATE !== 'off') {
     setTimeout(() => { try { const t = require('./modules/tests'); t.runAll(t.AFTER_UPDATE).catch(() => {}); } catch (e) { log('[tests] ' + e.message); } }, 30e3).unref();
   }
-  log(own && own.url ? `Hemweb CMS ${config.CMS_VERSION} running on ${own.url} (port ${server.address().port}; admin: /admin)` : `Hemweb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
+  log(own && own.url ? `HemWeb CMS ${config.CMS_VERSION} running on ${own.url} (port ${server.address().port}; admin: /admin)` : `HemWeb CMS ${config.CMS_VERSION} running on http://localhost:${server.address().port}  (admin: /admin)`);
 
   let stopping = false;
   const shutdown = async (code = 0) => {

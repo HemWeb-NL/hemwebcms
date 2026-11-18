@@ -51,11 +51,11 @@ test('CI: a new Node.js is tested first, a new npm is installed and checked', as
     // the console: every step, with its output; the tests' step failed and shows which test
     const secs = st.console.sections;
     assert.equal(st.console.status, 'fail');
-    assert.deepEqual(secs.map((x) => x.title).slice(0, 4), ['Looking for updates', 'Node.js v99.0.0: downloading', 'Hemweb CMS: a copy of the installed version', 'Hemweb CMS: packages for Node.js v99.0.0']);
+    assert.deepEqual(secs.map((x) => x.title).slice(0, 4), ['Looking for updates', 'Node.js v99.0.0: downloading', 'HemWeb CMS: a copy of the installed version', 'HemWeb CMS: packages for Node.js v99.0.0']);
     assert.match(secs[0].text, /To test and install together: Node\.js v99\.0\.0, npm 11\.6\.2/);
     const npmSec = secs.find((x) => /^npm 11\.6\.2: trying it/.test(x.title));
     assert.equal(npmSec.status, 'ok');
-    const testSec = secs.find((x) => /^Tests: Hemweb CMS on Node\.js v99\.0\.0/.test(x.title));
+    const testSec = secs.find((x) => /^Tests: HemWeb CMS on Node\.js v99\.0\.0/.test(x.title));
     assert.equal(testSec.status, 'fail');
     assert.match(testSec.text, /✗ Node › runs with the new Node\.js/);
     assert.match(testSec.text, /0 passed, 1 failed/);

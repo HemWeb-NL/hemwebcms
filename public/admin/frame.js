@@ -66,6 +66,8 @@
     if (field.classList.contains('cms-peer-lock')) { ed.toast(field.getAttribute('data-cms-peer') + ' is editing this right now'); return; }
     if (TEXT_KINDS[r.kind]) activate(field, r);
     else if (r.kind === 'image') ed.pickImage(r);
+    // a video or sound file can be played in the editor; its empty spot (or the panel) chooses one
+    else if ((r.kind === 'video' || r.kind === 'audio') && !e.target.closest('video, audio')) ed.pickImage(r);
     else if (r.kind === 'link') ed.editLink(r);
   }, true);
   D.addEventListener('submit', function (e) { e.preventDefault(); }, true);
@@ -96,7 +98,7 @@
     dropLabel.style.left = (x + scrollX + 14) + 'px'; dropLabel.style.top = (y + scrollY + 14) + 'px';
   }
   function where(e) {
-    var field = e.target.closest && e.target.closest('[data-cms-field][data-cms-kind="image"]');
+    var field = e.target.closest && e.target.closest('[data-cms-field][data-cms-kind="image"], [data-cms-field][data-cms-kind="video"], [data-cms-field][data-cms-kind="audio"]');
     if (field) {
       var fb = blockOf(field), owner = fb && fb.getAttribute('data-cms-owner');
       if (fb && !locked[owner] && ed.canEdit(owner) && !field.classList.contains('cms-peer-lock')) return { field: field, ref: ref(field) };
@@ -118,7 +120,8 @@
     if (w.field) {
       if (dropMark !== w.field) { clearDrop(); dropMark = w.field; dropMark.classList.add('cms-drop-target'); }
       var line0 = D.querySelector('.cms-drop-line'); if (line0) line0.hidden = true;
-      label('Drop to replace this image', e.clientX, e.clientY);
+      var fk = w.field.getAttribute('data-cms-kind');
+      label(fk === 'video' ? 'Drop to replace this video' : fk === 'audio' ? 'Drop to replace this sound file' : 'Drop to replace this image', e.clientX, e.clientY);
     } else {
       if (dropMark) { dropMark.classList.remove('cms-drop-target'); dropMark = null; }
       var line = D.querySelector('.cms-drop-line');
@@ -126,7 +129,7 @@
       line.hidden = false;
       line.style.top = (w.line + scrollY - 2) + 'px';
       line.style.left = ((w.left || 0) + scrollX) + 'px'; line.style.width = (w.width || D.documentElement.clientWidth) + 'px';
-      label('Drop to add the image here', e.clientX, e.clientY);
+      label('Drop to add it here', e.clientX, e.clientY);
     }
     dropAt = w;
   });

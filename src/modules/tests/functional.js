@@ -316,6 +316,36 @@ test('Media', 'An image: upload, serve, refuse other files, delete', async (c) =
   assert.equal((await c.get(j.saved[0].url)).status, 404, 'the file is removed');
 });
 
+test('Media', 'A video: upload, stream in parts, thumbnail, delete', async (c) => {
+  // the start of an MP4 file (what the server checks) and some data after it
+  const head = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom\0\0\x02\0isomavc1', 'binary')]);
+  const film = Buffer.concat([head, require('crypto').randomBytes(64 * 1024)]);
+  const fd = new FormData();
+  fd.append('duration', '12.5'); fd.append('width', '1280'); fd.append('height', '720');
+  fd.append('file', new Blob([film], { type: 'video/mp4' }), 'cms-self-test.mp4');
+  const r = await c.get('/admin/api/media/av', { method: 'POST', headers: c.internal, body: fd });
+  const j = JSON.parse(r.text);
+  assert.equal(r.status, 201, r.text); assert.equal(j.saved.kind, 'video'); assert.equal(j.saved.duration, 12.5);
+  let poster = null;
+  try {
+    const part = await c.get(j.saved.url, { headers: { Range: 'bytes=0-99' } });
+    assert.equal(part.status, 206, 'browsers can stream and skip ahead (Range requests)');
+    assert.match(part.headers.get('content-type') || '', /video\/mp4/);
+    if (require('../media/images').available()) {
+      const frame = await require('sharp')({ create: { width: 64, height: 36, channels: 3, background: { r: 40, g: 90, b: 160 } } }).jpeg().toBuffer();
+      const pf = new FormData(); pf.append('file', new Blob([frame], { type: 'image/jpeg' }), 'frame.jpg');
+      const p = await c.get('/admin/api/media/' + j.saved.id + '/poster', { method: 'POST', headers: c.internal, body: pf });
+      assert.equal(p.status, 200, p.text);
+      poster = JSON.parse(p.text).poster;
+      assert.equal((await c.get(poster)).status, 200, 'the thumbnail is served');
+    }
+    const fake = new FormData(); fake.append('file', new Blob(['<script>alert(1)</script>'], { type: 'video/mp4' }), 'fake.mp4');
+    assert.equal((await c.get('/admin/api/media/av', { method: 'POST', headers: c.internal, body: fake })).status, 400, 'a file that is not a video is refused');
+  } finally { await c.api('DELETE', '/media/' + j.saved.id); }
+  assert.equal((await c.get(j.saved.url)).status, 404, 'the video is removed');
+  if (poster) assert.equal((await c.get(poster)).status, 404, 'its thumbnail too');
+});
+
 test('Media', 'Uploads become WebP: small photos enlarged, large ones scaled down, the original kept', async (c) => {
   const images = require('../media/images');
   if (!images.available()) throw warn('Image processing is not available on this server (the sharp package could not be loaded): images are stored as uploaded');

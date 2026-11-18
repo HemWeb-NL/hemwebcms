@@ -9,13 +9,14 @@ const db = require('../../core/db');
 const config = require('../../core/config');
 const rbac = require('../../core/rbac');
 const images = require('./images');
+const av = require('./av');
 
 const MAX = 20 * 1024 * 1024;
 
 module.exports = {
   id: 'media', name: 'Media', core: true,
-  description: 'Image library for pages, blocks and products. Images are converted to WebP and resized on upload.',
-  permissions: { 'media.manage': 'Upload and delete images' },
+  description: 'Library of images, videos and music for pages, blocks and products. Images are converted to WebP and resized on upload; videos get a thumbnail.',
+  permissions: { 'media.manage': 'Upload and delete images, videos and music' },
   admin: [{ id: 'media', label: 'Media', icon: 'image', perm: 'media.manage', order: 30 }],
   migrations: [{
     id: 'media_001_processing', version: '1.8.0', description: 'Image sizes, WebP conversion and kept originals',
@@ -32,6 +33,17 @@ module.exports = {
         ALTER TABLE media ADD COLUMN legacy TEXT;
         CREATE INDEX media_legacy ON media(legacy);
         UPDATE media SET processed = 'vector' WHERE mime = 'image/svg+xml';
+      `);
+    },
+  }, {
+    id: 'media_002_video_audio', version: '1.10.0', description: 'Videos and music in the media library: length, thumbnails',
+    up(d) {
+      d.exec(`
+        ALTER TABLE media ADD COLUMN duration REAL;
+        ALTER TABLE media ADD COLUMN poster TEXT;
+        ALTER TABLE media ADD COLUMN role TEXT;
+        ALTER TABLE media ADD COLUMN parent_id INTEGER;
+        CREATE INDEX media_parent ON media(parent_id);
       `);
     },
   }],
@@ -79,11 +91,46 @@ module.exports = {
       setHeaders: (res, file) => { if (/\.svg$/i.test(file)) res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"); } }));
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX, files: 10 } });
     const d = () => db.get();
+    const out = (m) => m && ({ ...images.row(m), kind: av.kindOf(m.mime) });
     const fail = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.message : 'Something went wrong: ' + e.message });
 
     api.get('/media', rbac.requireAuth, (_req, res) => {
       // the library: the uploads, and the images that belong to the site's own files (read-only, from its modules)
-      res.json({ media: d().prepare('SELECT * FROM media ORDER BY id DESC').all().map(images.row), site: images.builtIn() });
+      // thumbnails made for videos are part of their video, not listed on their own (?all=1 lists them too)
+      const rows = d().prepare('SELECT * FROM media ORDER BY id DESC').all().filter((m) => _req.query.all === '1' || m.role !== 'poster');
+      res.json({ media: rows.map(out), site: images.builtIn(), av: av.settings() });
+    });
+
+    // ---------- video, music and subtitles ----------
+    fs.mkdirSync(av.TMP, { recursive: true });
+    // half-finished uploads from before a restart
+    try { for (const f of fs.readdirSync(av.TMP)) { const p = path.join(av.TMP, f); if (Date.now() - fs.statSync(p).mtimeMs > 864e5) fs.rmSync(p, { force: true }); } } catch { /* nothing to tidy */ }
+    const avUpload = (req, res, next) => multer({ dest: av.TMP, limits: { fileSize: av.settings().max_mb * 1024 * 1024, files: 1, fields: 10 } }).single('file')(req, res, (e) => {
+      if (!e) return next();
+      if (req.file) fs.rmSync(req.file.path, { force: true });
+      res.status(e.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: e.code === 'LIMIT_FILE_SIZE' ? `The file is larger than ${av.settings().max_mb} MB (the limit is set under Media)` : 'The upload could not be read' });
+    });
+    api.post('/media/av', rbac.requirePerm('media.manage'), avUpload, (req, res) => {
+      if (!req.file) return res.status(400).json({ error: 'No file received' });
+      try { res.status(201).json({ saved: out(av.store(req.file, req.user.id, req.body || {})) }); }
+      catch (e) { if (req.file) fs.rmSync(req.file.path, { force: true }); if (!e.status) console.error('[media] ' + e.message); res.status(e.status || 500).json({ error: e.status ? e.message : 'The file could not be stored' }); }
+    });
+    api.get('/media/av/settings', rbac.requirePerm('media.manage'), (_req, res) => res.json({ settings: av.settings() }));
+    api.put('/media/av/settings', rbac.requirePerm('media.manage'), (req, res) => res.json({ settings: av.saveSettings(req.body || {}) }));
+    // a thumbnail for a video: a frame the browser took (or an own picture) as a file, or { url } of a library image
+    const posterUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX, files: 1 } }).single('file');
+    api.post('/media/:id/poster', rbac.requirePerm('media.manage'), (req, res, next) => posterUpload(req, res, (e) => (e ? res.status(400).json({ error: 'The thumbnail could not be read' }) : next())), async (req, res) => {
+      const m = d().prepare('SELECT * FROM media WHERE id = ?').get(+req.params.id);
+      if (!m || av.kindOf(m.mime) !== 'video') return res.status(404).json({ error: 'Video not found' });
+      try {
+        const url = req.file ? await av.setPoster(m, req.file.buffer, req.file.originalname && !/^blob$/i.test(req.file.originalname) ? req.file.originalname : null, req.user.id) : av.usePoster(m, req.body && req.body.url);
+        res.json({ poster: url, media: out(d().prepare('SELECT * FROM media WHERE id = ?').get(m.id)) });
+      } catch (e2) { res.status(e2.status || 500).json({ error: e2.status ? e2.message : 'The thumbnail could not be stored' }); }
+    });
+    // a YouTube video: its id, start, title and a thumbnail stored on this site
+    api.post('/media/youtube', rbac.requirePerm('pages.edit', 'media.manage'), async (req, res) => {
+      try { res.json(await av.youtubeInfo(req.body && req.body.url, req.user.id)); }
+      catch (e) { if (!e.status) console.warn('[media] YouTube: ' + e.message); res.status(e.status || 502).json({ error: e.status ? e.message : 'YouTube could not be reached' }); }
     });
 
     api.post('/media', rbac.requirePerm('media.manage'), upload.array('files', 10), async (req, res) => {
@@ -128,6 +175,9 @@ module.exports = {
       if (used.length && req.query.force !== '1') return res.status(409).json({ error: 'This image is still used on the site: ' + used.join(', '), used });
       d().prepare('DELETE FROM media WHERE id = ?').run(m.id);
       fs.rmSync(path.join(config.UPLOAD_DIR, path.basename(m.filename)), { force: true });
+      // a video's own thumbnails go with it; a thumbnail that is deleted is no longer a video's thumbnail
+      av.dropPoster(m, null);
+      d().prepare('UPDATE media SET poster = NULL WHERE poster = ?').run('/uploads/' + m.filename);
       const orig = images.originalPath(m);
       if (orig) fs.rmSync(orig, { force: true });
       for (const ext of ['jpg', 'png']) fs.rmSync(path.join(images.EMAIL_DIR, path.parse(path.basename(m.filename)).name + '.' + ext), { force: true });

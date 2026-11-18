@@ -1,6 +1,6 @@
-<img src="brand/hemweb-cms-light.svg" alt="Hemweb CMS" height="56">
+<img src="brand/hemweb-cms-light.svg" alt="HemWeb CMS" height="56">
 
-# Hemweb CMS
+# HemWeb CMS
 
 A modular CMS by HemWeb: Node.js, Express, Socket.io and SQLite. Edit pages by clicking on them, work on the same page, email template or form together in real time, run a web shop with Mollie, and pick one of 50 themes.
 
@@ -52,6 +52,7 @@ See `.env.example`. The important ones:
 |---|---|
 | `SITE_URL` | Public https address (cookies, redirects, Mollie, emails) |
 | `PASSWORD_PEPPER`, `APP_SECRET` | Generated into `data/secrets.json` if empty. **Back them up**: the pepper is needed to verify passwords and `APP_SECRET` decrypts stored API keys |
+| `PASSWORD_SALT` | Optional: the site's salt for the browser-side password hash (32–128 hex characters). Used once, when the site has no salt yet (otherwise a random one is made and kept in the database). HemWeb gives every site its own salt and pepper, shared by its live, test and develop copies |
 | `SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS` | Idle timeout (120) and absolute session lifetime (24) |
 | `SESSION_IP_BINDING` | `subnet` (default), `strict` or `off` |
 | `TRUST_PROXY` | Set when running behind nginx, IIS or a Cloudflare tunnel |
@@ -68,7 +69,7 @@ SMTP, Mollie, Google / Microsoft / Apple / Firebase sign-in and Google Analytics
 - **Analytics**: built-in cookieless statistics (no IPs or cookies stored, daily-rotating hash) with live visitors, plus optional **Google Analytics 4** behind a consent banner (Consent Mode v2).
 - **Roles and permissions (RBAC)**: granular permissions per module, user and role management, and the last administrator is protected.
 - **Sign-in**: password, Google, Microsoft (Entra ID), Apple, or Firebase Authentication, plus account linking under *My account*.
-- **Blocks** for hero, text, image, cards, call to action, FAQ, **contact details**, **map**, **packages** (price plans), **products** and **forms**. Cards, packages and products can be shown as a grid (1–6 next to each other), a carousel with arrows or a list, with their own layout on phones (below each other, two side by side, swipe carousel or sideways scroll).
+- **Blocks** for hero, text, image, **video** (library or YouTube), **music**, cards, call to action, FAQ, **contact details**, **map**, **packages** (price plans), **products** and **forms**. Cards, packages and products can be shown as a grid (1–6 next to each other), a carousel with arrows or a list, with their own layout on phones (below each other, two side by side, swipe carousel or sideways scroll).
 - **Contact details** (email, phone, address, opening hours, KvK and VAT number) are entered once in the setup wizard or under *Settings* and used in the footer, on the contact page, on the map and in emails.
 - **Forms**: a form builder (text, email, phone, long text, number, date, dropdown, choose one, choose several, consent tick box) with a ready-made contact form. Messages are stored, emailed to you with *reply to* the visitor, optionally confirmed to the visitor, and exportable to CSV. Spam is stopped with a signed time stamp, a hidden field and throttling, without a captcha. Forms work without JavaScript too.
 - **Map** from Google Maps (by address) or OpenStreetMap (by coordinates), loaded only after the visitor clicks, with the contact details and a route link on top.
@@ -76,6 +77,17 @@ SMTP, Mollie, Google / Microsoft / Apple / Firebase sign-in and Google Analytics
 - **Theme editor**: start from one of the 50 themes and change every colour (accent, page, cards, text, hero, closing band, header, footer, announcement bar), the hero effect, edges, cards, buttons, header, scroll animation, decoration, fonts, text and heading size, corner rounding, content width and add your own CSS. The preview updates while you type, text is kept readable automatically (WCAG AA), and every colour pair is checked.
 - **English and Dutch**: the whole CMS (admin, setup wizard, editor, error messages) in English or Dutch. Every user picks their own language (EN/NL switch in the sidebar and on the sign-in screen). The texts the CMS writes on the website (forms, shop and cart, map, cookie banner, 404) follow the page's language, and a Dutch install gets Dutch system emails, a Dutch contact form and a Dutch example site. One dictionary: `src/i18n/nl.json`.
 - **50 themes**: each one combines its own hero effect, section edges, card, button and header style, scroll animation, backdrop, typography and colours. Every pair differs in at least 5 of 11 style dimensions, and all text meets WCAG AA (tested).
+
+## Video and music (Media, the Video and Music blocks)
+
+Videos and sound files live in the same media library as images (`src/modules/media/av.js`, blocks in `src/modules/blocks/media-blocks.js`):
+
+- **Uploading**: drop videos (MP4, WebM, MOV) and music (MP3, M4A/AAC, Ogg/Opus, WAV, FLAC) on the media library, in a picker, on a video or sound field in the side panel, or on the page in the editor: between blocks a video becomes a Video block and sound files become one Music block with a track each. Files are recognised by their content, not their name (a renamed web page, a HEIC photo or an MKV is refused), stream straight to disk with a progress bar, and are served with Range requests so visitors can skip ahead. The largest file is a setting (default 512 MB, 10–4096; Media → *Change*); a proxy in front of the CMS may have a lower limit of its own. Subtitles are WebVTT files (`.vtt`), cleaned of scripts.
+- **Thumbnails**: the browser reads the length and size of a video before uploading and makes a thumbnail straight away from a frame about a tenth in, skipping black, white and flat frames. In the media library a video's dialog plays it and lets you *Generate automatically* again, *Choose a frame* (a strip of 12 frames), *Use the frame in the player* (pause anywhere), upload an image (or drop one on the thumbnail), take one from the library, or remove it. Frames are taken in the browser and stored as WebP; a thumbnail belongs to its video, is not listed separately and is deleted with it.
+- **Video block**: a video from the library or a YouTube video; thumbnail (empty: the video's own), title, caption, shape (as the video, 16:9, 4:3, 1:1, 9:16, 21:9; upright videos are narrowed), width (narrow to full width), start time, autoplay (always muted, which browsers require), repeat, without sound, controls, and subtitles with their language.
+- **YouTube**: paste any address (`watch?v=`, `youtu.be`, Shorts, embed, live, with `t=1m30s`). Its title and largest thumbnail are fetched and the thumbnail is stored on this site, so by default visitors only see a play button and contact YouTube after a click (privacy-enhanced `youtube-nocookie.com` player, no related videos from other channels). *Right away* embeds the player directly. `HEMWEB_YOUTUBE_IMG` and `HEMWEB_YOUTUBE_OEMBED` point elsewhere (tests).
+- **Music block**: heading, intro, cover and tracks (title, artist; empty title: the file name) with their length; one plays at a time, the next one follows (optional) and downloading can be allowed.
+- Tests: `test/video-audio.test.js`; the CMS's own tests check file recognition, YouTube addresses, the blocks, and upload → stream → thumbnail → delete.
 
 ## Webmail (Mail → Webmail)
 

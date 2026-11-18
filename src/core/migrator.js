@@ -73,7 +73,7 @@ function migrate(db, migrations, opts = {}) {
   const siteVersion = meta.get(db, 'cms_version');
 
   if (siteVersion && cmpVersion(siteVersion, config.CMS_VERSION) > 0 && !opts.force) {
-    throw new Error(`This site was last run by Hemweb CMS ${siteVersion}, which is newer than this CMS (${config.CMS_VERSION}). ` +
+    throw new Error(`This site was last run by HemWeb CMS ${siteVersion}, which is newer than this CMS (${config.CMS_VERSION}). ` +
       `Update the CMS or restore a backup from data/backups. Use --force only if you know what you are doing.`);
   }
 

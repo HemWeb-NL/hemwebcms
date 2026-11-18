@@ -65,7 +65,7 @@ test('security: package audit of the CMS and custom modules, notifications, repo
     assert.equal((await admin.post('/admin/api/security/maintenance/rebuild', {})).status, 409, 'one task at a time');
     let job = await follow();
     assert.equal(job.state, 'done', JSON.stringify(job));
-    assert.deepEqual(job.result.scopes.map((x) => [x.name, x.status, x.after]), [['Hemweb CMS', 'ok', 0], ['shopx', 'fixed', 0]]);
+    assert.deepEqual(job.result.scopes.map((x) => [x.name, x.status, x.after]), [['HemWeb CMS', 'ok', 0], ['shopx', 'fixed', 0]]);
     assert.match(job.log, /npm audit fix --omit=dev/);
     assert.equal((await admin.get('/admin/api/security/report')).json.packages.total, 0, 'the report shows the new state');
     assert.ok(fs.readdirSync(path.join(srv.dataDir, 'package-backups')).some((f) => f.startsWith('module_shopx-')), 'package files were backed up first');

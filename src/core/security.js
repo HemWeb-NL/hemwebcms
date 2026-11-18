@@ -18,9 +18,16 @@ const db = require('./db');
 const CLIENT_ITERATIONS = 50000;
 const SCRYPT = { N: 32768, r: 8, p: 1, len: 64 };
 
+// The site's own salt for the browser-side hash: random on the first start, or the one HemWeb made for this site
+// (PASSWORD_SALT in .env, shared by its live, test and develop copies like PASSWORD_PEPPER). Only used when the site has
+// none yet: changing it later would lock everyone out.
 function siteSalt() {
   let s = db.getSetting('client_salt');
-  if (!s) { s = crypto.randomBytes(16).toString('hex'); db.setSetting('client_salt', s); }
+  if (!s) {
+    const given = String(process.env.PASSWORD_SALT || '').trim().toLowerCase();
+    s = /^[0-9a-f]{32,128}$/.test(given) ? given : crypto.randomBytes(16).toString('hex');
+    db.setSetting('client_salt', s);
+  }
   return s;
 }
 function clientParams() { return { algo: 'PBKDF2-SHA256', iterations: CLIENT_ITERATIONS, salt: 'hemweb-cms|' + siteSalt() }; }

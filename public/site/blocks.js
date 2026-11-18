@@ -1,8 +1,8 @@
-// Hemweb CMS: behaviour for content blocks on the public site (carousels, maps loaded after a click, forms).
+// HemWeb CMS: behaviour for content blocks on the public site (carousels, maps and YouTube loaded after a click, music, forms).
 (function () {
   'use strict';
   // Dutch for the texts of this script (the page language decides)
-  var NL = /^nl/i.test(document.documentElement.lang || ''), D = {"Thank you, we received your message.": "Bedankt, we hebben je bericht ontvangen.", "Something went wrong. Please try again.": "Er ging iets mis. Probeer het opnieuw.", "No connection. Please try again.": "Geen verbinding. Probeer het opnieuw.", "Go to": "Ga naar", "Map": "Kaart"};
+  var NL = /^nl/i.test(document.documentElement.lang || ''), D = {"Thank you, we received your message.": "Bedankt, we hebben je bericht ontvangen.", "Something went wrong. Please try again.": "Er ging iets mis. Probeer het opnieuw.", "No connection. Please try again.": "Geen verbinding. Probeer het opnieuw.", "Go to": "Ga naar", "Map": "Kaart", "Video": "Video"};
   var T = function (x) { return (NL && D[x]) || x; };
 
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -60,6 +60,36 @@
     });
   }
 
+  // ---------- YouTube: only contact YouTube after a click on the thumbnail ----------
+  function youtube(box) {
+    var btn = box.querySelector('[data-yt-load]');
+    if (!btn || btn._hw) return; btn._hw = true;
+    btn.addEventListener('click', function () {
+      if (document.body.classList.contains('is-editing')) return;
+      var f = document.createElement('iframe');
+      f.src = box.getAttribute('data-yt-src'); f.title = box.getAttribute('data-yt-title') || T('Video');
+      f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true;
+      f.referrerPolicy = 'strict-origin-when-cross-origin';
+      box.innerHTML = ''; box.classList.remove('b-video__yt'); box.appendChild(f); f.focus();
+    });
+  }
+
+  // ---------- music: one track at a time, the next one follows ----------
+  function audioList(list) {
+    if (list._hw) return; list._hw = true;
+    var players = $$('audio', list);
+    players.forEach(function (a, i) {
+      a.addEventListener('play', function () {
+        players.forEach(function (o) { if (o !== a && !o.paused) o.pause(); });
+        $$('.b-audio__track', list).forEach(function (li) { li.classList.toggle('is-playing', li.contains(a)); });
+      });
+      a.addEventListener('ended', function () {
+        var li = a.closest('.b-audio__track'); if (li) li.classList.remove('is-playing');
+        if (list.hasAttribute('data-next') && players[i + 1]) players[i + 1].play().catch(function () {});
+      });
+    });
+  }
+
   // ---------- forms: send without leaving the page, show errors next to the fields ----------
   function form(el) {
     if (el._hw) return; el._hw = true;
@@ -107,6 +137,8 @@
   function init(root) {
     $$('[data-carousel]', root).forEach(carousel);
     $$('.b-map__gate', root).forEach(mapGate);
+    $$('.b-video__yt', root).forEach(youtube);
+    $$('[data-audio-list]', root).forEach(audioList);
     $$('form[data-hw-form]', root).forEach(form);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { init(); }); else init();

@@ -55,6 +55,8 @@ function wizardInfo() {
     public_url: String(process.env.SITE_URL || '').replace(/\/$/, ''),
     owner: { name: process.env.OWNER_NAME || '', email: process.env.OWNER_EMAIL || '' },
     mail: smtp ? { host: smtp.host, from_email: smtp.from_email } : null,
+    // the server's own mail server: the wizard asks for the email addresses and their passwords (mailboxes.js)
+    mailboxes: require('./mailboxes').available() ? { domain: require('./mailboxes').domain(), reserved: require('./mailboxes').RESERVED } : null,
     chat: !done(),
   };
 }

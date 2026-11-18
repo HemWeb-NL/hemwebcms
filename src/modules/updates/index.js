@@ -200,7 +200,7 @@ function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
     const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     add(`Version ${pkg.version} · ${built.slice(0, 10)}\n`);
     if (migrator.cmpVersion(pkg.version, config.CMS_VERSION) < 0 && !allowOlder) throw new Error(`The repository has version ${pkg.version}, older than the installed ${config.CMS_VERSION}: not installed`);
-    if (!fs.existsSync(path.join(dir, 'build', 'build.js'))) throw new Error('This is not a Hemweb CMS repository (build/build.js is missing)');
+    if (!fs.existsSync(path.join(dir, 'build', 'build.js'))) throw new Error('This is not a HemWeb CMS repository (build/build.js is missing)');
     step('Installing the build tools (npm ci)', 0.12);
     let r = await npm([fs.existsSync(path.join(dir, 'package-lock.json')) ? 'ci' : 'install', '--ignore-scripts', '--no-audit', '--no-fund'], dir, 20 * 60e3, add);
     if (r.code !== 0) throw new Error('Installing the build tools failed');
@@ -258,7 +258,7 @@ module.exports = {
             const told = db.getSetting('cms_update_notified', '');
             if (r.available && told !== (r.latest.sha || r.latest.version)) {
               db.setSetting('cms_update_notified', r.latest.sha || r.latest.version);
-              require('../notifications').send({ type: 'updates', title: 'A new version of Hemweb CMS is available: {}', args: [r.latest.version || (r.latest.sha || '').slice(0, 7)], body: r.latest.message || '', link: '#/system' });
+              require('../notifications').send({ type: 'updates', title: 'A new version of HemWeb CMS is available: {}', args: [r.latest.version || (r.latest.sha || '').slice(0, 7)], body: r.latest.message || '', link: '#/system' });
             }
           } catch (e) { console.error('[updates] check:', e.message); }
         }

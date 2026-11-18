@@ -291,7 +291,7 @@ module.exports = {
         const list = [...Object.keys(suites()), ...Object.keys(NAMES)].map((id) => ({ id, name: nameOf(id), run: newest(id) || null })).filter((x) => x.run || !NAMES[x.id]);
         const gitSha = (dir) => { try { return require('child_process').execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).toString().trim(); } catch { return ''; } };
         const upd = require('../updates/site');
-        const versions = { cms: { name: 'Hemweb CMS', version: config.CMS_VERSION, sha: gitSha(path.resolve(__dirname, '..', '..', '..')) }, site: upd.applies() ? upd.installed() : null, node: process.version };
+        const versions = { cms: { name: 'HemWeb CMS', version: config.CMS_VERSION, sha: gitSha(path.resolve(__dirname, '..', '..', '..')) }, site: upd.applies() ? upd.installed() : null, node: process.version };
         const security = rbac.can(req.user, 'security.view') ? require('../security').report(30) : null;
         const R = require('./report');
         const data = R.data({ site: site.name || '', by: req.user.name || req.user.email, versions, suites: list, security,

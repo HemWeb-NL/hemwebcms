@@ -1,5 +1,5 @@
 'use strict';
-// HemWeb house-style theme for Hemweb CMS, with 50 presets (see presets.js).
+// HemWeb house-style theme for HemWeb CMS, with 50 presets (see presets.js).
 const presets = require('./presets');
 const LOGO = (title) => `<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="var(--dark)"/><g stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".92"><line x1="19" y1="17" x2="19" y2="47"/><line x1="45" y1="17" x2="45" y2="47"/><line x1="19" y1="32" x2="45" y2="32"/></g><g stroke="var(--red)" stroke-width="2.4" stroke-linecap="round"><line x1="19" y1="17" x2="45" y2="47"/><line x1="45" y1="17" x2="19" y2="47"/></g><g fill="#fff"><circle cx="19" cy="17" r="4.2"/><circle cx="19" cy="47" r="4.2"/><circle cx="45" cy="17" r="4.2"/><circle cx="45" cy="47" r="4.2"/><circle cx="19" cy="32" r="3.4"/></g><circle cx="32" cy="32" r="5.6" fill="var(--red)"/></svg>`;
 // the site's own logo (Settings) or the theme's mark; a logo with the name in it replaces the name text
@@ -34,7 +34,7 @@ module.exports = {
 <title>${esc(c.title)}${c.title !== c.site.name ? ' · ' + esc(c.site.name) : ''}</title>
 ${c.description ? `<meta name="description" content="${esc(c.description)}">` : ''}
 ${c.noindex ? '<meta name="robots" content="noindex">' : ''}
-<meta name="generator" content="Hemweb CMS ${esc(c.version)}">
+<meta name="generator" content="HemWeb CMS ${esc(c.version)}">
 <meta name="theme-color" content="${esc(preset.tokens.dark)}">
 <link rel="icon" href="${c.site.logo && !c.site.logo_has_name && /\.svg$/i.test(c.site.logo) ? esc(c.site.logo) : c.asset('favicon.svg')}" type="image/svg+xml">
 <link rel="preload" href="/fonts/figtree-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>

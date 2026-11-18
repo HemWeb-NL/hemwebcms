@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Production build: writes a minified and obfuscated copy of Hemweb CMS to dist/.
+ * Production build: writes a minified and obfuscated copy of HemWeb CMS to dist/.
  *   server   → one bundled file (esbuild), then javascript-obfuscator (Node target)
  *   themes   → theme.js / presets.js / assets: minified + obfuscated, CSS minified
  *   browser  → admin, editor, frame, setup, shop and analytics scripts: minified + obfuscated

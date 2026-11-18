@@ -1,7 +1,7 @@
 {
   "name": "hemweb-cms",
-  "version": "1.9.0",
-  "description": "Hemweb CMS – modular CMS by HemWeb",
+  "version": "1.10.0",
+  "description": "HemWeb CMS – modular CMS by HemWeb",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

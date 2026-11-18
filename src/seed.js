@@ -38,7 +38,7 @@ function run(log = console.log, lang = 'en') {
         { q: 'Can I edit the website myself?', a: 'Yes. Every page can be edited by clicking on it in the CMS edit mode.' },
       ] } },
       closing,
-    ], { description: 'Example website built with Hemweb CMS.' });
+    ], { description: 'Example website built with HemWeb CMS.' });
 
     const about = page(null, 'about', 'About', [
       { type: 'hero', data: { eyebrow: 'About', title: 'A small team with a lot of experience', lead: 'We listen first, then design, build, test and keep your site running.', style: 'light' } },
@@ -95,7 +95,7 @@ function run(log = console.log, lang = 'en') {
     // Fixed blocks
     const fixed = (key, name, description, list) => d.prepare('INSERT INTO fixed_blocks (key, name, description, draft, published) VALUES (?,?,?,?,?)').run(key, T(name), T(description), N(list), N(list));
     fixed('announcement', 'Announcement bar', 'Thin bar above the header on every page. Leave the text empty to hide it.', [
-      { type: 'richtext', data: { html: '<p>This is a demo of <strong>Hemweb CMS</strong>. Sign in at <a href="/admin">/admin</a> and click any text to edit it.</p>', width: 'wide' } }]);
+      { type: 'richtext', data: { html: '<p>This is a demo of <strong>HemWeb CMS</strong>. Sign in at <a href="/admin">/admin</a> and click any text to edit it.</p>', width: 'wide' } }]);
     fixed('footer', 'Footer', 'Text in the footer of every page.', [
       { type: 'contact', data: { title: '', show: ['name', 'address', 'email', 'phone'], layout: 'compact' } }]);
     fixed('closing', 'Closing call to action', 'Dark band at the bottom of most pages.', [
@@ -125,7 +125,7 @@ function run(log = console.log, lang = 'en') {
     prod.run('strippenkaart-10', 'Hours card, 10 hours', 'Ten development hours, valid for 12 months.', '<p>Use the hours for changes, new features or support.</p>', 29000, 21, null, 2);
     prod2.run(T('Merchandise'), 1, 1995, 'network-h-mug'); prod2.run(T('Merchandise'), 0, null, 'hemweb-hoodie'); prod2.run(T('Services'), 1, null, 'strippenkaart-10');
 
-    db.setSetting('site', { name: 'Hemweb Demo', tagline: T('Custom web applications and hosting'), email: 'hello@example.com', phone: '+31 20 000 0000',
+    db.setSetting('site', { name: 'HemWeb Demo', tagline: T('Custom web applications and hosting'), email: 'hello@example.com', phone: '+31 20 000 0000',
       address: T('Example street 1, 1234 AB Amsterdam'), theme: 'hemweb', home_page_id: home, language: nl ? 'nl' : 'en', public_url: '' });
   });
   tx();

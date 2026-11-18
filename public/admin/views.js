@@ -135,7 +135,7 @@
         '</div><div class="grid-2" style="margin-top:1rem">' +
         '<div class="card"><h2>Unpublished changes</h2>' + (changes.length ? changes.map(function (p) { return '<div class="row" style="padding:.35rem 0"><a href="#/edit/page/' + p.id + '"><b translate="no">' + esc(p.title) + '</b></a><span class="muted small">' + esc(p.path) + '</span></div>'; }).join('') : '<p class="muted">Everything is published.</p>') + '</div>' +
         (r[1] ? '<div class="card"><h2>Latest orders</h2>' + (r[1].orders.slice(0, 6).map(function (o) { return '<div class="row" style="padding:.35rem 0"><a href="#/orders/' + o.id + '"><b>' + esc(o.number) + '</b></a><span class="muted small">' + esc(o.customer.name) + '</span><span class="right">' + App.money(o.total_cents) + '</span>' + statusChip(o.status) + '</div>'; }).join('') || '<p class="muted">No orders yet.</p>') + '</div>' : '') +
-        (r[2] ? '<div class="card"><h2>Hemweb CMS ' + esc(r[2].codeVersion) + '</h2><p class="muted">Site created with ' + esc(r[2].createdWith || '–') + ' · database at ' + esc(r[2].siteVersion) + '</p>' + (r[2].pending.length ? chip(r[2].pending.length + ' pending migrations', 'warn') : chip('Up to date', 'ok')) + '</div>' : '') +
+        (r[2] ? '<div class="card"><h2>HemWeb CMS ' + esc(r[2].codeVersion) + '</h2><p class="muted">Site created with ' + esc(r[2].createdWith || '–') + ' · database at ' + esc(r[2].siteVersion) + '</p>' + (r[2].pending.length ? chip(r[2].pending.length + ' pending migrations', 'warn') : chip('Up to date', 'ok')) + '</div>' : '') +
         '<div class="card"><h2>Tips</h2><p class="muted">Open a page and click any text to change it. When colleagues open the same page or form you see their changes as they type, with their name on the field they are editing.</p></div></div>';
       c.innerHTML = html;
       mcards.forEach(function (cd, i) {
@@ -325,28 +325,35 @@
 
   // =========================== Media ===========================
   V.media = { title: 'Media', render: function (c) {
-    c.innerHTML = '<div class="card media-proc" id="proc"></div><div class="drop" id="drop">' + I('image') + '<p>Drop images here or <label class="btn btn-sm">choose files<input type="file" accept="image/*" multiple hidden></label></p><small>JPG, PNG, GIF, WebP or AVIF, up to 20 MB each.</small></div>' +
-      '<div class="media-filter row" style="margin-top:1.25rem"><input type="search" id="mq" placeholder="' + esc(App.t('Search by name or description')) + '" style="max-width:22rem"><span class="small muted right" id="mcount"></span></div>' +
+    c.innerHTML = '<div class="card media-proc" id="proc"></div><div class="drop" id="drop">' + I('image') + '<p>Drop images, videos or music here or <label class="btn btn-sm">choose files<input type="file" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime,.mov,.m4v,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.flac,.vtt" multiple hidden></label></p><small>Images: JPG, PNG, GIF, WebP or AVIF, up to 20 MB each.</small><small><span>Videos (MP4, WebM, MOV) and music (MP3, M4A, OGG, WAV, FLAC):</span> <span id="av-max" translate="no"></span> <button type="button" class="linklike" id="av-set">Change</button></small></div>' +
+      '<div class="media-filter row" style="margin-top:1.25rem"><input type="search" id="mq" placeholder="' + esc(App.t('Search by name or description')) + '" style="max-width:22rem"><div class="seg light" id="mkind"><button class="on" data-k="">All</button><button data-k="image">' + I('image') + 'Images</button><button data-k="video">' + I('video') + 'Videos</button><button data-k="audio">' + I('music') + 'Music</button></div><span class="small muted right" id="mcount"></span></div>' +
       '<div class="media-grid" id="grid" style="margin-top:.75rem"></div>' +
       // the images of the site's own files (its modules): part of the library, but they cannot be changed here
       '<details class="card media-site" id="site-imgs" hidden><summary><b>' + esc(App.t('Images of the website')) + '</b> <span class="small muted" id="site-n"></span></summary><p class="small muted">' + esc(App.t('These images belong to the website’s own files (its design and fixed content). Use their address in a page or block; they are changed in the website’s code.')) + '</p><div class="media-grid" id="site-grid"></div></details>';
-    var grid = $('#grid', c), proc = $('#proc', c), items = [], site = [], poll = null, q = '';
+    var grid = $('#grid', c), proc = $('#proc', c), items = [], site = [], poll = null, q = '', kind = '', avSet = { max_mb: 512 };
     var kb = function (n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; };
-    var fmt = function (mime) { return String(mime || '').replace('image/', '').replace('svg+xml', 'svg').replace('jpeg', 'jpg').toUpperCase(); };
+    var fmt = function (mime) { return String(mime || '').replace(/^[a-z]+\//, '').replace('svg+xml', 'svg').replace('jpeg', 'jpg').replace('quicktime', 'mov').replace('mpeg', 'mp3').replace(/^x-/, '').toUpperCase(); };
     var dims = function (w, h) { return w && h ? w + ' × ' + h : ''; };
-    var match = function (m) { return !q || (String(m.original || m.name || '') + ' ' + (m.filename || m.url || '') + ' ' + (m.alt || '')).toLowerCase().indexOf(q) >= 0; };
+    var match = function (m) { return (!kind || (m.kind || 'image') === kind || (kind === 'video' && m.kind === 'subtitles')) && (!q || (String(m.original || m.name || '') + ' ' + (m.filename || m.url || '') + ' ' + (m.alt || '')).toLowerCase().indexOf(q) >= 0); };
     function draw() {
       var list = items.filter(match);
-      grid.innerHTML = list.map(function (m) { return '<button class="media-tile" data-id="' + m.id + '"><img src="' + esc(m.url) + '" alt="' + esc(m.alt) + '" loading="lazy"><div class="meta">' + esc(m.original || m.filename) + '<span class="dim" translate="no">' + esc([fmt(m.mime), dims(m.width, m.height)].filter(Boolean).join(' · ')) + '</span></div></button>'; }).join('') || '<p class="muted" style="grid-column:1/-1">' + esc(q ? App.t('No images match.') : App.t('No images yet.')) + '</p>';
+      grid.innerHTML = list.map(function (m) { return '<button class="media-tile is-' + esc(m.kind || 'image') + '" data-id="' + m.id + '">' + App.mediaTile(m) + '<div class="meta"><span translate="no">' + esc(m.original || m.filename) + '</span><span class="dim" translate="no">' + esc([fmt(m.mime), dims(m.width, m.height), m.duration ? App.clock(m.duration) : ''].filter(Boolean).join(' · ')) + '</span></div></button>'; }).join('') || '<p class="muted" style="grid-column:1/-1">' + esc(q || kind ? App.t('Nothing matches.') : App.t('Nothing uploaded yet.')) + '</p>';
       var sl = site.filter(match), box = $('#site-imgs', c);
       box.hidden = !site.length;
       $('#site-n', c).textContent = '(' + sl.length + ')';
       $('#site-grid', c).innerHTML = sl.map(function (m, i) { return '<button class="media-tile" data-site="' + site.indexOf(m) + '"><img src="' + esc(m.url) + '" alt="" loading="lazy"><div class="meta" translate="no">' + esc(m.name) + '<span class="dim">' + esc(m.module || '') + '</span></div></button>'; }).join('');
       if (q && sl.length) box.open = true;
-      $('#mcount', c).textContent = App.t('{} images', items.length + site.length);
+      $('#mcount', c).textContent = App.t('{} files', list.length + (kind && kind !== 'image' ? 0 : sl.length));
+      $('#site-imgs', c).hidden = !site.length || (kind && kind !== 'image');
     }
-    function load() { return App.api('GET', '/media').then(function (r) { items = r.media; site = r.site || []; draw(); }); }
+    function load() { return App.api('GET', '/media').then(function (r) { items = r.media; site = r.site || []; if (r.av) avSet = r.av; $('#av-max', c).textContent = App.t('up to {} MB each.', avSet.max_mb); draw(); }); }
     $('#mq', c).addEventListener('input', function (e) { q = e.target.value.trim().toLowerCase(); draw(); });
+    $('#mkind', c).addEventListener('click', function (e) { var b = e.target.closest('[data-k]'); if (!b) return; kind = b.getAttribute('data-k'); $$('#mkind button', c).forEach(function (x) { x.classList.toggle('on', x === b); }); draw(); });
+    $('#av-set', c).addEventListener('click', function () {
+      App.prompt('Video and music', [{ name: 'max_mb', label: 'Largest file (MB)', type: 'number', value: String(avSet.max_mb), hint: 'Between 10 and 4096 MB. A web server or proxy in front of the CMS (nginx, Cloudflare) can have its own, lower limit.' }], 'Save').then(function (v) {
+        if (v) App.api('PUT', '/media/av/settings', { max_mb: +v.max_mb }).then(function (r) { avSet = r.settings; $('#av-max', c).textContent = App.t('up to {} MB each.', avSet.max_mb); App.toast('Saved'); }).catch(App.fail);
+      });
+    });
     $('#site-grid', c).addEventListener('click', function (e) {
       var t = e.target.closest('[data-site]'); if (!t) return;
       var m = site[+t.getAttribute('data-site')];
@@ -391,6 +398,11 @@
     grid.addEventListener('click', function (e) {
       var t = e.target.closest('[data-id]'); if (!t) return;
       var m = items.find(function (x) { return x.id === +t.getAttribute('data-id'); });
+      // a video, sound or subtitles file: its own dialog (play it, thumbnail, description)
+      if (m.kind && m.kind !== 'image') {
+        App.avDetails(m, function () { load(); }, { onDelete: function (force) { return App.api('DELETE', '/media/' + m.id + (force ? '?force=1' : '')).then(function () { App.toast('Deleted'); load(); }); } });
+        return;
+      }
       var how = { upscaled: 'Enlarged from {}', downscaled: 'Scaled down from {}', converted: 'Converted from {}' }[m.processed];
       var info = '<p class="small muted">' + esc([fmt(m.mime), dims(m.width, m.height), kb(m.size), App.date(m.created_at)].filter(Boolean).join(' · ')) + '</p>' +
         (how && m.original_mime ? '<p class="small muted">' + esc(how.replace('{}', [fmt(m.original_mime), dims(m.original_width, m.original_height), kb(m.original_size)].filter(Boolean).join(' · '))) + '</p>' : '');
@@ -844,7 +856,7 @@
         App.setTitle('System', '<button class="btn" id="restart">' + I('refresh') + 'Restart server</button>');
         // a table: a row per part of the system (what is installed, the newest, its state, its main actions);
         // a row opens to show everything about it (logs, history, settings)
-        var rows = [['ci-card', 'Automatic updates'], ['cms-upd', 'Hemweb CMS'], ['site-upd', 'Website'], ['rt-card', 'Node.js and npm'], ['bk-card', 'Backups'], ['db-card', 'Database']];
+        var rows = [['ci-card', 'Automatic updates'], ['cms-upd', 'HemWeb CMS'], ['site-upd', 'Website'], ['rt-card', 'Node.js and npm'], ['bk-card', 'Backups'], ['db-card', 'Database']];
         c.innerHTML = '<div class="card sys-table">' +
           '<div class="sys-row sys-th" aria-hidden="true"><span>' + esc(App.t('Part')) + '</span><span>' + esc(App.t('Installed')) + '</span><span>' + esc(App.t('Newest')) + '</span><span>' + esc(App.t('Status')) + '</span><span></span></div>' +
           rows.map(function (r) { return App.sysRow(r[0], r[1]); }).join('') + '</div>';
@@ -1481,7 +1493,7 @@
       var st = r.settings, short = function (x) { return x ? String(x).slice(0, 7) : '–'; };
       var row = function (t) {
         if (t === 'runtime') return runtimeRow(r.state.runtime || {});
-        var x = r.state[t] || {}, name = t === 'site' ? App.t('Website') : 'Hemweb CMS';
+        var x = r.state[t] || {}, name = t === 'site' ? App.t('Website') : 'HemWeb CMS';
         var res = x.status ? '<a href="#/tests/' + esc(x.run) + '">' + chip(x.status === 'pass' ? App.t('Tests passed') : x.status === 'warn' ? App.t('Passed with warnings') : App.t('Tests failed'), x.status === 'fail' ? 'red' : x.status === 'warn' ? 'warn' : 'ok') + '</a>' : chip(App.t('Not tested yet'));
         return '<div class="maint-ver"><span>' + esc(name) + '</span><b translate="no">' + esc(App.t('Newest: {}', short(x.latest))) + '</b>' +
           '<span class="small">' + esc(App.t('Tested: {}', short(x.tested))) + ' ' + res + '</span>' +

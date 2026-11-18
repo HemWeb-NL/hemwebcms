@@ -1,5 +1,5 @@
 'use strict';
-// Hemweb CMS entry point. The folder containing this file is the site root (data/, themes/, modules/, .env).
+// HemWeb CMS entry point. The folder containing this file is the site root (data/, themes/, modules/, .env).
 process.env.HEMWEB_ROOT = process.env.HEMWEB_ROOT || __dirname;
 // "publish to live" (a site with test and live): the test site's snapshot becomes this site, before anything is loaded
 require('./src/modules/hemweb/publish').applyPending();

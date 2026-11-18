@@ -196,7 +196,7 @@ test('updating a 1.4 site replaces the demo address in the footer and on the con
   const tmp = path.join(require('os').tmpdir(), `hw-mig-${Date.now()}.sqlite`);
   const d = new Database(tmp);
   d.exec("CREATE TABLE fixed_blocks (id INTEGER PRIMARY KEY, key TEXT, draft TEXT, published TEXT); CREATE TABLE pages (id INTEGER PRIMARY KEY, draft TEXT, published TEXT);");
-  const old = JSON.stringify([{ id: 'aaaaaa', type: 'richtext', data: { html: '<h3>Hemweb Demo</h3><p>Example street 1<br><a href="mailto:hello@example.com">hello@example.com</a></p>' } }]);
+  const old = JSON.stringify([{ id: 'aaaaaa', type: 'richtext', data: { html: '<h3>HemWeb Demo</h3><p>Example street 1<br><a href="mailto:hello@example.com">hello@example.com</a></p>' } }]);
   d.prepare("INSERT INTO fixed_blocks (key, draft, published) VALUES ('footer', ?, ?)").run(old, old);
   d.prepare('INSERT INTO pages (draft, published) VALUES (?, ?)').run(JSON.stringify([{ id: 'bbbbbb', type: 'hero', data: {} }, ...JSON.parse(old)]), old);
   migr.up(d);

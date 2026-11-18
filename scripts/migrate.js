@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Hemweb CMS migration tool.
+ * HemWeb CMS migration tool.
  *   npm run migrate                      apply pending migrations (makes a backup first)
  *   npm run migrate -- --status          show the site version and pending migrations
  *   npm run migrate -- --dry-run         list what would run, change nothing
@@ -33,7 +33,7 @@ function ask(question, hidden) {
   modules.registerStatic();
   const d = db.get();
   const st = migrator.status(d, all());
-  console.log(`Hemweb CMS ${config.CMS_VERSION} · site database ${st.siteVersion || '(empty)'} · created with ${st.createdWith || '–'}`);
+  console.log(`HemWeb CMS ${config.CMS_VERSION} · site database ${st.siteVersion || '(empty)'} · created with ${st.createdWith || '–'}`);
   console.log(`Data folder: ${config.DATA_DIR}`);
   if (flag('--status') || flag('--dry-run')) {
     console.log(st.pending.length ? `Pending (${st.pending.length}):\n` + st.pending.map(p => `  ${p.version.padEnd(7)} ${p.id}  ${p.description}`).join('\n') : 'Up to date.');

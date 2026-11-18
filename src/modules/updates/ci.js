@@ -115,7 +115,7 @@ async function look(c, force) {
   const ok = (x) => x === 'pass' || x === 'warn';
   for (const target of ['site', 'cms']) {
     if (!list.includes(target)) continue;
-    const t = target === 'site' ? site() : cms(), name = target === 'site' ? 'Website' : 'Hemweb CMS';
+    const t = target === 'site' ? site() : cms(), name = target === 'site' ? 'Website' : 'HemWeb CMS';
     let ck;
     try { ck = await t.check(); } catch (e) { setState(target, { error: e.message, checked_at: now() }); c.log(`${name}: ${e.message}\n`); continue; }
     const sha = ck.latest && ck.latest.sha;
@@ -216,22 +216,22 @@ async function testAll(plan, by) {
       }
       // the CMS: the new commit, or (with a new Node.js) a copy of the installed one, or the installed one itself
       const prep = async (target, live, item) => {
-        const name = target === 'site' ? 'Website' : 'Hemweb CMS';
+        const name = target === 'site' ? 'Website' : 'HemWeb CMS';
         const d = path.join(dir, target);
         if (item) {
           const s = target === 'site' ? site().fullSettings() : cms().fullSettings();
-          const c = section(target === 'site' ? 'Website: downloading {}' : 'Hemweb CMS: downloading {}', short(item.sha));
+          const c = section(target === 'site' ? 'Website: downloading {}' : 'HemWeb CMS: downloading {}', short(item.sha));
           const g = await git(['clone', '--depth', '1', '--branch', s.branch, s.repo, d], { token: s.token, key: s.key, log: c.log, timeout: 15 * 60e3 });
           if (g.code !== 0) { c.done('fail'); throw new Error(`Downloading ${name} failed: ` + g.out.trim().split('\n').slice(-2).join(' ')); }
           // what was downloaded is what is tested and installed (a commit pushed since the check included)
           item.sha = (await git(['rev-parse', 'HEAD'], { cwd: d })).out.trim();
           c.done('ok', `${item.sha}\n`);
         } else if (node) {
-          const c = section(target === 'site' ? 'Website: a copy of the installed version' : 'Hemweb CMS: a copy of the installed version');
+          const c = section(target === 'site' ? 'Website: a copy of the installed version' : 'HemWeb CMS: a copy of the installed version');
           try { await rt.copyCode(live, d, c.log); c.done(); } catch (e) { c.done('fail', e.message + '\n'); throw e; }
         } else return live;
         at('packages', 0.1);
-        const c = section((target === 'site' ? 'Website: packages' : 'Hemweb CMS: packages') + (node ? ' for Node.js {}' : ''), ...(node ? [node.version] : []));
+        const c = section((target === 'site' ? 'Website: packages' : 'HemWeb CMS: packages') + (node ? ' for Node.js {}' : ''), ...(node ? [node.version] : []));
         try { await packages(d, live, { node, fresh: !!item }, c.log); c.done(); } catch (e) { c.done('fail', e.message + '\n'); throw e; }
         return d;
       };
@@ -259,8 +259,8 @@ async function testAll(plan, by) {
         at('tests', 0.2 + 0.78 * (i / parts.length));
         const part = (p) => { progress(p); if (busy) busy.pct = 0.2 + 0.78 * ((i + tests.fraction(p, est)) / parts.length); };
         if (which === 'cms') {
-          const c = section('Tests: Hemweb CMS' + (plan.cms ? ' {}' : '') + (node ? ' on Node.js {}' : ''), ...[plan.cms && short(plan.cms.sha), node && node.version].filter(Boolean));
-          const o = await tests.runNodeTests({ dir: cmsDir, files: ['test'], name: 'Hemweb CMS', node: node && node.bin, env, log: c.log }, part);
+          const c = section('Tests: HemWeb CMS' + (plan.cms ? ' {}' : '') + (node ? ' on Node.js {}' : ''), ...[plan.cms && short(plan.cms.sha), node && node.version].filter(Boolean));
+          const o = await tests.runNodeTests({ dir: cmsDir, files: ['test'], name: 'HemWeb CMS', node: node && node.bin, env, log: c.log }, part);
           c.done(o.error || (o.summary && o.summary.failed) ? 'fail' : 'ok', summaryLine(o));
           runs.push(['CMS · ', o]);
         } else {

@@ -100,7 +100,7 @@ function build() {
     versions: { cms: config.CMS_VERSION, site: siteVersion, node: process.version, platform: process.platform },
     tests: testsPart(), security: securityPart(), updates: updatesPart(), git: gitPart(),
     maintenance: maintenanceAllowed(),
-    environment: process.env.HEMWEB_ENV === 'test' ? 'test' : 'live',
+    environment: ['test', 'develop'].includes(process.env.HEMWEB_ENV) ? process.env.HEMWEB_ENV : 'live',
     landing: (() => { try { return require('./publish').landingOn(); } catch { return false; } })(),
     published: (() => { try { const l = require('./publish').last(); return l ? { id: l.id, applied_at: l.applied_at || null, failed_at: l.failed_at || null, error: l.error || null } : null; } catch { return null; } })(),
   };
