@@ -41,7 +41,8 @@ test('CMS update from git: pull the newest commit', async () => {
     assert.equal(g(['rev-parse', 'HEAD'], root), two);
     assert.equal(fs.readFileSync(path.join(root, 'src', 'version.txt'), 'utf8'), '2');
     assert.ok(fs.existsSync(path.join(dataDir, 'cms-update', 'run-tests')), 'the tests run after the restart');
-    assert.equal(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'), '{ "lockfileVersion": 3, "v": 2 }\n', 'the lock file from git');
+    // (git on Windows checks text files out with CRLF when core.autocrlf is on, as on the server)
+    assert.equal(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8').replace(/\r\n/g, '\n'), '{ "lockfileVersion": 3, "v": 2 }\n', 'the lock file from git');
     const kept = fs.readdirSync(path.join(dataDir, 'package-backups')).filter((f) => f.startsWith('package-lock-'));
     assert.equal(kept.length, 1); assert.match(fs.readFileSync(path.join(dataDir, 'package-backups', kept[0]), 'utf8'), /rewritten by npm/);
     assert.match(job.log, /package-lock\.json was changed on this server by npm/);
