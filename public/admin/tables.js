@@ -2,12 +2,19 @@
 // Works for the CMS's own tables and those of module screens, also when a screen redraws its table: the chosen
 // order is remembered per screen and applied again. Numbers, sizes (KB/MB), amounts (€), dates and text are each
 // compared as what they are. A header is left alone when it is empty, has class "actions" or data-nosort.
+// Also in a module's own screens inside the admin's frame (they load this file too, see frame-screen.js): there a
+// long list shown a page at a time sorts on the server instead: <table data-sort-server data-sort="key"
+// data-dir="asc|desc"> with <th data-sort-key="key">: a click asks for the page again with ?sort=key&dir=… (the
+// other headers of such a table do not sort, they would only sort the one page).
 (function () {
   'use strict';
+  if (window.HemwebTables) return;
   var KEY = 'hw_table_sort';
+  // the admin app itself (#app), or a module's screen (its own page, in the frame)
+  var inApp = function () { return !!document.getElementById('app'); };
   var load = function () { try { return JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } };
   var save = function (v) { try { sessionStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* private mode */ } };
-  var screen = function () { return location.hash.split('?')[0] || '#/'; };
+  var screen = function () { return inApp() ? location.hash.split('?')[0] || '#/' : location.pathname; };
   var MONTHS = { jan: 0, feb: 1, mar: 2, mrt: 2, apr: 3, may: 4, mei: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, okt: 9, nov: 10, dec: 11 };
   var UNITS = { b: 1, kb: 1024, mb: 1048576, gb: 1073741824 };
 
@@ -43,7 +50,13 @@
     if (a[0] === 2) return collator ? collator.compare(a[1], b[1]) : (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
     return a[1] - b[1];
   }
-  var sortable = function (th) { return th && th.textContent.trim() && !th.classList.contains('actions') && !th.hasAttribute('data-nosort') && !th.querySelector('input, button, select'); };
+  var server = function (table) { return table && table.hasAttribute('data-sort-server'); };
+  var sortable = function (th) {
+    if (!th || !th.textContent.trim() || th.classList.contains('actions') || th.hasAttribute('data-nosort') || th.querySelector('input, button, select')) return false;
+    if (/^(acties|actions|actie|action)$/i.test(th.textContent.trim())) return false;   // a column of buttons
+    var t = th.closest('table');
+    return !server(t) || th.hasAttribute('data-sort-key');
+  };
   var headCells = function (table) { var row = table.tHead && table.tHead.rows[0]; return row ? Array.prototype.slice.call(row.cells) : []; };
 
   function sort(table, col, dir) {
@@ -71,7 +84,8 @@
     });
   }
 
-  function indexOf(table) { return Array.prototype.indexOf.call(document.querySelectorAll('#content table, .modal table'), table); }
+  function indexOf(table) { return Array.prototype.indexOf.call(document.querySelectorAll(inApp() ? '#content table, .modal table' : 'table'), table); }
+  var sortWord = function () { return window.HemwebLang ? window.HemwebLang.t('Sort') : /^nl/i.test(document.documentElement.lang || '') ? 'Sorteren' : 'Sort'; };
   function prepare(table) {
     if (table.hasAttribute('data-nosort') || table.classList.contains('no-sort')) return;
     var ths = headCells(table);
@@ -79,14 +93,29 @@
     table.classList.add('hw-sortable');
     ths.forEach(function (th) {
       if (!sortable(th) || th.hasAttribute('tabindex')) return;
-      th.tabIndex = 0; th.setAttribute('aria-sort', 'none'); th.title = th.title || (window.HemwebLang ? window.HemwebLang.t('Sort') : 'Sort');
+      th.tabIndex = 0; th.setAttribute('aria-sort', 'none'); th.title = th.title || sortWord();
     });
+    // sorted on the server: the order the page was made in
+    if (server(table)) {
+      var k = table.getAttribute('data-sort'), d = table.getAttribute('data-dir') === 'desc' ? 'descending' : 'ascending';
+      ths.forEach(function (th) { if (sortable(th)) th.setAttribute('aria-sort', th.getAttribute('data-sort-key') === k ? d : 'none'); });
+      return;
+    }
     // the order chosen earlier on this screen
     var mem = load()[screen() + '|' + indexOf(table)];
     if (mem && mem.col < ths.length && sortable(ths[mem.col])) sort(table, mem.col, mem.dir);
   }
   function choose(th) {
     var table = th.closest('table'); if (!table || !sortable(th)) return;
+    if (server(table)) {
+      // the same page again, sorted by the server (from the first page)
+      var u = new URL(location.href), key = th.getAttribute('data-sort-key');
+      u.searchParams.set('sort', key);
+      u.searchParams.set('dir', th.getAttribute('aria-sort') === 'ascending' ? 'desc' : 'asc');
+      ['pagina', 'page', 'p'].forEach(function (x) { u.searchParams.delete(x); });
+      location.href = u.toString();
+      return;
+    }
     var col = headCells(table).indexOf(th);
     var dir = th.getAttribute('aria-sort') === 'ascending' ? 'desc' : 'asc';
     sort(table, col, dir);
@@ -102,12 +131,13 @@
   });
   // tables appear (and are redrawn) all the time: prepare every new one
   var pending = false;
-  function scan() { pending = false; Array.prototype.forEach.call(document.querySelectorAll('#app table'), function (t) { if (!t._hwPrepared || t._hwRows !== (t.tBodies[0] && t.tBodies[0].rows.length)) { t._hwPrepared = true; t._hwRows = t.tBodies[0] && t.tBodies[0].rows.length; prepare(t); } }); }
+  function scan() { pending = false; Array.prototype.forEach.call(document.querySelectorAll(inApp() ? '#app table' : 'table'), function (t) { if (!t._hwPrepared || t._hwRows !== (t.tBodies[0] && t.tBodies[0].rows.length)) { t._hwPrepared = true; t._hwRows = t.tBodies[0] && t.tBodies[0].rows.length; prepare(t); } }); }
   new MutationObserver(function (list) {
     if (pending) return;
     if (list.every(function (m) { var t = m.target.closest && m.target.closest('table'); return t && t._hwSorting; })) return;
     pending = true; (window.requestAnimationFrame || setTimeout)(scan);
   }).observe(document.documentElement, { childList: true, subtree: true });
   window.addEventListener('hashchange', function () { setTimeout(scan, 0); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan); else scan();
   window.HemwebTables = { sort: sort, value: value, scan: scan };
 })();

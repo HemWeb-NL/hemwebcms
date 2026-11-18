@@ -1,8 +1,8 @@
 /* sortable tables (tables.js): the header shows that it sorts, and which way */
 table.hw-sortable thead th[aria-sort] { cursor: pointer; user-select: none; white-space: nowrap; }
-table.hw-sortable thead th[aria-sort]:hover { color: var(--ink); }
+table.hw-sortable thead th[aria-sort]:hover { color: var(--ink, #22262D); }
 table.hw-sortable thead th[aria-sort]::after { content: ''; display: inline-block; width: .55em; height: .55em; margin-left: .4em; vertical-align: .05em; opacity: .3;
   background: currentColor; clip-path: polygon(50% 0, 100% 40%, 0 40%, 0 60%, 100% 60%, 50% 100%); }
-table.hw-sortable thead th[aria-sort="ascending"]::after { opacity: 1; clip-path: polygon(50% 15%, 100% 75%, 0 75%); color: var(--red); background: var(--red); }
-table.hw-sortable thead th[aria-sort="descending"]::after { opacity: 1; clip-path: polygon(0 25%, 100% 25%, 50% 85%); background: var(--red); }
-table.hw-sortable thead th[aria-sort]:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+table.hw-sortable thead th[aria-sort="ascending"]::after { opacity: 1; clip-path: polygon(50% 15%, 100% 75%, 0 75%); color: var(--red, #E10600); background: var(--red, #E10600); }
+table.hw-sortable thead th[aria-sort="descending"]::after { opacity: 1; clip-path: polygon(0 25%, 100% 25%, 50% 85%); background: var(--red, #E10600); }
+table.hw-sortable thead th[aria-sort]:focus-visible { outline: 2px solid var(--red, #E10600); outline-offset: -2px; }
