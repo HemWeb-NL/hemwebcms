@@ -1,0 +1,31 @@
+/* Blog screens in the admin (src/modules/blog) */
+.blog-admin .blog-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.blog-admin .blog-filters { display: flex; flex-wrap: wrap; gap: .5rem; }
+.blog-admin .blog-filters select { width: auto; }
+.blog-admin .blog-table td { vertical-align: middle; }
+.blog-admin .blog-thumb { width: 64px; }
+.blog-admin .blog-thumb img { width: 64px; height: 44px; object-fit: cover; border-radius: 6px; display: block; }
+.blog-admin .blog-actions { white-space: nowrap; text-align: right; }
+.blog-admin .blog-empty { text-align: center; padding: 2rem 1rem; }
+.blog-admin .blog-note { background: #e9f7ef; border: 1px solid #b7e2c7; color: #17663a; padding: .6rem .9rem; border-radius: 8px; }
+.blog-admin .blog-edit { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1rem; align-items: start; }
+.blog-admin .blog-edit .field { display: block; margin-bottom: 1rem; }
+.blog-admin .blog-edit .field > span { display: block; font-weight: 600; margin-bottom: .35rem; }
+.blog-admin .blog-edit input:not([type=checkbox]), .blog-admin .blog-edit select, .blog-admin .blog-edit textarea,
+.blog-admin .blog-settings input:not([type=checkbox]), .blog-admin .blog-settings select, .blog-admin .blog-settings textarea { width: 100%; }
+.blog-admin .blog-title-input { font-size: 1.35rem; font-weight: 700; }
+.blog-admin .blog-rte .rte-bar { display: flex; flex-wrap: wrap; gap: .25rem; padding: .35rem; border: 1px solid var(--line, #ddd); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--surface, #f6f6f6); }
+.blog-admin .blog-rte .rte-bar button { min-width: 2.2rem; height: 2rem; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; font-weight: 700; }
+.blog-admin .blog-rte .rte-bar button:hover { background: #fff; border-color: var(--line, #ddd); }
+.blog-admin .blog-rte .rte-area { min-height: 26rem; max-height: 70vh; overflow: auto; padding: 1rem 1.2rem; border: 1px solid var(--line, #ddd); border-radius: 0 0 8px 8px; background: #fff; line-height: 1.6; }
+.blog-admin .blog-rte .rte-area:focus { outline: 2px solid var(--accent, #e10600); outline-offset: -2px; }
+.blog-admin .blog-rte .rte-area img { max-width: 100%; height: auto; border-radius: 8px; }
+.blog-admin .blog-rte .rte-area blockquote { border-left: 3px solid #ccc; margin: 1rem 0; padding-left: 1rem; color: #555; }
+.blog-admin .blog-cover-pick img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 8px; margin-bottom: .5rem; }
+.blog-admin .blog-edit__buttons { display: flex; gap: .5rem; margin: 0; }
+.blog-admin .blog-del { margin-top: 1rem; }
+.blog-admin .blog-settings { max-width: 46rem; }
+.blog-admin .blog-settings .field { display: block; margin-bottom: 1rem; }
+.blog-admin .blog-settings .field > span { display: block; font-weight: 600; margin-bottom: .35rem; }
+.blog-admin .check { display: flex; gap: .5rem; align-items: center; margin-bottom: .6rem; }
+@media (max-width: 64rem) { .blog-admin .blog-edit { grid-template-columns: 1fr; } }

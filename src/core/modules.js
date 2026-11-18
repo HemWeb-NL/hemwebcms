@@ -59,6 +59,7 @@ const builtIn = [
   require('../modules/webmail'),
   require('../modules/forms'),
   require('../modules/newsletter'),
+  require('../modules/blog'),
   require('../modules/analytics'),
   require('../modules/shop'),
   require('../modules/hemweb'),
