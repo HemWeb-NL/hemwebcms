@@ -29,6 +29,21 @@ function mode(req) {
   return 'public';
 }
 
+// the version in the addresses of a theme's files: the CMS version and what the files are now (size and time), so a
+// changed stylesheet is a new address and no browser keeps an old copy (also after a fix within one CMS version)
+const assetVersions = new Map();
+function assetVersion(theme) {
+  if (assetVersions.has(theme.id)) return assetVersions.get(theme.id);
+  let v = config.CMS_VERSION;
+  try {
+    const fs = require('fs'), path = require('path'), h = require('crypto').createHash('sha1');
+    for (const f of fs.readdirSync(theme.assetDir).sort()) { const st = fs.statSync(path.join(theme.assetDir, f)); if (st.isFile()) h.update(`${f}|${st.size}|${st.mtimeMs}\n`); }
+    v += '-' + h.digest('hex').slice(0, 8);
+  } catch { /* a theme without its own files */ }
+  assetVersions.set(theme.id, v);
+  return v;
+}
+
 function context(req, { page = null, title = '', description = '', noindex = false, m = 'public', extra = null } = {}) {
   deps();
   const theme = themes.active();
@@ -64,7 +79,7 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     title: title || page?.meta_title || page?.title || site.name,
     description: description || page?.meta_description || site.tagline || '',
     noindex: noindex || draft || !!(req.query && req.query.cms_theme),
-    asset: (p) => `/theme/${theme.id}/${String(p).replace(/^\/+/, '')}?v=${config.CMS_VERSION}`,
+    asset: (p) => `/theme/${theme.id}/${String(p).replace(/^\/+/, '')}?v=${assetVersion(theme)}`,
     // a language without its own menu yet shows the main one, linking to the translated pages
     nav: (menu) => (navMod.isEmpty(i18n.keyFor(menu, lang)) && lang !== i18n.defaultLang()
       ? navMod.resolved(menu, { currentPath, edit: draft, lang })

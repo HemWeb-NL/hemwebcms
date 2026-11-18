@@ -308,6 +308,7 @@
         if (!r.reachable) { msg.textContent = T('Fill in your street and city yourself.'); return; }
         if (!r.found) { msg.textContent = T('We cannot find this address. Check the postal code and house number.'); msg.className = 'ck-lookup-msg is-bad'; return; }
         setv('street_name', r.street); setv('city', r.city); setv('postal_code', r.postcode);
+        fieldError(dform, 'street_name', ''); fieldError(dform, 'city', ''); fieldError(dform, 'postal_code', ''); fieldError(dform, 'house_number', '');
         var real = (r.additions || []).filter(function (x) { return x; });
         msg.textContent = r.street + ' ' + nr + ', ' + r.city + (real.length ? ' · ' + T('Choose an addition: {}', r.additions.map(function (x) { return x || '–'; }).join(', ')) : '');
         msg.className = 'ck-lookup-msg is-ok';

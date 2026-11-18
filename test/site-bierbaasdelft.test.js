@@ -119,3 +119,15 @@ test('ordering: open hours, 18+, area and address checked, deposit charged', asy
   assert.equal(closed.status, 403); assert.equal(closed.json.error, 'We zijn nu gesloten. Je kunt weer bestellen morgen om 16:00.');
   await admin.put('/admin/api/shop/settings', { hours });
 });
+
+test('phones: the closed menu’s submenu (the categories) cannot be tapped through the checkout', async () => {
+  // the bug: under the closed menu the category links stayed visibility: visible, so a tap on the checkout form
+  // landed on "Wijn" or "Alcoholvrij"; they now inherit the menu's hidden state
+  const t = (await anon().get('/cart')).text;
+  const css = /href="(\/theme\/hemweb\/site\.css\?v=[^"]+)"/.exec(t)[1];
+  assert.match(css, /\?v=\d+\.\d+\.\d+-[0-9a-f]{8}$/, 'the stylesheet address changes with its content');
+  const body = (await anon().get(css)).text;
+  const mobile = body.slice(body.indexOf('@media (max-width: 64rem)'));
+  assert.match(mobile, /\.nav-sub, \.has-sub:hover > \.nav-sub, \.has-sub:focus-within > \.nav-sub \{[^}]*visibility: inherit/);
+  assert.doesNotMatch(mobile.slice(0, mobile.indexOf('}\n}')), /\.nav-sub \{[^}]*visibility: visible/);
+});

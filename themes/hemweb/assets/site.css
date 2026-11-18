@@ -257,7 +257,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--r
     border-bottom: 1px solid var(--line); box-shadow: var(--shadow-lift); transform: translateY(-1rem); opacity: 0; visibility: hidden; transition: .2s; }
   .site-nav.is-open { transform: none; opacity: 1; visibility: visible; }
   .site-nav > ul { flex-direction: column; }
-  .nav-sub { position: static; opacity: 1; visibility: visible; transform: none; box-shadow: none; border: 0; padding: 0 0 0 1rem; min-width: 0; }
+  /* submenus follow the menu: while it is closed they are hidden too, so they cannot be tapped through the page */
+  .nav-sub, .has-sub:hover > .nav-sub, .has-sub:focus-within > .nav-sub { position: static; opacity: 1; visibility: inherit; transform: none; box-shadow: none; border: 0; padding: 0 0 0 1rem; min-width: 0; }
   .b-hero__inner, .product-detail, .cart { grid-template-columns: 1fr; }
 }
 @media (max-width: 40rem) {
