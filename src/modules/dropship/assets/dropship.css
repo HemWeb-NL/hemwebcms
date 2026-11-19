@@ -20,6 +20,8 @@
 .ds .field input, .ds .field select { width: 100%; }
 .ds .check { display: flex; gap: .5rem; align-items: center; margin-bottom: .6rem; }
 .ds .ds-prov { border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; margin: 1rem 0; }
+.ds .ds-prov { min-width: 0; }
+.ds code { overflow-wrap: anywhere; word-break: break-word; }
 .ds .ds-prov legend { font-weight: 700; padding: 0 .35rem; }
 .ds .ds-actions { white-space: nowrap; }
 .ds .ds-actions form { display: inline-block; margin: 0 .25rem .25rem 0; }
