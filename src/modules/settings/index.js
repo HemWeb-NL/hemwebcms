@@ -8,7 +8,7 @@ const rbac = require('../../core/rbac');
 const migrator = require('../../core/migrator');
 const i18n = require('../../core/i18n');
 
-const DEFAULT_SITE = { name: 'HemWeb CMS', tagline: '', email: '', phone: '', address: '', hours: '', company_id: '', vat_id: '', theme: 'hemweb', home_page_id: null, language: 'en', public_url: '', logo: '', logo_has_name: false, theme_preset: '', languages: [], home_pages: {}, theme_custom: null };
+const DEFAULT_SITE = { name: 'HemWeb CMS', tagline: '', email: '', phone: '', address: '', hours: '', opening: null, company_id: '', vat_id: '', theme: 'hemweb', home_page_id: null, language: 'en', public_url: '', logo: '', logo_has_name: false, theme_preset: '', languages: [], home_pages: {}, theme_custom: null };
 const siteSettings = () => ({ ...DEFAULT_SITE, ...(db.getSetting('site', {}) || {}) });
 
 module.exports = {
@@ -37,6 +37,9 @@ module.exports = {
       for (const k of Object.keys(DEFAULT_SITE)) next[k] = req.body[k] !== undefined ? req.body[k] : cur[k];
       for (const k of ['name', 'tagline', 'email', 'phone', 'address', 'language', 'company_id', 'vat_id']) next[k] = String(next[k] ?? '').slice(0, 300);
       next.hours = String(next.hours ?? '').slice(0, 600);
+      // opening hours: the week and an agenda of different days (the same format as the shop's ordering hours)
+      try { next.opening = next.opening && typeof next.opening === 'object' ? require('../shop/local').normalizeHours(next.opening) : null; }
+      catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
       // the logo is an image from the media library (or a full https address); empty = the theme's own mark
       next.logo = String(next.logo ?? '').trim().slice(0, 300);
       if (next.logo && !/^\/uploads\/[\w.-]+$/.test(next.logo) && !/^https:\/\/[^\s"'<>]+$/.test(next.logo)) next.logo = '';

@@ -25,7 +25,17 @@ function contactDetails(site, d, h, edit, t = (x, ...a) => a.reduce((o, v) => o.
   if (show.includes('email') && site.email) out.push(row('email', t('Email'), `<a href="mailto:${h.esc(site.email)}">${h.esc(site.email)}</a>`));
   if (show.includes('phone') && site.phone) out.push(row('phone', t('Phone'), `<a href="${h.esc(telHref(site.phone))}">${h.esc(site.phone)}</a>`));
   if (show.includes('address') && site.address) out.push(row('address', t('Address'), `<address>${lines(site.address).map(h.esc).join('<br>')}</address>`));
-  if (show.includes('hours') && site.hours) out.push(row('hours', t('Opening hours'), `<p>${String(site.hours).trim().split(/\r?\n/).map(h.esc).join('<br>')}</p>`));
+  const local = (() => { try { return require('../shop/local'); } catch { return null; } })();
+  const opening = site.opening && local && (local.hasHours(site.opening) || (site.opening.exceptions || []).length) ? site.opening : null;
+  if (show.includes('hours') && opening) {
+    // the week (Settings → Opening hours), and the different days of the coming three weeks from its agenda
+    const week = local.weekLines(opening, site.language);
+    const today = new Date().toISOString().slice(0, 10), until = new Date(Date.now() + 21 * 864e5).toISOString().slice(0, 10);
+    const soon = (opening.exceptions || []).filter((x) => x.date >= today && x.date <= until).slice(0, 6);
+    const day = (iso) => { const [y, m, dd] = iso.split('-'); return String(site.language).startsWith('nl') ? `${+dd}-${+m}` : `${y}-${m}-${dd}`; };
+    out.push(row('hours', t('Opening hours'), `<p>${week.map((l) => `${h.esc(l.days)}: ${h.esc(l.hours)}`).join('<br>')}</p>` +
+      (soon.length ? `<p class="b-contact__special">${soon.map((x) => `${h.esc(day(x.date))}${x.note ? ' (' + h.esc(x.note) + ')' : ''}: ${x.ranges.length ? h.esc(x.ranges.map(([a1, b1]) => `${a1}–${b1}`).join(', ')) : t('closed')}`).join('<br>')}</p>` : '')));
+  } else if (show.includes('hours') && site.hours) out.push(row('hours', t('Opening hours'), `<p>${String(site.hours).trim().split(/\r?\n/).map(h.esc).join('<br>')}</p>`));
   else if (show.includes('hours')) {
     // no text under Settings: the shop's opening hours (Shop → Delivery & opening hours), when it has them
     let week = [];

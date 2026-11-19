@@ -41,7 +41,9 @@ const countryList = (s) => String(s.countries || 'NL').split(/[\s,;]+/).map((c) 
 const accountsOn = (s) => s.accounts !== false;
 // "now" for the opening hours; tests fix it with HEMWEB_TEST_NOW (only under NODE_ENV=test)
 const now = () => (process.env.NODE_ENV === 'test' && process.env.HEMWEB_TEST_NOW ? new Date(process.env.HEMWEB_TEST_NOW) : new Date());
-const hoursState = (s = settings()) => local.openState(s.hours, now());
+// the shop's own ordering hours, or else the site's opening hours (Settings → Opening hours)
+const hoursOf = (s) => (s.hours && (local.hasHours(s.hours) || (s.hours.exceptions || []).length) ? s.hours : (db.getSetting('site', {}) || {}).opening || s.hours);
+const hoursState = (s = settings()) => local.openState(hoursOf(s), now());
 const siteLang = () => (db.getSetting('site', {}) || {}).language || 'en';
 // may customers order right now? → { open, message, next }
 function orderWindow(s = settings(), lang = siteLang()) {
@@ -440,13 +442,13 @@ module.exports = {
       defaults: { title: 'Opening hours', status: true },
       render(d, { f, h, t, lang, edit }) {
         const s = settings();
-        const lines = local.weekLines(s.hours, lang);
+        const lines = local.weekLines(hoursOf(s), lang);
         if (!lines.length) return edit ? `<section class="sec"><div class="wrap"><p class="cms-ph">${t('Set the opening hours under Shop → Delivery & opening hours.')}</p></div></section>` : '';
         const st = hoursState(s);
         const badge = d.status === false ? '' : st.open
           ? `<p class="hours-now is-open"><i></i>${st.until ? t('Open now, until {}', st.until) : t('Open now')}</p>`
           : `<p class="hours-now is-closed"><i></i>${st.next ? t('Closed now · opens {}', local.nextLabel(st.next, lang)) : t('Closed now')}</p>`;
-        const soon = (s.hours.exceptions || []).filter((x) => x.date >= new Date(now().getTime() - 864e5).toISOString().slice(0, 10)).slice(0, 6);
+        const soon = ((hoursOf(s) || {}).exceptions || []).filter((x) => x.date >= new Date(now().getTime() - 864e5).toISOString().slice(0, 10)).slice(0, 6);
         return `<section class="sec b-hours"><div class="wrap">
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
@@ -921,7 +923,7 @@ module.exports = {
     shopApi.get('/hours', (req, res) => {
       const s = settings(), w = orderWindow(s), st = w.state, lang = siteLang();
       res.set('Cache-Control', 'no-store').json({ configured: st.configured, open: st.open, until: st.until, next: st.next, next_label: local.nextLabel(st.next, lang), today: st.today,
-        ordering: { open: w.open, message: w.message }, week: local.weekLines(s.hours, lang) });
+        ordering: { open: w.open, message: w.message }, week: local.weekLines(hoursOf(s), lang) });
     });
     // the delivery area for the interactive map (the postal code areas themselves are public data from CBS)
     shopApi.get('/delivery-map.geojson', (req, res) => {

@@ -16,10 +16,11 @@
     kind: '',                     // blog | info | shop
     shopKind: 'stock',            // stock | dropship | both
     suppliers: {},                // dropshipping: id → { on, <field>: value, order_mode }
-    delivery: { carrier: '', carrierFields: {}, own: false, tracking: false, pickup: false },
+    delivery: { carrier: '', carrierFields: {}, own: false, tracking: false, pickup: false, countries: ['NL'], areas: [{ name: '', from: '', to: '' }], areas_only: true },
     pay: {},                      // payment provider id → { on, <field>: value }
   };
-  var info, open = 0, done = {}, filter = 'All';
+  var info, open = 0, done = {}, filter = 'All', hoursEd = null;
+  var COUNTRIES = [['NL', 'Netherlands'], ['BE', 'Belgium'], ['DE', 'Germany'], ['LU', 'Luxembourg'], ['FR', 'France'], ['AT', 'Austria'], ['ES', 'Spain'], ['IT', 'Italy'], ['PT', 'Portugal'], ['IE', 'Ireland'], ['DK', 'Denmark'], ['SE', 'Sweden'], ['FI', 'Finland'], ['PL', 'Poland'], ['CZ', 'Czech Republic'], ['GB', 'United Kingdom'], ['CH', 'Switzerland'], ['US', 'United States']];
 
   // ---------- small pieces ----------
   var ICON = {
@@ -44,6 +45,11 @@
     return '<label class="pick' + (on ? ' on' : '') + '"><input type="' + (multi ? 'checkbox' : 'radio') + '" name="' + name + '" value="' + esc(value) + '"' + (on ? ' checked' : '') + '>' +
       (ico ? '<span class="pick-ico">' + icon(ico) + '</span>' : '') + '<span class="pick-t"><b>' + esc(title) + '</b><span>' + esc(text) + '</span></span></label>';
   }
+  // an API key or secret: a text field the browser doesn't treat as a login (no autofill of a saved email/password)
+  function keyField(label, name, val, secret, ph) {
+    return '<label class="field"><span>' + esc(label) + '</span><input type="text" class="key-input' + (secret ? ' is-secret' : '') + '" data-s="' + name + '" value="' + esc(val) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') +
+      ' autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other"></label>';
+  }
   function strength(pw) {
     var s = 0; if (pw.length >= 10) s++; if (pw.length >= 14) s++; if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++; if (/\d/.test(pw)) s++; if (/[^\w]/.test(pw)) s++;
     return Math.min(4, s);
@@ -56,7 +62,7 @@
       var key = (f.mode ? 'test_' : '') + f.name, path = prefix + '.' + key, v = store[key] == null ? (f.default || '') : store[key];
       if (f.type === 'check' || f.type === 'checkbox') return '<label class="check full"><input type="checkbox" data-s="' + path + '"' + (v === true || v === 'true' ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
       if (f.type === 'select') return '<label class="field"><span>' + esc(f.label) + '</span><select data-s="' + path + '">' + (f.options || []).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
-      return field((f.mode ? f.label + ' (test)' : f.label), path, v, { type: f.secret ? 'password' : 'text', auto: 'off', ph: f.placeholder || '' });
+      return keyField((f.mode ? f.label + ' (test)' : f.label), path, v, f.secret, f.placeholder || '');
     }).join('') + '</div>';
   }
 
@@ -136,6 +142,14 @@
       },
       sum: function () { return esc(boxList().join(', ')); } },
 
+    { id: 'kind', title: 'What kind of website?', lead: function () { return 'We switch on what it needs. You can add more later.'; }, body: function () {
+        return '<div class="picks">' + card('kind', 'blog', S.kind === 'blog', 'A blog', 'Posts with photos and categories, an RSS feed and a newsletter sign-up.', 'blog') +
+          card('kind', 'info', S.kind === 'info', 'An informative site', 'Pages about you and your services, a contact form, a map and FAQ.', 'info') +
+          card('kind', 'shop', S.kind === 'shop', 'A webshop', 'Products, a checkout with online payments, delivery and customer accounts.', 'shop') + '</div>';
+      },
+      check: function () { if (!S.kind) return Promise.reject(new Error('Choose what kind of website you want')); applyKind(); return Promise.resolve(); },
+      sum: function () { return { blog: 'Blog', info: 'Informative site', shop: 'Webshop' }[S.kind] || ''; } },
+
     { id: 'mode', title: 'How do you want to set up?', when: aiOffered, body: function () {
         var nl = S.site.language === 'nl';
         var opt = function (id, title, text) {
@@ -154,7 +168,7 @@
         return '<div class="form-grid">' + field('Website name', 'site.name', S.site.name, { req: true, ph: 'Bakery de Vries' }) + field('Tagline', 'site.tagline', S.site.tagline, { ph: 'Fresh bread every morning' }) +
           '<label class="field"><span>Language of the website</span><select data-s="site.language">' + [['en', 'English'], ['nl', 'Dutch'], ['de', 'German']].map(function (l) { return '<option value="' + l[0] + '"' + (S.site.language === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label>' +
           field('Public address', 'site.public_url', S.site.public_url, { type: 'url', ph: 'https://www.example.com', hint: 'Leave empty while testing locally.' }) +
-          field('Contact email', 'site.email', S.site.email, { type: 'email' }) + field('Phone', 'site.phone', S.site.phone, { type: 'tel' }) + field('Address', 'site.address', S.site.address, { area: true, full: true, hint: 'Your email, phone and address appear in the footer, on the contact page and on the map. You can change them later under Settings.' }) + field('Opening hours (optional)', 'site.hours', S.site.hours, { area: true, full: true, ph: 'Mon–Fri 9:00–17:00' }) + '</div>';
+          field('Contact email', 'site.email', S.site.email, { type: 'email' }) + field('Phone', 'site.phone', S.site.phone, { type: 'tel' }) + field('Address', 'site.address', S.site.address, { area: true, full: true, hint: 'Your email, phone and address appear in the footer, on the contact page and on the map. You can change them later under Settings.' }) + '</div><h3 class="wz-h">Opening hours <span class="chip">Optional</span></h3><p class="muted small">Tick the days you are open. Holidays and other different days go in the agenda under Settings later.</p><div id="wz-hours"></div>';
       },
       check: function () {
         if (!S.site.name.trim()) return Promise.reject(new Error('Give your website a name'));
@@ -162,14 +176,6 @@
         return Promise.resolve();
       },
       sum: function () { return esc(S.site.name) + (S.site.public_url ? ' · ' + esc(S.site.public_url) : ''); } },
-
-    { id: 'kind', when: manualOnly, title: 'What kind of website?', lead: function () { return 'We switch on what it needs. You can add more later.'; }, body: function () {
-        return '<div class="picks">' + card('kind', 'blog', S.kind === 'blog', 'A blog', 'Posts with photos and categories, an RSS feed and a newsletter sign-up.', 'blog') +
-          card('kind', 'info', S.kind === 'info', 'An informative site', 'Pages about you and your services, a contact form, a map and FAQ.', 'info') +
-          card('kind', 'shop', S.kind === 'shop', 'A webshop', 'Products, a checkout with online payments, delivery and customer accounts.', 'shop') + '</div>';
-      },
-      check: function () { if (!S.kind) return Promise.reject(new Error('Choose what kind of website you want')); applyKind(); return Promise.resolve(); },
-      sum: function () { return { blog: 'Blog', info: 'Informative site', shop: 'Webshop' }[S.kind] || ''; } },
 
     { id: 'shopkind', when: isShop, title: 'What kind of webshop?', body: function () {
         return '<div class="picks">' + card('shopKind', 'stock', S.shopKind === 'stock', 'I keep my own stock', 'You add your products, keep track of stock and send the orders yourself.', 'stock') +
@@ -197,10 +203,29 @@
           card('d_pickup', '1', d.pickup, 'Pick-up at my shop', 'Customers collect their order.', 'pickup', true) + '</div>' +
           (d.carrier ? '<div class="sub"><label class="field"><span>Parcel service</span><select data-s="delivery.carrier">' + carriers.map(function (c) { return '<option value="' + esc(c.id) + '"' + (d.carrier === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
             (function () { var c = carriers.find(function (x) { return x.id === d.carrier; }); return c ? '<p class="muted small">' + esc(c.about || '') + ' You can also fill in the keys later under Shop settings.</p>' + providerFields(c, d.carrierFields, 'delivery.carrierFields') : ''; })() + '</div>' : '') +
-          (d.own ? '<div class="sub">' + (info.modules.some(function (m) { return m.id === 'tracking'; }) ? card('d_tracking', '1', d.tracking, 'Live tracking for customers', 'Your drivers share their location from their phone while delivering; the customer follows the delivery on a map.', 'track', true) : '') +
-            '<p class="muted small">Set the delivery areas, costs and time slots after installing, under Delivery &amp; opening hours.</p></div>' : '');
+          (d.carrier || d.own ? '<h3 class="wz-h">Countries you deliver to</h3><div class="chips-check">' + COUNTRIES.map(function (c) { var on = d.countries.indexOf(c[0]) >= 0; return '<label class="chip-check' + (on ? ' on' : '') + '"><input type="checkbox" data-country="' + c[0] + '"' + (on ? ' checked' : '') + '>' + esc(c[1]) + '</label>'; }).join('') + '</div>' : '') +
+          (d.own ? '<div class="sub"><h3 class="wz-h" style="margin-top:0">Where you deliver yourself</h3><p class="muted small">Postal code ranges per place, the first four digits (for example Delft: 2611 to 2629). A smaller range inside a bigger one wins.</p>' +
+            '<div class="areas">' + d.areas.map(function (a, i) {
+              return '<div class="area-row"><label class="field"><span>Place</span><input data-s="delivery.areas.' + i + '.name" value="' + esc(a.name) + '" placeholder="Delft" maxlength="80"></label>' +
+                '<label class="field"><span>From</span><input data-s="delivery.areas.' + i + '.from" value="' + esc(a.from) + '" inputmode="numeric" maxlength="4" placeholder="2611"></label>' +
+                '<label class="field"><span>To</span><input data-s="delivery.areas.' + i + '.to" value="' + esc(a.to) + '" inputmode="numeric" maxlength="4" placeholder="2629"></label>' +
+                (d.areas.length > 1 ? '<button type="button" class="icon-btn" data-area-remove="' + i + '" aria-label="Remove">' + App.icon('x') + '</button>' : '<span></span>') + '</div>';
+            }).join('') + '</div><p><button type="button" class="btn btn-sm" data-area-add>+ Add a place</button></p>' +
+            '<label class="check"><input type="checkbox" data-s="delivery.areas_only"' + (d.areas_only ? ' checked' : '') + '> Only deliver within these places</label>' +
+            (info.modules.some(function (m) { return m.id === 'tracking'; }) ? card('d_tracking', '1', d.tracking, 'Live tracking for customers', 'Your drivers share their location from their phone while delivering; the customer follows the delivery on a map.', 'track', true) : '') +
+            '<p class="muted small">Delivery costs, time slots and ordering hours can be set after installing, under Delivery &amp; opening hours.</p></div>' : '');
       },
-      check: function () { var d = S.delivery; if (!d.carrier && !d.own && !d.pickup) return Promise.reject(new Error('Choose how customers get their order')); applyKind(); return Promise.resolve(); },
+      check: function () {
+        var d = S.delivery; if (!d.carrier && !d.own && !d.pickup) return Promise.reject(new Error('Choose how customers get their order'));
+        if ((d.carrier || d.own) && !d.countries.length) return Promise.reject(new Error('Choose at least one country you deliver to'));
+        if (d.own) for (var i = 0; i < d.areas.length; i++) {
+          var a = d.areas[i]; if (!a.name && !a.from && !a.to) continue;
+          if (!a.name.trim()) return Promise.reject(new Error('Give every place a name'));
+          if (!/^[1-9]\d{3}$/.test(String(a.from).trim()) || (String(a.to).trim() && !/^[1-9]\d{3}$/.test(String(a.to).trim()))) return Promise.reject(new Error('Postal codes are the first four digits, for example 2611'));
+          if (String(a.to).trim() && +a.to < +a.from) return Promise.reject(new Error('The last postal code of ' + a.name + ' is lower than the first'));
+        }
+        applyKind(); return Promise.resolve();
+      },
       sum: function () { var d = S.delivery, l = []; if (d.carrier) l.push(nameOf(info.shop.shipping, d.carrier)); if (d.own) l.push(d.tracking ? 'Own delivery with live tracking' : 'Own delivery'); if (d.pickup) l.push('Pick-up'); return esc(l.join(', ')); } },
 
     { id: 'payments', when: isShop, title: 'Payments', optional: true, lead: function () { return 'Choose how customers pay. Start with test keys: customers are not charged in test mode. Live keys go under Payments later.'; }, body: function () {
@@ -272,13 +297,16 @@
       '<div class="setup-card-body">' + cur.body() + '</div><p class="form-error" data-err hidden></p>' +
       '<footer class="setup-actions">' + (open > 0 ? '<button type="button" class="btn" data-back>Back</button>' : '') + '<span class="grow"></span>' + (cur.optional ? '<button type="button" class="btn btn-ghost" data-skip>Skip for now</button>' : '') +
       '<button type="button" class="btn btn-red" data-next>' + (cur.last ? 'Install HemWeb CMS' : 'Continue') + '</button></footer></section></main></div>';
+    hoursEd = cur.id === 'site' && App.hoursEditor ? App.hoursEditor($('#wz-hours'), S.site.opening, { agenda: false }) : null;
     var f = $('.setup-card-body input:not([type=radio]):not([type=checkbox]), .setup-card-body select');
     if (f && window.matchMedia('(hover: hover)').matches) f.focus({ preventScroll: true });
   }
   function set(path, v) { var k = path.split('.'), o = S; k.slice(0, -1).forEach(function (x) { if (o[x] == null) o[x] = {}; o = o[x]; }); o[k[k.length - 1]] = v; }
 
-  function go(i) { open = i; draw(); window.scrollTo({ top: 0, behavior: 'auto' }); }
+  function keep() { if (hoursEd) S.site.opening = hoursEd.data(); }
+  function go(i) { keep(); open = i; draw(); window.scrollTo({ top: 0, behavior: 'auto' }); }
   function next(skip) {
+    keep();
     var list = steps(), s = list[open], err = $('[data-err]');
     if (skip) { if (s.id === 'mail') S.mail.transport = 'log'; if (s.id === 'payments') S.pay = {}; if (s.id === 'suppliers') S.suppliers = {}; if (s.id === 'analytics') S.analytics.ga_id = ''; }
     var btn = $('[data-next]');
@@ -290,13 +318,17 @@
   }
   // what the server sets up after creating the account: shop payments, delivery and suppliers
   function plan() {
-    if (S.kind !== 'shop' || ai()) return { kind: ai() ? '' : S.kind };
+    if (ai()) return { kind: S.kind, shop_kind: S.kind === 'shop' ? 'both' : undefined };
+    if (S.kind !== 'shop') return { kind: S.kind };
     var strip = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k) { if (k !== 'on' && o[k] !== '' && o[k] != null) r[k] = o[k]; }); return r; };
     var pay = {}; on(S.pay).forEach(function (id) { pay[id] = strip(S.pay[id]); });
     var sup = {}; if (S.shopKind !== 'stock') on(S.suppliers).forEach(function (id) { sup[id] = strip(S.suppliers[id]); });
     return { kind: 'shop', shop_kind: S.shopKind, payments: pay, suppliers: sup,
       shipping: S.delivery.carrier ? { id: S.delivery.carrier, fields: strip(S.delivery.carrierFields) } : null,
-      own_delivery: !!S.delivery.own, tracking: !!(S.delivery.own && S.delivery.tracking), pickup: !!S.delivery.pickup };
+      own_delivery: !!S.delivery.own, tracking: !!(S.delivery.own && S.delivery.tracking), pickup: !!S.delivery.pickup,
+      countries: S.delivery.carrier || S.delivery.own ? S.delivery.countries.slice() : undefined,
+      areas: S.delivery.own ? S.delivery.areas.filter(function (a) { return a.name || a.from; }).map(function (a) { return { name: a.name.trim(), from: String(a.from).trim(), to: String(a.to || a.from).trim() }; }) : undefined,
+      areas_only: !!(S.delivery.own && S.delivery.areas_only) };
   }
   function install() {
     var btn = $('[data-next]'); btn.textContent = 'Installing…';
@@ -489,6 +521,7 @@
       if (n === 'd_tracking') { S.delivery.tracking = el.checked; applyKind(); draw(); return; }
       if (el.hasAttribute('data-pay')) { var id = el.getAttribute('data-pay'); S.pay[id] = S.pay[id] || {}; S.pay[id].on = el.checked; draw(); return; }
       if (el.hasAttribute('data-supplier')) { var sid = el.getAttribute('data-supplier'); S.suppliers[sid] = S.suppliers[sid] || {}; S.suppliers[sid].on = el.checked; draw(); return; }
+      if (el.hasAttribute('data-country')) { var cc = el.getAttribute('data-country'), list = S.delivery.countries; var at = list.indexOf(cc); if (el.checked && at < 0) list.push(cc); if (!el.checked && at >= 0) list.splice(at, 1); el.closest('.chip-check').classList.toggle('on', el.checked); return; }
       if (el.hasAttribute('data-mod')) { S.modules[el.getAttribute('data-mod')] = el.checked; }
     };
     app.onclick = function (e) {
@@ -498,6 +531,8 @@
       if (t.closest('[data-back]')) return go(Math.max(0, open - 1));
       var g = t.closest('[data-goto]'); if (g && !g.disabled) { go(+g.getAttribute('data-goto')); return; }
       var mc = t.closest('[data-mode]'); if (mc) { S.mode = mc.getAttribute('data-mode'); draw(); return; }
+      if (t.closest('[data-area-add]')) { S.delivery.areas.push({ name: '', from: '', to: '' }); draw(); var ar = $$('[data-s$=".name"]'); if (ar.length) ar[ar.length - 1].focus(); return; }
+      var arm = t.closest('[data-area-remove]'); if (arm) { S.delivery.areas.splice(+arm.getAttribute('data-area-remove'), 1); draw(); return; }
       if (t.closest('[data-box-add]')) { S.boxes.push({ local: '', password: '', again: '' }); draw(); var ins = $$('[data-s$=".local"]'); if (ins.length) ins[ins.length - 1].focus(); return; }
       var rm = t.closest('[data-box-remove]'); if (rm) { S.boxes.splice(+rm.getAttribute('data-box-remove'), 1); draw(); return; }
       var fl = t.closest('[data-filter]'); if (fl) { filter = fl.getAttribute('data-filter'); draw(); return; }

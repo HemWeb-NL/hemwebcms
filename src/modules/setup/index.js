@@ -75,6 +75,15 @@ function shopPlan(plan) {
     s = ship.save(s, { provider: { ...Object.fromEntries(Object.entries(f).filter(([, v]) => ['string', 'boolean', 'number'].includes(typeof v))), id: String(plan.shipping.id), enabled: true } });
   }
   if (plan.pickup) s.pickup = true;
+  // the countries the shop sends to, and the places the owner delivers to themselves (postal code ranges)
+  if (Array.isArray(plan.countries)) {
+    const cc = [...new Set(plan.countries.map((c) => String(c).toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))].slice(0, 60);
+    if (cc.length) s.countries = cc.join(',');
+  }
+  if (plan.own_delivery && Array.isArray(plan.areas)) {
+    s.areas = require('../shop/local').normalizeAreas(plan.areas);
+    s.areas_only = !!plan.areas_only && s.areas.length > 0;
+  }
   return s;
 }
 
@@ -127,6 +136,7 @@ module.exports = {
         const t2 = themes.load('hemweb');
         const preset = (t2?.presets || []).some(p => p.id === b.theme_preset) ? b.theme_preset : t2?.defaultPreset;
         const plan = b.plan && typeof b.plan === 'object' ? b.plan : {};
+        const openingHours = s.opening && typeof s.opening === 'object' ? require('../shop/local').normalizeHours(s.opening) : null;   // a wrong time stops here
         const shopNext = shopPlan(plan);   // a key a provider refuses stops here, before anything is stored
         const h = await security.hashPassword(a.hash);
         // a HemWeb server: the email addresses the owner chose are made on the server's own mail server first
@@ -163,7 +173,7 @@ module.exports = {
               d.prepare('INSERT OR IGNORE INTO fixed_blocks (key, name, draft, published) VALUES (?,?,?,?)').run(key, label, key === 'footer' ? foot : '[]', key === 'footer' ? foot : '[]');
           }
           db.setSetting('site', { name, tagline: String(s.tagline || '').slice(0, 300), email: String(s.email || '').slice(0, 200), phone: String(s.phone || '').slice(0, 60),
-            address: String(s.address || '').slice(0, 300), hours: String(s.hours || '').slice(0, 600), language: ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en', public_url: publicUrl,
+            address: String(s.address || '').slice(0, 300), hours: String(s.hours || '').slice(0, 600), opening: openingHours, language: ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en', public_url: publicUrl,
             theme: 'hemweb', theme_preset: preset, home_page_id: homeId });
           // modules
           const off = [];

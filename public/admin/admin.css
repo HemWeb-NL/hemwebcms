@@ -129,7 +129,7 @@ a.db-row:hover b { color: var(--red-text); }
 .field { display: grid; gap: .35rem; position: relative; align-content: start; }
 .field > span, .label { font-weight: 600; font-size: .86rem; }
 .field small, .hint { color: var(--muted); font-size: .8rem; }
-input[type=text], input[type=email], input[type=password], input[type=url], input[type=number], input[type=search], input:not([type]), select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=url], input[type=number], input[type=search], input[type=tel], input[type=date], input[type=time], input[type=datetime-local], input:not([type]), select, textarea {
   width: 100%; border: 1.5px solid var(--line); border-radius: 9px; padding: .55rem .7rem; background: #fff; transition: border-color .15s, box-shadow .15s; }
 textarea { min-height: 5rem; resize: vertical; }
 input:focus, select:focus, textarea:focus, .rte:focus-within { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(225,6,0,.1); }
@@ -375,8 +375,7 @@ legend { font-weight: 700; padding: 0 .4rem; }
 
 /* ---------- setup wizard: one step at a time; the steps on the left (on a phone: a progress bar) ---------- */
 .setup { min-height: 100vh; display: grid; grid-template-columns: minmax(17rem, 23rem) minmax(0, 1fr); align-items: start; background: var(--page); }
-.setup-side { position: sticky; top: 0; height: 100vh; background: var(--dark); color: #b9bec7; padding: 2.25rem 2rem; overflow: auto; display: flex; flex-direction: column; isolation: isolate; }
-.setup-side::after { content: ''; position: absolute; right: -30%; bottom: -15%; width: 90%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(225,6,0,.28), transparent 65%); pointer-events: none; z-index: -1; }
+.setup-side { position: sticky; top: 0; height: 100vh; background: radial-gradient(60% 45% at 100% 100%, rgba(225,6,0,.26), transparent 70%), var(--dark); color: #b9bec7; padding: 2.25rem 2rem; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; isolation: isolate; min-width: 0; }
 .setup-brand { display: flex; align-items: center; gap: .75rem; color: #fff; margin-bottom: 2.5rem; }
 .setup-brand img { width: 44px; height: 44px; }
 .setup-brand b { display: block; font: 800 1.15rem/1.1 var(--font-head); }
@@ -407,6 +406,19 @@ legend { font-weight: 700; padding: 0 .4rem; }
 .setup .pw-meter small { color: var(--muted); font-size: .8rem; }
 .acc-actions { display: flex; gap: .6rem; align-items: center; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .form-error { color: var(--red-text); font-weight: 600; margin: .75rem 0 0; }
+.setup .wz-h { font-size: 1rem; margin: 1.5rem 0 .35rem; display: flex; align-items: center; gap: .5rem; }
+/* countries to tick */
+.chips-check { display: flex; flex-wrap: wrap; gap: .45rem; }
+.chip-check { display: inline-flex; align-items: center; gap: .4rem; padding: .4rem .75rem; border: 1.5px solid var(--line); border-radius: 99px; background: #fff; cursor: pointer; font-size: .9rem; }
+.chip-check input { accent-color: var(--red); margin: 0; }
+.chip-check.on { border-color: var(--red); background: #FFF5F4; }
+/* places (postal code ranges) */
+.areas { display: grid; gap: .5rem; }
+.area-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 2.2rem; gap: .5rem; align-items: end; }
+.area-row .icon-btn { margin-bottom: .35rem; }
+/* API keys and secrets: plain text fields (no login autofill), secrets shown as dots where the browser can */
+.key-input { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: .9rem; }
+.key-input.is-secret { -webkit-text-security: disc; }
 /* pick cards (kind of site, kind of shop, delivery) */
 .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .9rem; }
 .pick { position: relative; display: grid; grid-template-columns: auto 1fr; gap: .9rem; align-items: start; padding: 1.1rem; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
@@ -444,10 +456,31 @@ legend { font-weight: 700; padding: 0 .4rem; }
 .meter-bar i { display: block; height: 100%; background: linear-gradient(90deg, #E0A100, var(--ok)); transition: width .25s; }
 .review { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.5rem; margin: 0; }
 .review dt { font-weight: 700; } .review dd { margin: 0; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+/* opening hours: the week and the agenda (App.hoursEditor) */
+.oh-week { display: grid; gap: .35rem; }
+.oh-day, .oh-ex { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); align-items: center; gap: .6rem; padding: .35rem .6rem; border-radius: 10px; background: var(--slab-2); }
+.oh-open { display: flex; align-items: center; gap: .55rem; cursor: pointer; }
+.oh-open input { width: 1.05rem; height: 1.05rem; accent-color: var(--red); }
+.oh-times { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; min-width: 0; }
+.oh-range { display: inline-flex; align-items: center; gap: .35rem; }
+.oh-range input[type=time] { width: 7.2rem; padding: .4rem .5rem; }
+.oh-more { width: 2rem; height: 2rem; border: 1.5px dashed #b9bec7; border-radius: 8px; background: none; color: var(--muted); font-weight: 700; cursor: pointer; }
+.oh-closed { display: none; font-size: .9rem; }
+.is-closed > .oh-times { display: none; } .is-closed > .oh-closed { display: inline; }
+.oh-day.is-closed { background: transparent; border: 1px dashed var(--line); }
+.oh-h { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+.oh-agenda { display: grid; gap: .4rem; margin: .5rem 0; }
+.oh-ex { grid-template-columns: 9.5rem 5rem minmax(0, auto) minmax(6rem, 1fr) 2rem; }
+.oh-ex.is-closed > .oh-times { display: none; }
+.oh-tz { margin-top: 1rem; max-width: 18rem; }
+@media (max-width: 40rem) {
+  .oh-day { grid-template-columns: 1fr; gap: .3rem; }
+  .oh-ex { grid-template-columns: 1fr 1fr; } .oh-ex [data-exf=note] { grid-column: 1 / -1; }
+  .area-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.2rem; } .area-row .field:first-child { grid-column: 1 / -1; }
+}
 @media (max-width: 64rem) {
   .setup { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .setup-side { position: relative; height: auto; padding: .9rem 1.1rem; overflow: hidden; }
-  .setup-side::after { display: none; }
   .setup-side h1, .setup-side > p, .setup-steps { display: none; }
   .setup-brand { margin: 0; }
   .setup-brand img { width: 36px; height: 36px; }

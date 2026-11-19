@@ -134,7 +134,7 @@
         var state = !p.enabled ? chip('Off') : ready ? chip('On', 'ok') : chip(st.mode === 'live' ? 'Live details missing' : 'Test details missing', 'warn');
         var field = function (f, key) {
           var stored = p.stored[key];
-          if (f.secret) return '<label class="field"><span>' + esc(App.t(f.label)) + '</span><input type="password" autocomplete="new-password" data-k="' + esc(key) + '" placeholder="' + esc(stored ? App.t('Stored: {}', stored) : (f.placeholder || '')) + '">' + (f.hint ? '<small>' + esc(App.t(f.hint)) + '</small>' : '') + (stored ? '<small>' + esc(App.t('Type a new value to replace it, or - to remove it.')) + '</small>' : '') + '</label>';
+          if (f.secret) return '<label class="field"><span>' + esc(App.t(f.label)) + '</span><input type="text" class="key-input is-secret" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" data-k="' + esc(key) + '" placeholder="' + esc(stored ? App.t('Stored: {}', stored) : (f.placeholder || '')) + '">' + (f.hint ? '<small>' + esc(App.t(f.hint)) + '</small>' : '') + (stored ? '<small>' + esc(App.t('Type a new value to replace it, or - to remove it.')) + '</small>' : '') + '</label>';
           return '<label class="field"><span>' + esc(App.t(f.label)) + '</span><input data-k="' + esc(key) + '" value="' + esc(p.values[key] || '') + '" placeholder="' + esc(f.placeholder || '') + '">' + (f.hint ? '<small>' + esc(App.t(f.hint)) + '</small>' : '') + '</label>';
         };
         var modeFields = p.fields.filter(function (f) { return f.mode; }), plain = p.fields.filter(function (f) { return !f.mode; });

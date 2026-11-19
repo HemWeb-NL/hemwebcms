@@ -800,13 +800,63 @@
     });
   } };
 
+  // =========================== Opening hours: the week and an agenda of different days ===========================
+  // App.hoursEditor(box, hours) → { data() }: hours = { tz, week: { mon: [['09:00','17:00']], … }, exceptions: [{ date, ranges, note }] }
+  var HDAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+  App.hoursEditor = function (box, hours, opts) {
+    opts = opts || {};
+    var h = hours || {}; h = { tz: h.tz || 'Europe/Amsterdam', week: h.week || {}, exceptions: h.exceptions || [] };
+    var ranges = function (list, attr) {
+      list = (list || []).slice(0, 2); while (list.length < 2) list.push(['', '']);
+      return '<span class="oh-ranges">' + list.map(function (x, i) { return '<span class="oh-range"' + (i && !x[0] && !x[1] ? ' hidden' : '') + '><input type="time" ' + attr + ' data-i="' + i + '" data-p="0" value="' + esc(x[0] || '') + '" aria-label="Opens"><span aria-hidden="true">–</span><input type="time" ' + attr + ' data-i="' + i + '" data-p="1" value="' + esc(x[1] || '') + '" aria-label="Closes"></span>'; }).join('') + '<button type="button" class="oh-more" data-more title="A second time on this day, for example after a lunch break"' + (list[1][0] || list[1][1] ? ' hidden' : '') + '>+</button></span>';
+    };
+    var dayRow = function (d) {
+      var open = (h.week[d[0]] || []).length > 0;
+      return '<div class="oh-day' + (open ? '' : ' is-closed') + '" data-day-row="' + d[0] + '"><label class="oh-open"><input type="checkbox" data-open="' + d[0] + '"' + (open ? ' checked' : '') + '><b>' + esc(App.t(d[1])) + '</b></label>' +
+        '<span class="oh-times">' + ranges(open ? h.week[d[0]] : [['09:00', '17:00']], 'data-day="' + d[0] + '"') + '</span><span class="oh-closed muted">Closed</span></div>';
+    };
+    var exRow = function (x) {
+      return '<div class="oh-ex" data-ex><input type="date" data-exf="date" value="' + esc(x.date || '') + '" aria-label="Date"><label class="oh-open small"><input type="checkbox" data-exopen' + ((x.ranges || []).length ? ' checked' : '') + '> Open</label>' +
+        '<span class="oh-times">' + ranges(x.ranges, 'data-exr') + '</span><input data-exf="note" value="' + esc(x.note || '') + '" placeholder="Christmas" maxlength="120" aria-label="Note"><button type="button" class="icon-btn" data-del-ex aria-label="Remove">' + App.icon('x') + '</button></div>';
+    };
+    box.innerHTML = '<div class="oh"><div class="oh-week">' + HDAYS.map(dayRow).join('') + '</div>' +
+      (opts.agenda === false ? '<input type="hidden" data-tz value="' + esc(h.tz) + '"><div hidden data-ex-list></div>' :
+        '<h3 class="oh-h">Agenda: holidays and different days</h3><p class="small muted">A day here replaces the normal hours: closed, or open with other times.</p>' +
+        '<div class="oh-agenda" data-ex-list>' + h.exceptions.map(exRow).join('') + '</div><button type="button" class="btn btn-sm" data-add-ex>' + App.icon('plus') + 'Add a day</button>' +
+        '<label class="field oh-tz"><span>Time zone</span><input data-tz value="' + esc(h.tz) + '"></label>') + '</div>';
+    var sync = function () {
+      $$('[data-day-row]', box).forEach(function (r) { r.classList.toggle('is-closed', !$('[data-open]', r).checked); });
+      $$('[data-ex]', box).forEach(function (r) { r.classList.toggle('is-closed', !$('[data-exopen]', r).checked); });
+    };
+    box.addEventListener('change', sync);
+    box.addEventListener('click', function (e) {
+      if (e.target.closest('[data-add-ex]')) { $('[data-ex-list]', box).insertAdjacentHTML('beforeend', exRow({ ranges: [] })); sync(); $('[data-ex]:last-child [data-exf=date]', box).focus(); }
+      var del = e.target.closest('[data-del-ex]'); if (del) del.closest('[data-ex]').remove();
+      var more = e.target.closest('[data-more]'); if (more) { var sec = more.parentNode.querySelector('.oh-range[hidden]'); if (sec) { sec.hidden = false; $('input', sec).focus(); } more.hidden = true; }
+    });
+    sync();
+    var read = function (root, attr) {
+      var out = [];
+      [0, 1].forEach(function (i) { var a = $('[' + attr + '][data-i="' + i + '"][data-p="0"]', root), b = $('[' + attr + '][data-i="' + i + '"][data-p="1"]', root); if (a && b && a.value && b.value) out.push([a.value, b.value]); });
+      return out;
+    };
+    return { data: function () {
+      var week = {};
+      HDAYS.forEach(function (d) { var r = $('[data-day-row="' + d[0] + '"]', box); week[d[0]] = $('[data-open]', r).checked ? read(r, 'data-day="' + d[0] + '"') : []; });
+      var ex = $$('[data-ex]', box).map(function (r) { return { date: $('[data-exf=date]', r).value, note: $('[data-exf=note]', r).value, ranges: $('[data-exopen]', r).checked ? read(r, 'data-exr') : [] }; }).filter(function (x) { return x.date; });
+      return { tz: $('[data-tz]', box).value.trim() || 'Europe/Amsterdam', week: week, exceptions: ex };
+    } };
+  };
+
   // =========================== Settings ===========================
   V.settings = { title: 'Settings', render: function (c) {
     return Promise.all([App.api('GET', '/settings'), App.api('GET', '/pages')]).then(function (r) {
       var s = r[0].site, pages = [];
       (function walk(n, d) { n.forEach(function (p) { pages.push([String(p.id), new Array(d + 1).join('— ') + p.title + ((s.languages || []).length ? ' (' + p.lang.toUpperCase() + ')' : ''), p.lang]); walk(p.children, d + 1); }); })(r[1].tree, 0);
       App.setTitle('Settings', '<div class="presence" id="st-people"></div>' + saveBtn());
-      c.innerHTML = '<div class="grid-2"><div class="card" id="st-form"><h2>Website</h2></div><div class="card"><h2>Modules</h2><div id="mods" class="stack"></div></div></div><div class="grid-2" id="st-mod-panels" style="margin-top:1rem"></div>';
+      c.innerHTML = '<div class="grid-2"><div class="card" id="st-form"><h2>Website</h2></div><div class="stack"><div class="card"><div class="row"><h2 style="margin:0">Opening hours</h2><button class="btn btn-sm btn-red right" data-save-hours>Save opening hours</button></div><p class="small muted">Shown on the contact page, in the footer and in the Contact details block. A shop without its own ordering hours uses these too.</p><div id="st-hours"></div></div><div class="card"><h2>Modules</h2><div id="mods" class="stack"></div></div></div></div><div class="grid-2" id="st-mod-panels" style="margin-top:1rem"></div>';
+      var hoursEd = App.hoursEditor($('#st-hours', c), s.opening);
+      $('[data-save-hours]', c).addEventListener('click', function (e) { App.busy(e.currentTarget, App.api('PUT', '/settings', { opening: hoursEd.data() }).then(function () { App.toast('Opening hours saved'); }).catch(App.fail)); });
       App.modulePanels($('#st-mod-panels', c), 'settings').catch(App.fail);
       $('#mods').innerHTML = r[0].modules.map(function (m) {
         return '<div class="row"><div class="grow"><b>' + esc(m.name) + '</b> <span class="small muted">' + esc(m.version) + (m.external ? ' · site module' : '') + '</span><div class="small muted">' + esc(m.description) + '</div></div>' +
@@ -827,7 +877,6 @@
       })).concat([
         { name: '_contact', type: 'html', html: '<h3 style="margin:1.25rem 0 .25rem">Contact details</h3><p class="small muted" style="margin:0 0 .5rem">Shown in the footer, on the contact page, on maps and in emails. Change them here and they change everywhere.</p>' },
         { name: 'email', type: 'text', input: 'email', label: 'Contact email' }, { name: 'phone', type: 'text', label: 'Phone' }, { name: 'address', type: 'textarea', label: 'Address' },
-        { name: 'hours', type: 'textarea', label: 'Opening hours', hint: 'One line per day or group of days, e.g. Mon–Fri 9:00–17:00.' },
         { name: 'company_id', type: 'text', label: 'Chamber of Commerce (KvK) number' }, { name: 'vat_id', type: 'text', label: 'VAT number' },
       ]);
       var formValues = function (site) {
