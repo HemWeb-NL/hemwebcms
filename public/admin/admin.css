@@ -507,6 +507,17 @@ legend { font-weight: 700; padding: 0 .4rem; }
 .hw-msg.me { align-self: flex-end; background: #22262d; color: #fff; border-color: #22262d; }
 .hw-msg.wait p { font-style: italic; }
 .hw-form textarea { width: 100%; resize: vertical; }
+.hw-chat .setup-main, .hw-form, .setup-brand > div { min-width: 0; }
+.setup-brand b { overflow-wrap: anywhere; }
+.hw-form .acc-actions { flex-wrap: wrap; }
+@media (max-width: 40rem) {
+  .hw-chat .setup-main { padding-bottom: 0; }
+  .hw-log { min-height: 30vh; }
+  .hw-form .acc-actions { margin: .75rem -.75rem 0; padding: .6rem .75rem calc(.6rem + env(safe-area-inset-bottom)); border-radius: 0; gap: .5rem; }
+  .hw-form .acc-actions .grow { display: none; }
+  .hw-form .acc-actions .btn { flex: 1 1 auto; justify-content: center; padding-inline: .8rem; }
+  .hw-form .acc-actions [data-send], .hw-form .acc-actions [type=submit] { flex-basis: 100%; order: -1; }
+}
 
 /* ---------- 1.5: link picker, forms, theme editor ---------- */
 .link-field .form, .link-dialog { gap: .5rem; }
