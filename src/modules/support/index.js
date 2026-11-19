@@ -41,6 +41,7 @@ const NL = {
   'Hi! How can we help?': 'Hoi! Waarmee kunnen we je helpen?',
   'Thanks for your message. No one is online right now; we\u2019ll get back to you as soon as we can.': 'Bedankt voor je bericht. Er is nu niemand online; we reageren zo snel mogelijk.',
   'A person will join this chat in a moment.': 'Er komt zo een medewerker in dit gesprek.',
+  'The assistant can\u2019t answer right now. A person will reply.': 'De assistent kan nu niet antwoorden. Een medewerker reageert.',
   'Thanks, we\u2019ll reply to {}.': 'Bedankt, we antwoorden naar {}.',
   'A visitor wants to talk to a person': 'Een bezoeker wil iemand spreken',
   'New message in the live chat': 'Nieuw bericht in de live chat',
@@ -222,16 +223,24 @@ async function answerWithAi(t) {
   typingNow.add(t.id);
   try {
     const r = await aiReply(t.lang || i18n.defaultLang(), msgsOf(t.id), { path: t.page });
-    if (r.offline || !String(r.reply || '').replace(PERSON, '').trim()) { escalateThread(t, lastVisitorText(t)); return; }
+    // a person may have joined while the AI was thinking: then the AI's answer is dropped
+    const now = thread(t.id) || t;
+    if (now.status === 'open') return;
+    if (r.offline || !String(r.reply || '').replace(PERSON, '').trim()) {
+      console.warn('[support] no AI answer' + (r.offline ? ': the bridge is offline (start tools/claude-bridge.mjs on the PC) or not set up' : ''));
+      if (now.status === 'ai') escalateThread(now, lastVisitorText(now)); else addMsg(t.id, 'system', T(t.lang, 'The assistant can\u2019t answer right now. A person will reply.'));
+      return;
+    }
     const wantsPerson = PERSON.test(r.reply); PERSON.lastIndex = 0;
     addMsg(t.id, 'ai', r.reply.replace(PERSON, ' ').trim());
-    if (wantsPerson) escalateThread(t, lastVisitorText(t));
+    if (wantsPerson && now.status === 'ai') escalateThread(now, lastVisitorText(now));
   } catch (e) {
     console.warn('[support] AI failed:', e.message);
-    escalateThread(t, lastVisitorText(t));
+    const now = thread(t.id) || t;
+    if (now.status === 'ai') escalateThread(now, lastVisitorText(now)); else if (now.status !== 'open') addMsg(t.id, 'system', T(t.lang, 'The assistant can\u2019t answer right now. A person will reply.'));
   } finally {
     typingNow.delete(t.id);
-    if (again.delete(t.id)) { const fresh = thread(t.id); if (fresh && fresh.status === 'ai') answerWithAi(fresh); }
+    if (again.delete(t.id)) { const fresh = thread(t.id); if (fresh && (fresh.status === 'ai' || fresh.status === 'escalated')) answerWithAi(fresh); }
   }
 }
 const lastVisitorText = (t) => (d().prepare("SELECT text FROM support_messages WHERE thread_id = ? AND role = 'visitor' ORDER BY id DESC LIMIT 1").get(t.id) || {}).text || '';
@@ -358,13 +367,19 @@ module.exports = {
       if (!text) return res.status(400).json({ error: 'empty' });
       const m = addMsg(t.id, 'visitor', text);
       const s = settings();
-      // a person is handling it: they get a ping, the visitor waits for them
-      if (t.status === 'open' || t.status === 'escalated') {
-        notifyAgents(t, T('', 'New message in the live chat'), text, { email: t.status === 'escalated' });
+      // a person has joined (replied): from now on they answer, the AI stays quiet
+      if (t.status === 'open') {
+        notifyAgents(t, T('', 'New message in the live chat'), text);
         return res.json({ ok: true, id: m.id, status: t.status, online: anyAgentOnline() });
       }
-      // the AI is off or not set up: hand it to a person straight away
-      if (!s.ai_enabled || !aiConfigured(s)) { escalateThread(t, text); return res.json({ ok: true, id: m.id, status: 'escalated', online: anyAgentOnline() }); }
+      if (t.status === 'closed') { d().prepare("UPDATE support_threads SET status = 'ai' WHERE id = ?").run(t.id); t.status = 'ai'; }
+      // the AI is off or not set up: hand it to a person
+      if (!s.ai_enabled || !aiConfigured(s)) {
+        if (t.status === 'ai') escalateThread(t, text); else notifyAgents(t, T('', 'New message in the live chat'), text, { email: true });
+        return res.json({ ok: true, id: m.id, status: 'escalated', online: anyAgentOnline() });
+      }
+      // asked for a person but no one has joined yet: the AI keeps helping in the meantime (and the person is pinged)
+      if (t.status === 'escalated') notifyAgents(t, T('', 'New message in the live chat'), text, { email: true });
       // the AI answers in the background (the bridge can take a minute); the widget polls and shows "typing".
       // A message sent while it is still busy is answered right after, together with the earlier ones.
       if (typingNow.has(t.id)) again.add(t.id); else answerWithAi(t);
