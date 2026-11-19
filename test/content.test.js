@@ -13,7 +13,8 @@ const sock = (c) => new Promise((resolve, reject) => {
   s.on('connect', () => resolve(s)); s.on('connect_error', reject);
 });
 const emit = (s, ev, data) => new Promise((r) => s.emit(ev, data, r));
-const next = (s, ev) => new Promise((r) => s.once(ev, r));
+// the next event (that matches: an earlier broadcast can still be on its way when the wait starts)
+const next = (s, ev, match = () => true) => new Promise((r) => { const on = (x) => { if (!match(x)) return; s.off(ev, on); r(x); }; s.on(ev, on); });
 
 test('example site: pages, subpages, navigation with dropdowns, fixed blocks, shop', async () => {
   const html = (await client(srv.base).get('/')).text;
@@ -98,7 +99,7 @@ test('live collaboration: operations reach other editors instantly, locks, autos
   assert.equal(san.op.v, '<p>ok</p>');
 
   // structural: insert a block, the other side gets the normalised block
-  const ins = next(a, 'doc:op');
+  const ins = next(a, 'doc:op', (x) => x && x.op && x.op.t === 'ins');
   await emit(b, 'doc:op', { doc, op: { t: 'ins', path: ['blocks'], index: 2, v: { id: 'aaaaaaaaaaaa', type: 'faq', data: { title: 'Q' } } } });
   const insOp = await ins;
   assert.equal(insOp.op.v.type, 'faq'); assert.ok(Array.isArray(insOp.op.v.data.items));

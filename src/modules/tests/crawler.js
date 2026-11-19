@@ -16,6 +16,31 @@ const SKIP = /^\/(admin|socket\.io|cart|checkout|order\/|shop-api|forms\/|upload
 const UA = 'HemwebCMS-Crawler/1.0 (+site check)';
 const decode = (s) => String(s).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 
+// an http(s) address whose host is on the internet: not this server, its network, or a link-local or private range
+const net = require('net');
+function privateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const x = ip.toLowerCase();
+  if (x.startsWith('::ffff:')) {
+    // an IPv4 address in IPv6 form, also as hex (new URL() writes ::ffff:127.0.0.1 as ::ffff:7f00:1)
+    const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(x);
+    if (hex) { const a = parseInt(hex[1], 16), b = parseInt(hex[2], 16); return privateIp([a >> 8, a & 255, b >> 8, b & 255].join('.')); }
+    return privateIp(x.slice(7));
+  }
+  return x === '::' || x === '::1' || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || x.startsWith('ff');
+}
+async function publicUrl(u) {
+  let url; try { url = new URL(u); } catch { return false; }
+  if (!/^https?:$/.test(url.protocol)) return false;
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) return false;
+  if (net.isIP(host)) return !privateIp(host);
+  try { const all = await require('dns').promises.lookup(host, { all: true }); return all.length > 0 && all.every((a) => !privateIp(a.address)); } catch { return true; }   // unknown name: the request itself fails
+}
+
 async function crawl({ base, maxPages = 400, external = false, onProgress = () => {}, signal } = {}) {
   let site = {}; try { site = db.getSetting('site', {}) || {}; } catch { /* a database without settings */ }
   const own = new Set([base, site.public_url, config.SITE_URL].filter(Boolean).map((u) => { try { return new URL(u).origin; } catch { return null; } }).filter(Boolean));
@@ -156,14 +181,26 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     }));
     onProgress({ step: 'files', done: Math.min(i + 6, assetList.length), total: assetList.length });
   }
-  // links to other sites (optional)
+  // links to other sites (optional): only addresses on the internet, never this server or its network (also not
+  // through a redirect), so a link in the content cannot make the server visit something only it can reach
   const extList = [...externals.keys()].slice(0, 150);
+  const out = async (u, method) => {
+    for (let hop = 0; hop < 5; hop++) {
+      if (!(await publicUrl(u))) return null;
+      const r = await fetch(u, { method, redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10e3) });
+      const to = r.status >= 300 && r.status < 400 && r.headers.get('location');
+      if (!to) return r;
+      await r.arrayBuffer().catch(() => {});
+      u = new URL(to, u).toString();
+    }
+    return { status: 0 };
+  };
   for (let i = 0; i < extList.length; i += 4) {
     await Promise.all(extList.slice(i, i + 4).map(async (u) => {
       try {
-        let r = await fetch(u, { method: 'HEAD', redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10e3) });
-        if (r.status === 405 || r.status === 403) r = await fetch(u, { method: 'GET', redirect: 'follow', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10e3) });
-        externals.get(u).status = r.status;
+        let r = await out(u, 'HEAD');
+        if (r && (r.status === 405 || r.status === 403)) r = await out(u, 'GET');
+        externals.get(u).status = r ? r.status : null;   // null: not checked (a local or private address)
       } catch { externals.get(u).status = 0; }
     }));
     onProgress({ step: 'external links', done: Math.min(i + 4, extList.length), total: extList.length });
@@ -191,4 +228,4 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
   return { summary, pages: list };
 }
 
-module.exports = { crawl };
+module.exports = { _publicUrl: publicUrl,  crawl };

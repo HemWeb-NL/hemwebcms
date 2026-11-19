@@ -44,12 +44,16 @@ function cspHeader(req) {
     if (x) for (const k of Object.keys(extra)) extra[k].push(...(x[k] || []));
   }
   const j = (a) => (a && a.length ? ' ' + [...new Set(a)].join(' ') : '');
+  // the admin has no <style> elements of its own: an injected one is refused (style attributes stay allowed); the
+  // site's pages keep inline styles, their themes write their colours into the page (and so does a fixed block's preview)
+  const adminStyles = /^\/admin(\/|$)/.test(req.path || '') && !/^\/admin\/fixed-preview\//.test(req.path);
   return [
     "default-src 'self'",
     "img-src 'self' data: blob: https:",
     // videos and music from the library; blob: lets the admin read a chosen file before uploading it (length, thumbnail)
     "media-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
+    ...(adminStyles ? ["style-src-elem 'self'", "style-src-attr 'unsafe-inline'"] : []),
     "font-src 'self'",
     `script-src 'self'${j(extra?.script)}`,
     `connect-src 'self'${j(extra?.connect)}`,
@@ -139,6 +143,17 @@ function createApp() {
   app.get('/robots.txt', (_req, res) => {
     const extra = modules.list().filter((m) => typeof m.robots === 'function' && modules.isEnabled(m.id)).flatMap((m) => { try { return m.robots() || []; } catch { return []; } });
     res.type('text').send(['User-agent: *', 'Disallow: /admin', 'Disallow: /cart', 'Disallow: /order/', ...extra].join('\n') + '\n');
+  });
+  // security.txt (RFC 9116): where to report a security problem — the site's contact address (Settings), valid a year
+  app.get(['/.well-known/security.txt', '/security.txt'], (req, res, next) => {
+    const site = db.getSetting('site', {}) || {};
+    const mail = String(site.security_email || site.email || '').trim();
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(mail)) return next();
+    const base = (site.public_url || config.SITE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const expires = new Date(Date.now() + 365 * 864e5); expires.setUTCHours(0, 0, 0, 0);
+    const langs = [...new Set([site.language || 'en', 'en'])].join(', ');
+    res.type('text').set('Cache-Control', 'public, max-age=86400')
+      .send(`Contact: mailto:${mail}\nExpires: ${expires.toISOString().replace('.000Z', 'Z')}\nPreferred-Languages: ${langs}\nCanonical: ${base}/.well-known/security.txt\n`);
   });
 
   // ---------- admin ----------
@@ -270,7 +285,9 @@ async function start({ port = config.PORT, log = console.log, serve = null } = {
   app.use((e, req, res, _next) => {
     const status = e.status || (e.type === 'entity.too.large' ? 413 : 500);
     if (status >= 500) console.error(e);
-    const message = status >= 500 && config.PRODUCTION ? 'Something went wrong' : e.message;
+    // a request the body parser could not read: a plain answer, the parser's own words stay in the log
+    const parser = typeof e.type === 'string' && /^(entity\.|encoding\.|charset\.|request\.)/.test(e.type);
+    const message = parser ? (status === 413 ? 'The request is too large' : 'Invalid request') : status >= 500 && config.PRODUCTION ? 'Something went wrong' : e.message;
     if (req.path.startsWith('/admin/api') || req.path.startsWith('/shop-api') || req.xhr) return res.status(status).json({ error: message, ...(e.current ? { current: e.current } : {}), ...(e.field ? { field: e.field } : {}) });
     try { render.custom(req, res, { title: 'Error', status, noindex: true, html: `<section class="page-head"><div class="wrap"><h1>Something went wrong</h1><p class="lead">${security.esc(message)}</p></div></section>` }); }
     catch { res.status(status).type('text').send(message); }
