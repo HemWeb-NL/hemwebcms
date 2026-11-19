@@ -1,29 +1,49 @@
-/* Live chat widget (module: support). Vanilla, no dependencies. Talks to /support/* over fetch and
-   polls for new messages while open. The AI answers from the site's own content; a visitor can ask
-   for a person. Config comes from <script type="application/json" data-support-config>. */
+/* Live chat widget (module: support). Vanilla, no dependencies.
+   The AI answers from the site's own content in the background; the widget polls /support/thread and
+   shows "typing" while it works. A visitor can ask for a person at any time; when no one is online
+   it asks (inline) for an email address. Config: <script type="application/json" data-support-config>. */
 (function () {
   'use strict';
   var cfgEl = document.querySelector('script[data-support-config]');
-  if (!cfgEl) return;
+  if (!cfgEl || window.__hwChat) return;
+  window.__hwChat = true;
   var CFG; try { CFG = JSON.parse(cfgEl.textContent); } catch (e) { return; }
-  var LS = 'hemweb_support';
-  var state = { thread: 0, token: '', lastId: 0, open: false, poll: null, started: false, busy: false };
-  try { var saved = JSON.parse(localStorage.getItem(LS) || '{}'); if (saved.thread) { state.thread = saved.thread; state.token = saved.token; } } catch (e) {}
 
-  function el(tag, attrs, html) { var e = document.createElement(tag); if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
-  function save() { try { localStorage.setItem(LS, JSON.stringify({ thread: state.thread, token: state.token })); } catch (e) {} }
+  var NL = (CFG.lang || document.documentElement.lang || '').indexOf('nl') === 0;
+  var TXT = NL ? {
+    chat: 'Chat', open: 'Open de chat', close: 'Sluit de chat', sound: 'Geluid aan of uit',
+    online: 'Online — we reageren meteen', ai: 'AI-assistent', away: 'Niemand online · we antwoorden per e-mail',
+    placeholder: 'Typ je bericht…', send: 'Versturen', person: 'Praat met een medewerker', asked: 'Je hebt om een medewerker gevraagd',
+    you: 'Jij', aiName: 'AI-assistent', agent: 'Medewerker', failed: 'Niet verstuurd — opnieuw proberen',
+    mailAsk: 'Laat je e-mailadres achter, dan antwoorden we daar.', mailPh: 'jij@voorbeeld.nl', mailSend: 'Opslaan', mailBad: 'Dat e-mailadres klopt niet.',
+    gone: 'Dit gesprek is verlopen. Stuur een nieuw bericht om opnieuw te beginnen.', slow: 'Je stuurt veel berichten achter elkaar. Wacht even.'
+  } : {
+    chat: 'Chat', open: 'Open the chat', close: 'Close the chat', sound: 'Sound on or off',
+    online: 'Online — we reply right away', ai: 'AI assistant', away: 'No one online · we reply by email',
+    placeholder: 'Type your message…', send: 'Send', person: 'Talk to a person', asked: 'You asked for a person',
+    you: 'You', aiName: 'AI assistant', agent: 'Team', failed: 'Not sent — try again',
+    mailAsk: 'Leave your email and we’ll reply there.', mailPh: 'you@example.com', mailSend: 'Save', mailBad: 'That email address doesn’t look right.',
+    gone: 'This conversation has expired. Send a new message to start again.', slow: 'You’re sending a lot of messages. Please wait a moment.'
+  };
+
+  var LS = 'hemweb_support', LSM = 'hemweb_support_muted';
+  var S = { thread: 0, token: '', lastId: 0, seen: 0, open: false, timer: null, status: 'ai', online: !!CFG.online, typing: false, hasEmail: false, sending: 0, unread: 0 };
+  try { var sv = JSON.parse(localStorage.getItem(LS) || '{}'); if (sv.thread && sv.token) { S.thread = sv.thread; S.token = sv.token; S.seen = sv.seen || 0; } } catch (e) {}
+  var muted = false; try { muted = localStorage.getItem(LSM) === '1'; } catch (e) {}
+  function save() { try { localStorage.setItem(LS, JSON.stringify({ thread: S.thread, token: S.token, seen: S.seen })); } catch (e) {} }
+  function forget() { S.thread = 0; S.token = ''; S.lastId = 0; S.seen = 0; S.status = 'ai'; S.hasEmail = false; try { localStorage.removeItem(LS); } catch (e) {} }
+
   function api(path, body) {
-    return fetch('/support/' + path, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().catch(function () { return {}; }); });
+    return fetch('/support/' + path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j._status = r.status; return j; }); });
   }
 
-  // ---- sound effects (Web Audio, synthesised; unlocked on the first gesture) ----
-  var actx = null, muted = false;
-  try { muted = localStorage.getItem('hemweb_support_muted') === '1'; } catch (e) {}
-  function audio() { if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = false; } } if (actx && actx.state === 'suspended') actx.resume(); return actx; }
+  // ---- sound effects (Web Audio, synthesised; unlocked by the first click) ----
+  var actx = null;
+  function audio() { if (actx === null) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { actx = false; } } if (actx && actx.state === 'suspended') actx.resume(); return actx; }
   function ping(kind) {
     if (muted) return; var a = audio(); if (!a) return; var now = a.currentTime;
-    var notes = kind === 'out' ? [[620, 0, 0.045, 0.05]] : [[587.33, 0, 0.09, 0.11], [880, 0.08, 0.14, 0.11]];
+    var notes = kind === 'out' ? [[660, 0, 0.05, 0.045]] : [[587.33, 0, 0.1, 0.1], [880, 0.08, 0.16, 0.1]];
     notes.forEach(function (n) {
       var o = a.createOscillator(), g = a.createGain();
       o.type = 'sine'; o.frequency.value = n[0];
@@ -32,91 +52,208 @@
     });
   }
 
-  // ---- UI ----
-  var root = el('div', { class: 'hw-chat', 'aria-live': 'polite' });
-  var btn = el('button', { class: 'hw-chat__btn', type: 'button', 'aria-label': 'Chat' },
-    '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2Z"/></svg>');
-  var panel = el('div', { class: 'hw-chat__panel', role: 'dialog', 'aria-label': 'Chat', hidden: 'hidden' });
-  var head = el('div', { class: 'hw-chat__head' },
-    '<span class="hw-chat__title">' + escapeHtml(CFG.name || 'Chat') + '</span>' +
-    '<span class="hw-chat__status" data-status></span>' +
-    '<button class="hw-chat__mute" type="button" data-mute aria-label="Sound">🔔</button>' +
-    '<button class="hw-chat__x" type="button" aria-label="Close">×</button>');
-  var log = el('div', { class: 'hw-chat__log', 'data-log': '' });
-  var foot = el('form', { class: 'hw-chat__foot' });
-  foot.innerHTML = '<textarea rows="1" placeholder="…" aria-label="Message" required></textarea><button type="submit" aria-label="Send">↑</button>';
-  var tools = el('div', { class: 'hw-chat__tools' }, '<button type="button" class="hw-chat__human" data-human>' + t('Talk to a person') + '</button>');
-  panel.appendChild(head); panel.appendChild(log); panel.appendChild(tools); panel.appendChild(foot);
-  root.appendChild(panel); root.appendChild(btn);
+  // ---- building blocks ----
+  function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  var SVG = 'http://www.w3.org/2000/svg';
+  function icon(paths, size, cls) {
+    var s = document.createElementNS(SVG, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size); s.setAttribute('height', size); s.setAttribute('aria-hidden', 'true');
+    s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2.2'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+    s.style.width = size + 'px'; s.style.height = size + 'px';   // inline, so a site's svg rules can't resize it
+    if (cls) s.setAttribute('class', cls);
+    paths.forEach(function (d) { var p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); s.appendChild(p); });
+    return s;
+  }
+  var I = {
+    chat: ['M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A1.5 1.5 0 0 1 4 14.5z'],
+    x: ['M6 6l12 12', 'M18 6L6 18'],
+    send: ['M5 12h13', 'M13 6l6 6-6 6'],
+    bell: ['M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z', 'M10 20.5a2 2 0 0 0 4 0'],
+    bellOff: ['M6 16V11a6 6 0 0 1 9.5-4.9', 'M18 11v5l1.5 2H8', 'M10 20.5a2 2 0 0 0 4 0', 'M4 4l16 16']
+  };
+  function btn(cls, label, kids) { var b = h('button', cls); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; kids.forEach(function (k) { b.appendChild(k); }); return b; }
+
+  var root = h('div', 'hw-chat');
+  var panel = h('div', 'hw-chat__panel'); panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', CFG.name || TXT.chat);
+  var head = h('div', 'hw-chat__head');
+  var who = h('div', 'hw-chat__who');
+  var title = h('strong', 'hw-chat__title', CFG.name || TXT.chat);
+  var status = h('span', 'hw-chat__status'); var dot = h('span', 'hw-chat__dot'); var statusText = h('span', '', '');
+  status.appendChild(dot); status.appendChild(statusText); who.appendChild(title); who.appendChild(status);
+  var muteBtn = btn('hw-chat__icon', TXT.sound, [icon(I.bell, 18)]);
+  var closeBtn = btn('hw-chat__icon hw-chat__close', TXT.close, [icon(I.x, 18)]);
+  head.appendChild(who); head.appendChild(muteBtn); head.appendChild(closeBtn);
+
+  var log = h('div', 'hw-chat__log'); log.setAttribute('aria-live', 'polite');
+
+  var mailBox = h('div', 'hw-chat__mail'); mailBox.hidden = true;
+  var mailP = h('p', '', TXT.mailAsk); var mailForm = h('form', ''); var mailIn = h('input', ''); mailIn.type = 'email'; mailIn.placeholder = TXT.mailPh; mailIn.autocomplete = 'email'; mailIn.setAttribute('aria-label', TXT.mailPh);
+  var mailBtn = h('button', '', TXT.mailSend); mailBtn.type = 'submit'; var mailErr = h('p', 'hw-chat__mail-error'); mailErr.hidden = true;
+  mailForm.appendChild(mailIn); mailForm.appendChild(mailBtn); mailBox.appendChild(mailP); mailBox.appendChild(mailForm); mailBox.appendChild(mailErr);
+
+  var foot = h('div', 'hw-chat__foot');
+  var form = h('form', 'hw-chat__form');
+  var input = h('textarea', 'hw-chat__input'); input.rows = 1; input.placeholder = TXT.placeholder; input.setAttribute('aria-label', TXT.placeholder); input.maxLength = 4000;
+  var sendBtn = btn('hw-chat__send', TXT.send, [icon(I.send, 20)]); sendBtn.type = 'submit'; sendBtn.disabled = true;
+  form.appendChild(input); form.appendChild(sendBtn);
+  var meta = h('div', 'hw-chat__meta'); var humanBtn = h('button', 'hw-chat__human', TXT.person); humanBtn.type = 'button'; var metaNote = h('span', '', '');
+  meta.appendChild(humanBtn); meta.appendChild(metaNote);
+  foot.appendChild(form); foot.appendChild(meta);
+  panel.appendChild(head); panel.appendChild(log); panel.appendChild(mailBox); panel.appendChild(foot);
+
+  var fab = btn('hw-chat__fab', TXT.open, [icon(I.chat, 26, 'hw-i-chat'), icon(I.x, 24, 'hw-i-close')]);
+  fab.setAttribute('aria-expanded', 'false');
+  var badge = h('span', 'hw-chat__badge'); badge.hidden = true; var live = h('span', 'hw-chat__live'); live.hidden = true;
+  fab.appendChild(badge); fab.appendChild(live);
+  root.appendChild(panel); root.appendChild(fab);
   document.body.appendChild(root);
 
-  function t(s) { var nl = (document.documentElement.lang || '').indexOf('nl') === 0; var m = { 'Talk to a person': 'Praat met een medewerker', 'Online': 'Online', 'We’ll reply by email': 'We antwoorden per e-mail', 'Your email': 'Je e-mailadres', 'Send': 'Sturen' }; return nl && m[s] ? m[s] : s; }
-  function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function setStatus(online) { head.querySelector('[data-status]').textContent = online ? '● ' + t('Online') : ''; }
-  function addLine(role, text, author) {
-    var who = role === 'visitor' ? '' : (author || (role === 'ai' ? 'AI' : role === 'agent' ? t('Talk to a person') : ''));
-    var line = el('div', { class: 'hw-m hw-m--' + role }, (who ? '<span class="hw-m__who">' + escapeHtml(who) + '</span>' : '') + '<p>' + escapeHtml(text).replace(/\n/g, '<br>') + '</p>');
-    log.appendChild(line); log.scrollTop = log.scrollHeight;
+  // ---- rendering ----
+  var rendered = {};   // server message id -> element
+  function bubble(role, text, author) {
+    var m = h('div', 'hw-m hw-m--' + role);
+    var label = role === 'ai' ? TXT.aiName : role === 'agent' ? (author && author !== 'agent' ? author : TXT.agent) : '';
+    if (label) m.appendChild(h('span', 'hw-m__who', label));
+    m.appendChild(h('p', 'hw-m__text', text));
+    return m;
   }
-  function typing(on) { var e = log.querySelector('.hw-typing'); if (on && !e) { log.appendChild(el('div', { class: 'hw-m hw-m--ai hw-typing' }, '<p>…</p>')); log.scrollTop = log.scrollHeight; } else if (!on && e) e.remove(); }
-
-  setStatus(CFG.online);
-
-  var muteBtn = head.querySelector('[data-mute]');
-  function renderMute() { muteBtn.textContent = muted ? '🔕' : '🔔'; muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false'); }
-  renderMute();
-  muteBtn.addEventListener('click', function () { muted = !muted; try { localStorage.setItem('hemweb_support_muted', muted ? '1' : '0'); } catch (e) {} renderMute(); if (!muted) ping('in'); });
-
-  btn.addEventListener('click', openPanel);
-  head.querySelector('.hw-chat__x').addEventListener('click', closePanel);
-  foot.addEventListener('submit', function (e) { e.preventDefault(); send(); });
-  foot.querySelector('textarea').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-  tools.querySelector('[data-human]').addEventListener('click', escalate);
-
-  function openPanel() {
-    state.open = true; panel.hidden = false; root.classList.add('is-open');
-    audio();
-    foot.querySelector('textarea').focus();
-    if (!log.childElementCount) { if (state.thread) loadHistory(); else addLine('ai', CFG.greeting || 'Hi!'); }
-    startPoll();
+  function scroll() { log.scrollTop = log.scrollHeight; }
+  function add(msg) {
+    if (msg.id && rendered[msg.id]) return false;
+    var el = bubble(msg.role, msg.text, msg.author);
+    if (msg.id) rendered[msg.id] = el;
+    log.insertBefore(el, typingEl.parentNode === log ? typingEl : null); scroll();
+    if (msg.id) S.lastId = Math.max(S.lastId, msg.id);
+    return true;
   }
-  function closePanel() { state.open = false; panel.hidden = true; root.classList.remove('is-open'); stopPoll(); }
+  var typingEl = h('div', 'hw-m hw-m--ai hw-typing'); (function () { typingEl.appendChild(h('span', 'hw-m__who', TXT.aiName)); var p = h('p', 'hw-m__text'); for (var i = 0; i < 3; i++) p.appendChild(h('i')); typingEl.appendChild(p); })();
+  function setTyping(on) { S.typing = on; if (on && typingEl.parentNode !== log) { log.appendChild(typingEl); scroll(); } else if (!on && typingEl.parentNode === log) log.removeChild(typingEl); }
 
-  function loadHistory() {
-    api('thread?thread=' + state.thread + '&token=' + encodeURIComponent(state.token) + '&after=0').then(function (r) {
-      if (r.error) { localStorage.removeItem(LS); state.thread = 0; addLine('ai', CFG.greeting || 'Hi!'); return; }
-      (r.messages || []).forEach(function (m) { addLine(m.role, m.text, m.author); state.lastId = Math.max(state.lastId, m.id); });
-      setStatus(r.online);
+  function renderStatus() {
+    var online = S.online;
+    status.classList.toggle('is-online', online);
+    statusText.textContent = online ? TXT.online : (CFG.ai ? TXT.ai : TXT.away);
+    live.hidden = !online;
+    var asked = S.status === 'escalated' || S.status === 'open';
+    humanBtn.hidden = asked; metaNote.textContent = asked ? TXT.asked : '';
+    mailBox.hidden = !(S.thread && asked && !online && CFG.collectEmail && !S.hasEmail);
+  }
+  function renderMute() { muteBtn.replaceChild(icon(muted ? I.bellOff : I.bell, 18), muteBtn.firstChild); muteBtn.setAttribute('aria-pressed', muted ? 'false' : 'true'); }
+  function renderBadge() { badge.hidden = !S.unread || S.open; badge.textContent = S.unread > 9 ? '9+' : String(S.unread); }
+  function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight + 2, 120) + 'px'; sendBtn.disabled = !input.value.trim(); }
+
+  // ---- talking to the server ----
+  function apply(r, quiet) {
+    if (!r || r._status === 403) { if (r && r._status === 403) { forget(); add({ role: 'system', text: TXT.gone }); } return; }
+    if (r.online != null) S.online = !!r.online;
+    if (r.status) S.status = r.status;
+    if (r.hasEmail != null) S.hasEmail = !!r.hasEmail;
+    var got = 0;
+    (r.messages || []).forEach(function (m) {
+      if (m.role === 'visitor') { S.lastId = Math.max(S.lastId, m.id); if (!rendered[m.id] && !pendingText[m.text]) add(m); return; }
+      if (add(m)) got++;
+    });
+    setTyping(!!r.typing);
+    renderStatus();
+    if (got) {
+      if (!quiet) ping('in');
+      if (!S.open) { S.unread += got; renderBadge(); } else { S.seen = S.lastId; save(); }
+    }
+  }
+  var pendingText = {};
+  function poll() {
+    if (!S.thread) return;
+    api('thread?thread=' + S.thread + '&token=' + encodeURIComponent(S.token) + '&after=' + S.lastId).then(function (r) { apply(r); schedule(); }, schedule);
+  }
+  function schedule() {
+    clearTimeout(S.timer); if (!S.thread) return;
+    S.timer = setTimeout(poll, S.typing || S.sending ? 1500 : S.open ? 4000 : 15000);
+  }
+  function ensureThread() {
+    if (S.thread) return Promise.resolve();
+    return api('start', { lang: CFG.lang || document.documentElement.lang || '', page: location.pathname }).then(function (r) {
+      if (!r.thread) throw new Error('start');
+      S.thread = r.thread; S.token = r.token; S.lastId = 0; save();
     });
   }
-  function send() {
-    var ta = foot.querySelector('textarea'); var text = ta.value.trim();
-    if (!text || state.busy) return;
-    ta.value = ''; addLine('visitor', text); state.busy = true; ping('out');
-    var go = state.thread ? Promise.resolve() : api('start', { lang: document.documentElement.lang || '', page: location.pathname }).then(function (r) { state.thread = r.thread; state.token = r.token; save(); });
-    go.then(function () {
-      typing(true);
-      return api('message', { thread: state.thread, token: state.token, text: text });
+
+  function send(text, el) {
+    text = (text || '').trim(); if (!text) return;
+    if (!el) { el = bubble('visitor', text); el.classList.add('is-sending'); log.insertBefore(el, typingEl.parentNode === log ? typingEl : null); scroll(); ping('out'); }
+    pendingText[text] = true; S.sending++;
+    ensureThread().then(function () {
+      return api('message', { thread: S.thread, token: S.token, text: text });
     }).then(function (r) {
-      typing(false); state.busy = false;
-      if (r && r.reply) { addLine(r.reply.role, r.reply.text, r.reply.author); state.lastId = Math.max(state.lastId, r.reply.id || 0); ping('in'); }
-      if (r && r.online != null) setStatus(r.online);
-    }).catch(function () { typing(false); state.busy = false; });
+      S.sending--; delete pendingText[text];
+      if (r._status === 403) { forget(); return send(text, el); }
+      if (r._status === 429) { failed(el, text, TXT.slow); return; }
+      if (!r.ok) { failed(el, text, TXT.failed); return; }
+      el.classList.remove('is-sending', 'is-failed'); var rt = el.querySelector('.hw-m__retry'); if (rt) rt.remove();
+      rendered[r.id] = el; S.lastId = Math.max(S.lastId, r.id); S.seen = S.lastId; save();
+      apply({ online: r.online, status: r.status, typing: r.typing }, true);
+      schedule();
+    }).catch(function () { S.sending = Math.max(0, S.sending - 1); delete pendingText[text]; failed(el, text, TXT.failed); });
   }
-  function escalate() {
-    if (!state.thread) { addLine('ai', CFG.greeting || 'Hi!'); return; }
-    api('escalate', { thread: state.thread, token: state.token }).then(function (r) {
-      setStatus(r.online);
-      if (!r.online && CFG.collectEmail) { var em = prompt(t('Your email')); if (em) api('escalate', { thread: state.thread, token: state.token, email: em }); }
-      addLine('system', r.online ? '' : t('We’ll reply by email'));
-    });
+  function failed(el, text, why) {
+    el.classList.remove('is-sending'); el.classList.add('is-failed');
+    var old = el.querySelector('.hw-m__retry'); if (old) old.remove();
+    var b = h('button', 'hw-m__retry', why); b.type = 'button';
+    b.addEventListener('click', function () { b.remove(); el.classList.add('is-sending'); send(text, el); });
+    el.appendChild(b);
   }
-  function startPoll() { if (state.poll || !state.thread) return; state.poll = setInterval(function () {
-    api('thread?thread=' + state.thread + '&token=' + encodeURIComponent(state.token) + '&after=' + state.lastId).then(function (r) {
-      if (!r || !r.messages) return; setStatus(r.online); var got = false;
-      r.messages.forEach(function (m) { if (m.role === 'visitor') { state.lastId = Math.max(state.lastId, m.id); return; } addLine(m.role, m.text, m.author); state.lastId = Math.max(state.lastId, m.id); got = true; });
-      if (got) ping('in');
-    });
-  }, 4000); }
-  function stopPoll() { if (state.poll) { clearInterval(state.poll); state.poll = null; } }
+
+  // ---- open / close ----
+  function openPanel() {
+    S.open = true; panel.hidden = false; root.classList.add('is-open'); document.documentElement.classList.add('hw-chat-open');
+    fab.setAttribute('aria-expanded', 'true'); fab.setAttribute('aria-label', TXT.close); fab.title = TXT.close;
+    S.unread = 0; renderBadge(); audio();
+    if (!log.childElementCount) {
+      add({ role: 'ai', text: CFG.greeting || (NL ? 'Hoi! Waarmee kunnen we je helpen?' : 'Hi! How can we help?') });
+      if (S.thread) api('thread?thread=' + S.thread + '&token=' + encodeURIComponent(S.token) + '&after=0').then(function (r) { apply(r, true); S.seen = S.lastId; save(); schedule(); });
+    }
+    S.seen = S.lastId; save();
+    renderStatus(); schedule();
+    if (window.matchMedia('(hover: hover)').matches) setTimeout(function () { input.focus(); }, 30);
+  }
+  function closePanel() {
+    S.open = false; panel.hidden = true; root.classList.remove('is-open'); document.documentElement.classList.remove('hw-chat-open');
+    fab.setAttribute('aria-expanded', 'false'); fab.setAttribute('aria-label', TXT.open); fab.title = TXT.open;
+    schedule(); fab.focus();
+  }
+
+  fab.addEventListener('click', function () { if (S.open) closePanel(); else openPanel(); });
+  closeBtn.addEventListener('click', closePanel);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.open) closePanel(); });
+  muteBtn.addEventListener('click', function () { muted = !muted; try { localStorage.setItem(LSM, muted ? '1' : '0'); } catch (e) {} renderMute(); if (!muted) ping('in'); });
+  input.addEventListener('input', grow);
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit ? form.requestSubmit() : submit(e); } });
+  function submit(e) { e.preventDefault(); var t = input.value; if (!t.trim()) return; input.value = ''; grow(); send(t); }
+  form.addEventListener('submit', submit);
+  humanBtn.addEventListener('click', function () {
+    humanBtn.disabled = true;
+    ensureThread().then(function () { return api('escalate', { thread: S.thread, token: S.token }); })
+      .then(function (r) { humanBtn.disabled = false; apply({ online: r.online, status: r.status || 'escalated', hasEmail: r.hasEmail }, true); poll(); if (!mailBox.hidden) mailIn.focus(); })
+      .catch(function () { humanBtn.disabled = false; });
+  });
+  mailForm.addEventListener('submit', function (e) {
+    e.preventDefault(); var em = mailIn.value.trim(); mailErr.hidden = true;
+    if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(em)) { mailErr.textContent = TXT.mailBad; mailErr.hidden = false; return; }
+    mailBtn.disabled = true;
+    api('escalate', { thread: S.thread, token: S.token, email: em }).then(function (r) {
+      mailBtn.disabled = false;
+      if (!r.ok) { mailErr.textContent = TXT.mailBad; mailErr.hidden = false; return; }
+      apply({ online: r.online, status: r.status, hasEmail: true }, true); poll();
+    }, function () { mailBtn.disabled = false; });
+  });
+
+  renderMute(); renderStatus();
+  // a conversation from an earlier visit: check quietly for replies (the badge shows them)
+  if (S.thread) api('thread?thread=' + S.thread + '&token=' + encodeURIComponent(S.token) + '&after=0').then(function (r) {
+    if (r._status === 403) { forget(); return; }
+    var unseen = (r.messages || []).filter(function (m) { return m.role !== 'visitor' && m.id > S.seen; }).length;
+    (r.messages || []).forEach(function (m) { S.lastId = Math.max(S.lastId, m.id); });
+    if (r.online != null) S.online = !!r.online; if (r.status) S.status = r.status; if (r.hasEmail != null) S.hasEmail = !!r.hasEmail;
+    S.unread = unseen; renderBadge(); renderStatus();
+    // only keep polling in the background while the conversation is still going on
+    if (r.status && r.status !== 'closed') schedule();
+  });
 })();
