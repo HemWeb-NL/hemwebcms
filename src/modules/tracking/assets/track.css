@@ -1,0 +1,8 @@
+/* The customer's tracking page (/track/<code>) */
+.trk-public .wrap { padding-top: 1rem; padding-bottom: 3rem; }
+.trk-map { position: relative; height: min(60vh, 32rem); border-radius: 16px; overflow: hidden; background: #e8eaed; box-shadow: 0 10px 30px -18px rgba(0,0,0,.4); }
+.trk-map img.tile { position: absolute; width: 256px; height: 256px; max-width: none; user-select: none; }
+.trk-pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #E10600; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(225,6,0,.25), 0 2px 6px rgba(0,0,0,.3); }
+.trk-msg { position: absolute; inset: auto 1rem 1rem 1rem; margin: 0; padding: .6rem .9rem; border-radius: 10px; background: rgba(255,255,255,.94); color: #1d1f23; font-weight: 600; text-align: center; }
+.trk-credit { font-size: .78rem; opacity: .7; margin: .4rem 0 0; }
+@media (prefers-reduced-motion: no-preference) { .trk-pin { transition: left .8s ease, top .8s ease; } }

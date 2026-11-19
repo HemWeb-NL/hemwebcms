@@ -63,7 +63,8 @@ test('module screens: in the admin app, forms with CSRF, downloads, errors, file
     assert.deepEqual({ module: sec.module, screen: sec.screen, group: sec.group }, { module: 'demo', screen: '/lijst', group: 'Demo' });
     assert.deepEqual(boot.sections.find((s) => s.id === 'demo-frame').perm, ['demo.nope', 'demo.view']);
     assert.equal(boot.home, '#/f/demo-pagina');
-    assert.deepEqual(boot.adminAssets, { scripts: ['/module-assets/demo/admin.js?v=2.0.0'], styles: ['/module-assets/demo/admin.css?v=2.0.0'] });
+    const own = (l) => l.filter((x) => x.startsWith('/module-assets/demo/'));
+    assert.deepEqual({ scripts: own(boot.adminAssets.scripts), styles: own(boot.adminAssets.styles) }, { scripts: ['/module-assets/demo/admin.js?v=2.0.0'], styles: ['/module-assets/demo/admin.css?v=2.0.0'] });
     assert.match((await c.get('/module-assets/demo/admin.js')).text, /demoLoaded/);
 
     // the screen, with its title

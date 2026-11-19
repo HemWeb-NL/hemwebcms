@@ -85,6 +85,8 @@ function context(req, { page = null, title = '', description = '', noindex = fal
       ? navMod.resolved(menu, { currentPath, edit: draft, lang })
       : navMod.resolved(i18n.keyFor(menu, lang), { currentPath, edit: draft })),
     shopEnabled: modules.isEnabled('shop'),
+    // the site search (module search): the theme shows a search button in the header
+    searchHref: modules.isEnabled('search') ? `${i18n.multi() ? '/' + lang : ''}/search` : '',
     esc, h: blocks.helpers,
     fixed(key) {
       if (depth.n > 2) return '';

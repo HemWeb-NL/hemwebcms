@@ -43,6 +43,41 @@ function checkCode(given) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// the payment and shipping connections the wizard offers (no secrets: a new site has none)
+function shopInfo() {
+  try {
+    const pay = require('../shop/payments'), ship = require('../shop/shipping');
+    const clean = (fields) => (fields || []).map(({ check, ...f }) => f);
+    return {
+      payments: pay.view({}).map((p) => ({ id: p.id, name: p.name, about: p.about, fields: p.id === 'mollie' ? [{ name: 'key', label: 'API key', secret: true, mode: true, placeholder: 'test_…' }] : clean(p.fields) })),
+      shipping: ship.view({}).providers.map((p) => ({ id: p.id, name: p.name, about: p.about, fields: clean(p.fields) })),
+    };
+  } catch { return { payments: [], shipping: [] }; }
+}
+
+// the webshop the owner chose in the wizard ({ kind: 'shop', payments: { id: fields }, shipping: { id, fields }, pickup,
+// own_delivery, tracking, suppliers: { id: fields } }) as settings. Throws (400) on a key a provider refuses, before
+// anything is stored.
+function shopPlan(plan) {
+  if (!plan || plan.kind !== 'shop') return null;
+  const pay = require('../shop/payments'), ship = require('../shop/shipping');
+  let s = { ...(db.getSetting('shop', {}) || {}) };
+  const chosen = plan.payments && typeof plan.payments === 'object' ? plan.payments : {};
+  for (const p of pay.PROVIDERS) {
+    if (!chosen[p.id]) { if (p.id === 'mollie') s = pay.save(s, 'mollie', { enabled: false }); continue; }
+    const f = chosen[p.id] || {};
+    const input = { enabled: true };
+    for (const [k, v] of Object.entries(f)) if (typeof v === 'string' || typeof v === 'boolean' || typeof v === 'number') input[k] = String(v);
+    s = pay.save(s, p.id, input);
+  }
+  if (plan.shipping && ship.get(String(plan.shipping.id))) {
+    const f = plan.shipping.fields && typeof plan.shipping.fields === 'object' ? plan.shipping.fields : {};
+    s = ship.save(s, { provider: { ...Object.fromEntries(Object.entries(f).filter(([, v]) => ['string', 'boolean', 'number'].includes(typeof v))), id: String(plan.shipping.id), enabled: true } });
+  }
+  if (plan.pickup) s.pickup = true;
+  return s;
+}
+
 module.exports = {
   id: 'setup', name: 'Setup wizard', core: true,
   description: 'Guides the first administrator through the installation.',
@@ -61,6 +96,9 @@ module.exports = {
         default_preset: t.defaultPreset,
         modules: modules.info().filter(m => !m.core).map(m => ({ id: m.id, name: m.name, description: m.description })),
         hemweb: hemweb.wizardInfo(),
+        // a webshop: how customers pay, how orders get to them, and dropshipping suppliers
+        shop: shopInfo(),
+        dropship: (() => { try { return require('../dropship').providerInfo(); } catch { return []; } })(),
       });
     });
 
@@ -88,6 +126,8 @@ module.exports = {
         if (publicUrl && !/^https?:\/\/[^\s/]+$/.test(publicUrl)) throw err(400, 'The website address must look like https://www.example.com');
         const t2 = themes.load('hemweb');
         const preset = (t2?.presets || []).some(p => p.id === b.theme_preset) ? b.theme_preset : t2?.defaultPreset;
+        const plan = b.plan && typeof b.plan === 'object' ? b.plan : {};
+        const shopNext = shopPlan(plan);   // a key a provider refuses stops here, before anything is stored
         const h = await security.hashPassword(a.hash);
         // a HemWeb server: the email addresses the owner chose are made on the server's own mail server first
         // (an error stops the installation before anything is stored, so the owner can correct it)
@@ -128,6 +168,13 @@ module.exports = {
           // modules
           const off = [];
           for (const m of modules.info().filter(x => !x.core)) if (b.modules && b.modules[m.id] === false) off.push(m.id);
+          // the kind of site decides the webshop features
+          if (plan.kind === 'blog' || plan.kind === 'info') for (const id of ['shop', 'dropship', 'tracking']) if (!off.includes(id)) off.push(id);
+          if (plan.kind === 'shop') {
+            for (const id of ['shop', ...(plan.shop_kind && plan.shop_kind !== 'stock' ? ['dropship'] : []), ...(plan.tracking ? ['tracking'] : [])]) { const i = off.indexOf(id); if (i >= 0) off.splice(i, 1); }
+            if (plan.shop_kind === 'stock' && !off.includes('dropship')) off.push('dropship');
+            if (!plan.tracking && !off.includes('tracking')) off.push('tracking');
+          }
           db.setSetting('modules_disabled', off);
           // mail (on a HemWeb server: the mail server it installed, unless the owner entered another)
           const local = hemweb.managed() && !(b.mail && b.mail.transport === 'smtp' && b.mail.host) ? hemweb.smtpFromEnv() : null;
@@ -137,7 +184,15 @@ module.exports = {
               user: String(m.user || '').slice(0, 200), pass: m.pass ? security.encrypt(String(m.pass)) : '', from_name: String(m.from_name || name).slice(0, 200),
               from_email: emailOk(m.from_email) ? m.from_email : '', reply_to: '', admin_email: emailOk(m.admin_email) ? m.admin_email : email });
           } else db.setSetting('mail', { transport: 'log', admin_email: email, from_name: name });
-          // payments
+          // the webshop from the wizard: payments, delivery, suppliers
+          if (shopNext) db.setSetting('shop', shopNext);
+          if (plan.kind === 'shop' && plan.suppliers && typeof plan.suppliers === 'object' && Object.keys(plan.suppliers).length) {
+            const providers = {};
+            for (const [id, f] of Object.entries(plan.suppliers)) providers[id] = { ...(f && typeof f === 'object' ? f : {}), enabled: true };
+            try { require('../dropship').saveSettings({ providers }); } catch (e) { console.warn('[setup] dropshipping:', e.message); }
+          }
+          if (plan.kind === 'shop' && plan.tracking) db.setSetting('tracking', { ...(db.getSetting('tracking', {}) || {}), enabled: true });
+          // payments (older wizards: Mollie keys only)
           const p = b.shop || {};
           if (p.test_key || p.live_key) {
             const shop = db.getSetting('shop', {}) || {};

@@ -64,6 +64,40 @@ function register(tool, getApi) {
     return { endpoints: [...new Set(out)], note: 'Bodies are JSON. GET /shop/settings shows the shop settings; amounts are in cents.' };
   });
 
+  tool('cms_guide', 'Everything HemWeb CMS can do: every module (on or off) with what it does, how to use it with these tools, its block types and its admin API paths, plus how to work. Read it at the start of a conversation and whenever the customer asks for something you have not done before.', {}, null, () =>
+    require('./guide').guide({ mods: mods(), api: getApi(), blocks: require('../../core/blocks') }));
+
+  // ---- images from the internet (free licences), into the media library ----
+  const viaApi = async (method, p, body) => {
+    const r = await internal.call(method, p, body);
+    if (r.status >= 400) throw err(r.status, (r.json && r.json.error) || `The CMS answered ${r.status}`);
+    return r.json;
+  };
+  tool('find_images', 'Searches free photos and illustrations (Openverse and Wikimedia Commons). licence "free" (default): public domain and CC0, no credit needed; "attribution": also CC BY / BY-SA (then show the credit on the site). Returns thumbnails with source, id, title, maker and licence; add one with add_image.', {
+    query: { type: 'string', description: 'What the image should show, in English works best, e.g. "fresh bread bakery"' },
+    licence: { type: 'string', enum: ['free', 'attribution'] }, source: { type: 'string', enum: ['all', 'openverse', 'wikimedia'] }, page: { type: 'number' },
+  }, ['query'], (a) => viaApi('GET', `/free-images/search?q=${encodeURIComponent(a.query || '')}&licence=${a.licence === 'attribution' ? 'attribution' : 'free'}&source=${encodeURIComponent(a.source || 'all')}&page=${+a.page || 1}`));
+  tool('add_image', 'Puts an image in the media library and returns its url for blocks, products and the logo: a result of find_images ({ source, id }), or an image address you found on the web ({ url, credit, license }: only images the customer may use, e.g. free stock sites or their own). Always give a short alt text describing the image.', {
+    source: { type: 'string', enum: ['openverse', 'wikimedia'] }, id: { type: 'string' }, url: { type: 'string', description: 'https address of the image itself' },
+    alt: { type: 'string' }, credit: { type: 'string' }, license: { type: 'string' },
+  }, [], (a) => (a.source && a.id ? viaApi('POST', '/free-images/import', { source: a.source, id: String(a.id), alt: a.alt || '' })
+    : a.url ? viaApi('POST', '/free-images/import-url', { url: a.url, alt: a.alt || '', credit: a.credit || '', license: a.license || '' })
+      : Promise.reject(err(400, 'Give { source, id } from find_images, or { url }'))));
+
+  // ---- dropshipping: supplier products into the shop ----
+  tool('dropship_suppliers', 'The dropshipping suppliers (CJdropshipping, BigBuy, Printful, Printify, AliExpress): which are switched on and ready (their keys are filled in by the owner under Dropshipping → Settings), how orders go to each, and the price rules (markup, minimum profit, VAT, rounding).', {}, null, () => viaApi('GET', '/dropship/providers'));
+  tool('dropship_search', 'Searches the catalogue of a dropshipping supplier. Returns products with id, title, image, cost and a suggested shop price. BigBuy has no keyword search: give a category (dropship_categories).', {
+    provider: { type: 'string', enum: ['cj', 'bigbuy', 'printful', 'printify', 'aliexpress'] }, query: { type: 'string' }, page: { type: 'number' }, category: { type: 'string' },
+  }, ['provider'], (a) => viaApi('GET', `/dropship/search?provider=${encodeURIComponent(a.provider)}&q=${encodeURIComponent(a.query || '')}&page=${+a.page || 1}&category=${encodeURIComponent(a.category || '')}`));
+  tool('dropship_categories', 'The categories of a supplier (needed for a BigBuy search).', { provider: { type: 'string' } }, ['provider'], (a) => viaApi('GET', `/dropship/categories?provider=${encodeURIComponent(a.provider)}`));
+  tool('dropship_product', 'One supplier product with its description, photos and variants (id, name, cost, stock, suggested price, and the shop product it was imported as).', { provider: { type: 'string' }, id: { type: 'string' } }, ['provider', 'id'],
+    (a) => viaApi('GET', `/dropship/product?provider=${encodeURIComponent(a.provider)}&id=${encodeURIComponent(a.id)}`));
+  tool('dropship_import', 'Adds a supplier product to the webshop: every chosen variant becomes a shop product with photos in the media library and the price from the markup rules (or price_cents incl. VAT you set). variants: "all" (default, up to max_variants), "cheapest", or a list of variant ids. Importing again updates the same shop products. Then show them on a page with the products block (by category).', {
+    provider: { type: 'string' }, id: { type: 'string' }, variants: { description: '"all", "cheapest" or an array of variant ids' }, category: { type: 'string', description: 'Shop category, e.g. "Phone cases"' },
+    price_cents: { type: 'number', description: 'Fixed price incl. VAT for every imported variant (then prices no longer follow the cost)' }, markup_pct: { type: 'number' }, max_variants: { type: 'number' },
+    summary: { type: 'string', description: 'Short description for the product cards' }, description: { type: 'string', description: 'Your own product text (simple HTML) instead of the supplier\'s' }, active: { type: 'boolean' },
+  }, ['provider', 'id'], (a) => viaApi('POST', '/dropship/import', a));
+
   tool('cms_api', 'Calls the admin API of this CMS as the site owner, e.g. { method: "POST", path: "/shop/products", body: {...} } or { method: "PUT", path: "/shop/settings", body: {...} }. Use api_reference for the paths. Accounts, roles, sign-in settings, setup and system are not available.', {
     method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'DELETE'] }, path: { type: 'string', description: 'Path under /admin/api, e.g. /shop/products' }, body: { type: 'object' },
   }, ['method', 'path'], async (a) => {

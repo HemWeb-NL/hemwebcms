@@ -1,0 +1,146 @@
+'use strict';
+// Dropshipping (CJdropshipping and Printful against a stand-in): keys stored encrypted, search, import as shop
+// products with photos and the price from the markup rules, a paid order sent on to the supplier (automatic and
+// draft + confirm), tracking back on the order, the stock/price sync; and free images (Openverse, Wikimedia) and the
+// AI's guide to every feature.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { startServer, client } = require('./helpers');
+const { dropshipMock } = require('./fixtures/dropship-mock');
+
+let srv, admin, dm;
+const customer = { name: 'Sanne de Vries', email: 'sanne@example.com', phone: '0612345678', street: 'Kerkstraat 12a', postal_code: '2611 AB', city: 'Delft', country: 'NL' };
+before(async () => {
+  dm = await dropshipMock();
+  srv = await startServer({ ...dm.env });
+  admin = client(srv.base); await admin.login();
+  await admin.put('/admin/api/shop/settings', { provider: { id: 'bank', enabled: true, account_name: 'HemWeb B.V.', iban: 'NL91ABNA0417164300' } });
+});
+after(async () => { await srv.stop(); dm.close(); });
+
+const saveCj = (extra = {}) => admin.put('/admin/api/dropship/settings', { providers: { cj: { enabled: true, api_key: 'CJ-good-key', order_mode: 'auto', ...extra } } });
+
+test('supplier keys are kept encrypted and never shown; a wrong key is reported', async () => {
+  let r = await admin.put('/admin/api/dropship/settings', { providers: { cj: { enabled: true, api_key: 'CJ-wrong-key' } } });
+  assert.equal(r.status, 200);
+  assert.notEqual(r.json.settings.providers.cj.api_key, 'CJ-wrong-key');
+  r = await admin.post('/admin/api/dropship/test', { provider: 'cj' });
+  assert.equal(r.status, 400); assert.match(r.json.error, /Invalid API key/);
+  r = await saveCj();
+  assert.equal(r.json.settings.providers.cj.ready, true);
+  assert.ok(!JSON.stringify(r.json).includes('CJ-good-key'));
+  r = await admin.post('/admin/api/dropship/test', { provider: 'cj' });
+  assert.equal(r.status, 200, r.text); assert.match(r.json.message, /Connected/);
+  // an empty key field keeps the saved key
+  r = await admin.put('/admin/api/dropship/settings', { providers: { cj: { api_key: '' } } });
+  assert.equal(r.json.settings.providers.cj.ready, true);
+  assert.equal((await client(srv.base).get('/admin/api/dropship/settings')).status, 401);
+});
+
+test('search, import with photos and the price from the rules, and a paid order goes to CJ', async () => {
+  await saveCj();
+  // cost in USD → EUR with the ECB rate (1.10), +80 %, at least € 3 profit, +21 % VAT, rounded up to ,95
+  const s = await admin.get('/admin/api/dropship/search?provider=cj&q=case');
+  assert.equal(s.status, 200, s.text);
+  const item = s.json.items.find((i) => i.id === 'P-CASE');
+  assert.equal(item.cost_shop_cents, 227); assert.equal(item.suggested_price_cents, 695);
+  const det = (await admin.get('/admin/api/dropship/product?provider=cj&id=P-CASE')).json.product;
+  assert.deepEqual(det.variants.map((v) => [v.id, v.name, v.stock]), [['V-BLACK', 'Black', 40], ['V-RED', 'Red', 5]]);
+
+  const imp = await admin.post('/admin/api/dropship/import', { provider: 'cj', id: 'P-CASE', category: 'Phone cases' });
+  assert.equal(imp.status, 200, imp.text);
+  assert.equal(imp.json.imported.length, 2); assert.ok(imp.json.images >= 1);
+  const prods = (await admin.get('/admin/api/shop/products')).json.products;
+  const black = prods.find((p) => p.id === imp.json.imported[0].product_id);
+  assert.equal(black.name, 'Clear phone case – Black'); assert.equal(black.price_cents, 695); assert.equal(black.stock, 40); assert.equal(black.category, 'Phone cases');
+  assert.match(black.image, /^\/uploads\//, 'the photo is in the media library');
+  assert.doesNotMatch(black.description, /<script/, 'supplier HTML is cleaned');
+  // importing again updates the same products
+  const again = await admin.post('/admin/api/dropship/import', { provider: 'cj', id: 'P-CASE', images: false });
+  assert.deepEqual(again.json.imported.map((x) => x.product_id), imp.json.imported.map((x) => x.product_id));
+
+  // a customer buys it; once paid, the order goes to CJ (automatic: paid from the CJ balance)
+  const co = await client(srv.base).post('/shop-api/checkout', { items: [{ id: black.id, qty: 2 }], customer, provider: 'bank' });
+  assert.equal(co.status, 200, co.text);
+  const o = (await admin.get('/admin/api/shop/orders')).json.orders[0];
+  assert.equal((await admin.put(`/admin/api/shop/orders/${o.id}/status`, { status: 'paid' })).status, 200);
+  let row;
+  for (let i = 0; i < 40 && !row; i++) { await new Promise((r) => setTimeout(r, 100)); row = (await admin.get('/admin/api/dropship/orders')).json.orders.find((x) => x.order_id === o.id); }
+  assert.ok(row, 'the supplier order is there');
+  assert.equal(row.status, 'confirmed'); assert.match(row.supplier_order_id, /^CJ-ORDER-/);
+  const sent = dm.calls.filter((c) => c.path.endsWith('createOrderV2')).at(-1).json;
+  assert.equal(sent.payType, 2); assert.equal(sent.logisticName, 'CJPacket Ordinary'); assert.equal(sent.shippingZip, '2611 AB');
+  assert.deepEqual(sent.products, [{ vid: 'V-BLACK', quantity: 2 }]);
+  // tracking comes back onto the order
+  const rf = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
+  assert.equal(rf.json.order.status, 'shipped'); assert.equal(rf.json.order.tracking[0].code, 'CJTRACK123');
+  const ev = (await admin.get('/admin/api/shop/orders/' + o.id)).json;
+  assert.ok(JSON.stringify(ev).includes('CJTRACK123'), 'the tracking code is on the order');
+});
+
+test('draft mode: created unpaid at the supplier, confirmed by the owner', async () => {
+  await saveCj({ order_mode: 'draft' });
+  const prod = (await admin.get('/admin/api/dropship/products')).json.products.find((p) => p.supplier_variant_id === 'V-RED');
+  await client(srv.base).post('/shop-api/checkout', { items: [{ id: prod.product_id, qty: 1 }], customer, provider: 'bank' });
+  const o = (await admin.get('/admin/api/shop/orders')).json.orders[0];
+  await admin.put(`/admin/api/shop/orders/${o.id}/status`, { status: 'paid' });
+  let row;
+  for (let i = 0; i < 40 && !row; i++) { await new Promise((r) => setTimeout(r, 100)); row = (await admin.get('/admin/api/dropship/orders')).json.orders.find((x) => x.order_id === o.id); }
+  assert.equal(row.status, 'draft');
+  assert.equal(dm.calls.filter((c) => c.path.endsWith('createOrderV2')).at(-1).json.payType, 3, 'not paid');
+  const c = await admin.post(`/admin/api/dropship/orders/${row.id}/confirm`, {});
+  assert.equal(c.status, 200, c.text); assert.equal(c.json.results[0].status, 'confirmed');
+  assert.ok(dm.calls.some((x) => x.path.endsWith('/shopping/pay/payBalance')));
+  // the owner is told a draft waits
+  const n = (await admin.get('/admin/api/notifications')).json;
+  assert.ok(JSON.stringify(n).includes('waits for your confirmation'));
+});
+
+test('stock and price sync; a price set by hand stays', async () => {
+  const before = (await admin.get('/admin/api/dropship/products')).json.products;
+  const red = before.find((p) => p.supplier_variant_id === 'V-RED');
+  await admin.put(`/admin/api/shop/products/${red.product_id}`, { stock: 0, price_cents: 1 });
+  await admin.put(`/admin/api/dropship/products/${red.product_id}`, { auto_price: true });
+  const r = await admin.post('/admin/api/dropship/sync', {});
+  assert.equal(r.status, 200, r.text); assert.ok(r.json.updated >= 2);
+  const p = (await admin.get('/admin/api/shop/products')).json.products.find((x) => x.id === red.product_id);
+  assert.equal(p.stock, 5); assert.ok(p.price_cents > 600, 'the price follows the cost again');
+  const imp = await admin.post('/admin/api/dropship/import', { provider: 'cj', id: 'P-CASE', variants: ['V-RED'], price_cents: 1295, images: false });
+  assert.equal(imp.json.imported[0].price_cents, 1295);
+  await admin.post('/admin/api/dropship/sync', {});
+  assert.equal((await admin.get('/admin/api/shop/products')).json.products.find((x) => x.id === red.product_id).price_cents, 1295);
+});
+
+test('Printful: designed products import with their cost; orders as a draft', async () => {
+  await admin.put('/admin/api/dropship/settings', { providers: { printful: { enabled: true, api_key: 'pf-token', order_mode: 'draft' } } });
+  const s = await admin.get('/admin/api/dropship/search?provider=printful&q=tee');
+  assert.equal(s.json.items[0].id, '555');
+  const imp = await admin.post('/admin/api/dropship/import', { provider: 'printful', id: '555', images: false });
+  assert.equal(imp.status, 200, imp.text);
+  assert.equal(imp.json.imported[0].cost_cents, 925);
+});
+
+test('free images: search (only free licences by default), add to the media library with credit', async () => {
+  let r = await admin.get('/admin/api/free-images/search?q=bread');
+  assert.equal(r.status, 200, r.text);
+  const lic = r.json.items.map((i) => i.license);
+  assert.ok(lic.includes('CC0') && lic.includes('Public domain'));
+  assert.ok(!lic.some((l) => /BY-SA|Fair/.test(l)), 'no licences that need credit or are not free');
+  r = await admin.get('/admin/api/free-images/search?q=bread&licence=attribution');
+  assert.ok(r.json.items.some((i) => /BY-SA/.test(i.license)) && !r.json.items.some((i) => /Fair/.test(i.license)));
+  r = await admin.post('/admin/api/free-images/import', { source: 'wikimedia', id: '11', alt: 'Rye bread' });
+  assert.equal(r.status, 200, r.text);
+  assert.match(r.json.image.url, /^\/uploads\//); assert.equal(r.json.image.license, 'Public domain'); assert.match(r.json.image.credit, /Piet/);
+  const media = (await admin.get('/admin/api/media')).json;
+  assert.ok(JSON.stringify(media).includes('Rye bread'));
+  // an image address: only real images; never this server
+  r = await admin.post('/admin/api/free-images/import-url', { url: dm.base + '/img/x.png', alt: 'x', credit: 'Me' });
+  assert.equal(r.status, 200, r.text);
+  r = await admin.post('/admin/api/free-images/import-url', { url: 'ftp://example.org/x.png' });
+  assert.equal(r.status, 400);
+});
+
+test('the AI guide lists every module with how to use it', async () => {
+  const g = require('../src/modules/hemweb/guide');
+  for (const id of ['shop', 'dropship', 'freeimages', 'pages', 'blog', 'forms', 'newsletter', 'support']) assert.ok(g.NOTES[id], id);
+});

@@ -1,0 +1,28 @@
+/* Dropshipping screens in the admin (src/modules/dropship) */
+.ds .ds-tabs { display: flex; flex-wrap: wrap; gap: .25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--line); }
+.ds .ds-tabs a { padding: .55rem .9rem; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; margin-bottom: -1px; border: 1px solid transparent; }
+.ds .ds-tabs a[aria-current="page"] { color: var(--ink); background: #fff; border-color: var(--line); border-bottom-color: #fff; }
+.ds .ds-note { background: #e9f7ef; border: 1px solid #b7e2c7; color: #17663a; padding: .6rem .9rem; border-radius: 8px; }
+.ds .ds-search { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.ds .ds-search input { flex: 1 1 16rem; min-width: 0; }
+.ds .ds-search select { width: auto; max-width: 100%; }
+.ds .ds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+.ds .ds-item { display: flex; flex-direction: column; gap: .45rem; margin: 0; }
+.ds .ds-item img, .ds .ds-noimg { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--slab-2); }
+.ds .ds-item strong { font-size: .95rem; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ds .ds-item .muted { font-size: .85rem; }
+.ds .ds-item select { width: 100%; }
+.ds .ds-item .btn { margin-top: auto; }
+.ds .ds-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .75rem; }
+.ds .ds-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; }
+.ds .field { display: block; margin-bottom: .8rem; }
+.ds .field > span { display: block; font-weight: 600; margin-bottom: .3rem; }
+.ds .field input, .ds .field select { width: 100%; }
+.ds .check { display: flex; gap: .5rem; align-items: center; margin-bottom: .6rem; }
+.ds .ds-prov { border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; margin: 1rem 0; }
+.ds .ds-prov legend { font-weight: 700; padding: 0 .35rem; }
+.ds .ds-actions { white-space: nowrap; }
+.ds .ds-actions form { display: inline-block; margin: 0 .25rem .25rem 0; }
+.ds .err { color: var(--red-text); }
+.ds .table { width: 100%; }
+@media (max-width: 40rem) { .ds .table thead { display: none; } .ds .table tr { display: block; border-bottom: 1px solid var(--line); padding: .5rem 0; } .ds .table td { display: block; border: 0; padding: .15rem 0; } .ds .ds-actions { white-space: normal; } }

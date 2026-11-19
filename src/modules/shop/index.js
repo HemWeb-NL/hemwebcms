@@ -136,6 +136,8 @@ function applyPayment(order, payment, io) {
   if (next === 'paid') {
     sendOrderMails(updated).catch(e => console.error('[shop] mail', e.message));
     require('../notifications').send({ type: 'orders', title: 'New paid order {}', args: [updated.number], body: `${(updated.customer && updated.customer.name) || ''} · ${blocks.helpers.money(updated.total_cents, updated.currency)}`, link: '#/orders/' + updated.id });
+    // other modules act on paid orders (dropshipping sends the order on to its suppliers)
+    try { require('../../core/events').emit('order:paid', updated); } catch (e) { console.error('[shop] order:paid', e.message); }
   }
   return updated;
 }

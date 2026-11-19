@@ -1,5 +1,7 @@
-// First-run setup wizard. Desktop: an accordion where finished steps fold into a summary.
-// Mobile: one step at a time with a progress bar. Nothing is stored until "Install" is pressed.
+// First-run setup wizard: one step at a time, with the steps listed on the left (on a phone: a progress bar).
+// Order: your account, your email addresses (HemWeb servers), how to set up (AI or yourself), your website, what kind of
+// site, and for a webshop what kind of shop, delivery and payments; then the look, features, email and statistics.
+// Nothing is stored until "Install" is pressed; keys are checked by the server before anything is created.
 (function () {
   'use strict';
   var App = window.App, $ = App.$, $$ = App.$$, esc = App.esc;
@@ -7,71 +9,113 @@
     code: '', admin: { name: '', email: '', password: '', again: '' },
     site: { name: '', tagline: '', language: 'en', public_url: location.origin.indexOf('localhost') >= 0 ? '' : location.origin, email: '', phone: '', address: '', hours: '' },
     theme_preset: '', content: 'example', modules: {}, mail: { transport: 'log', host: '', port: 587, security: 'starttls', user: '', pass: '', from_email: '', from_name: '' },
-    shop: { test_key: '', live_key: '' }, analytics: { builtin: true, ga_id: '' },
+    analytics: { builtin: true, ga_id: '' },
     mode: '',   // HemWeb sites: 'manual' (this wizard) or 'ai' (an account, then Claude builds the site)
     boxes: [{ local: 'info', password: '', again: '' }],   // HemWeb sites: the email addresses made on the server's mail server
+    // what the site is for
+    kind: '',                     // blog | info | shop
+    shopKind: 'stock',            // stock | dropship | both
+    suppliers: {},                // dropshipping: id → { on, <field>: value, order_mode }
+    delivery: { carrier: '', carrierFields: {}, own: false, tracking: false, pickup: false },
+    pay: {},                      // payment provider id → { on, <field>: value }
   };
   var info, open = 0, done = {}, filter = 'All';
 
+  // ---------- small pieces ----------
+  var ICON = {
+    blog: 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4', info: 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5', shop: 'M5 8h14l-1.2 11H6.2L5 8zM9 8V6a3 3 0 0 1 6 0v2',
+    stock: 'M3 9l9-5 9 5v10l-9 5-9-5V9zM3 9l9 5 9-5M12 14v10', dropship: 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-.01M17 19a2 2 0 1 0 0-.01', both: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    carrier: 'M2 7h12v9H2zM14 10h5l3 3v3h-8M6 19a2 2 0 1 0 0-.01M18 19a2 2 0 1 0 0-.01', own: 'M5 17a3 3 0 1 0 0-.01M19 17a3 3 0 1 0 0-.01M5 17l4-8h5l3 8M9 9l-1-3H5', pickup: 'M3 10l2-6h14l2 6M4 10h16v10H4zM9 20v-6h6v6',
+    track: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-.01',
+  };
+  var icon = function (n) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (ICON[n] || ICON.info) + '"/></svg>'; };
   function field(label, name, val, o) {
     o = o || {};
-    return '<label class="field' + (o.full ? ' full' : '') + '"><span>' + esc(label) + (o.req ? ' <b style="color:var(--red)">*</b>' : '') + '</span>' +
-      (o.area ? '<textarea data-s="' + name + '" rows="2"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>' + esc(val) + '</textarea>' : '<input data-s="' + name + '" type="' + (o.type || 'text') + '" value="' + esc(val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.auto ? ' autocomplete="' + o.auto + '"' : '') + (o.req ? ' required' : '') + '>') +
+    return '<label class="field' + (o.full ? ' full' : '') + '"><span>' + esc(label) + (o.req ? ' <b class="req">*</b>' : '') + '</span>' +
+      (o.area ? '<textarea data-s="' + name + '" rows="2"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>' + esc(val) + '</textarea>'
+        : '<input data-s="' + name + '" type="' + (o.type || 'text') + '" value="' + esc(val) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.auto ? ' autocomplete="' + o.auto + '"' : '') + (o.req ? ' required' : '') + '>') +
       (o.hint ? '<small>' + o.hint + '</small>' : '') + '</label>';
   }
   function choice(name, value, current, title, text) {
     return '<label class="choice' + (current === value ? ' on' : '') + '"><input type="radio" name="' + name + '" value="' + esc(value) + '"' + (current === value ? ' checked' : '') + '><b>' + esc(title) + '</b><span>' + esc(text) + '</span></label>';
   }
+  // a big card to pick (radio) or switch on (checkbox), with an icon
+  function card(name, value, on, title, text, ico, multi) {
+    return '<label class="pick' + (on ? ' on' : '') + '"><input type="' + (multi ? 'checkbox' : 'radio') + '" name="' + name + '" value="' + esc(value) + '"' + (on ? ' checked' : '') + '>' +
+      (ico ? '<span class="pick-ico">' + icon(ico) + '</span>' : '') + '<span class="pick-t"><b>' + esc(title) + '</b><span>' + esc(text) + '</span></span></label>';
+  }
   function strength(pw) {
     var s = 0; if (pw.length >= 10) s++; if (pw.length >= 14) s++; if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++; if (/\d/.test(pw)) s++; if (/[^\w]/.test(pw)) s++;
     return Math.min(4, s);
   }
-  var shopOn = function () { return S.modules.shop !== false; };
-  // Installed by HemWeb: the setup code comes from the welcome link, the mail server is already there,
-  // and after installing, the owner can set the site up together with Claude.
+  // fields of a provider (payment, shipping, supplier) for the wizard: test keys and settings, not the optional extras
+  function providerFields(p, store, prefix) {
+    var list = (p.fields || []).filter(function (f) { return !/optional/i.test(f.label || ''); });
+    if (!list.length) return '';
+    return '<div class="form-grid prov-fields">' + list.map(function (f) {
+      var key = (f.mode ? 'test_' : '') + f.name, path = prefix + '.' + key, v = store[key] == null ? (f.default || '') : store[key];
+      if (f.type === 'check' || f.type === 'checkbox') return '<label class="check full"><input type="checkbox" data-s="' + path + '"' + (v === true || v === 'true' ? ' checked' : '') + '> ' + esc(f.label) + '</label>';
+      if (f.type === 'select') return '<label class="field"><span>' + esc(f.label) + '</span><select data-s="' + path + '">' + (f.options || []).map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(v) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>';
+      return field((f.mode ? f.label + ' (test)' : f.label), path, v, { type: f.secret ? 'password' : 'text', auto: 'off', ph: f.placeholder || '' });
+    }).join('') + '</div>';
+  }
+
   var managed = function () { return !!(info && info.hemweb && info.hemweb.managed); };
   var aiOffered = function () { return managed() && !!info.hemweb.chat; };
   var ai = function () { return aiOffered() && S.mode === 'ai'; };
   var manualOnly = function () { return !ai(); };
-  // a HemWeb server with its own mail server: the owner chooses the email addresses (and passwords) first
+  var isShop = function () { return manualOnly() && S.kind === 'shop'; };
+  var dropshipping = function () { return isShop() && S.shopKind !== 'stock' && !!(info.dropship && info.dropship.length); };
   var boxesOffered = function () { return managed() && !!info.hemweb.mailboxes; };
   var boxDomain = function () { return boxesOffered() ? info.hemweb.mailboxes.domain : ''; };
   var boxList = function () { return S.boxes.filter(function (b) { return b.local.trim() || b.password; }).map(function (b) { return b.local.trim().toLowerCase() + '@' + boxDomain(); }); };
-  var accountAuto = '';   // the account email the wizard filled in from the first mailbox (replaced when that changes)
+  var nameOf = function (list, id) { var x = (list || []).find(function (p) { return p.id === id; }); return x ? x.name : id; };
+  var on = function (map) { return Object.keys(map).filter(function (k) { return map[k] && map[k].on; }); };
+  // the features that follow from the kind of site (the Features step can still change them)
+  function applyKind() {
+    var has = function (id) { return info.modules.some(function (m) { return m.id === id; }); };
+    var setM = function (id, v) { if (has(id)) S.modules[id] = v; };
+    setM('shop', S.kind === 'shop'); setM('dropship', S.kind === 'shop' && S.shopKind !== 'stock');
+    setM('tracking', S.kind === 'shop' && S.delivery.own && S.delivery.tracking);
+    if (S.kind === 'blog') setM('blog', true);
+  }
 
   var STEPS = [
-    { id: 'code', title: 'Welcome', body: function () {
-        return '<p>Welcome to <b>HemWeb CMS ' + esc(info.version) + '</b>. This wizard sets up your website in a few minutes. You can change everything later.</p>' +
-          '<p class="muted small">To prove you own this server, enter the setup code from the server log (it is also saved in <span class="mono">data/setup-code.txt</span>).</p>' +
-          field('Setup code', 'code', S.code, { ph: 'XXXXX-XXXXX', req: true, auto: 'off' });
+    { id: 'code', title: 'Welcome', lead: function () { return 'HemWeb CMS ' + esc(info.version) + ' sets up your website in a few minutes. You can change everything later.'; }, body: function () {
+        return '<p class="muted small">To prove you own this server, enter the setup code from the server log (it is also saved in <span class="mono">data/setup-code.txt</span>).</p>' +
+          '<div class="form-grid">' + field('Setup code', 'code', S.code, { ph: 'XXXXX-XXXXX', req: true, auto: 'off' }) + '</div>';
       },
       check: function () { if (!managed() && !/^[0-9A-F]{5}-?[0-9A-F]{5}$/i.test(S.code.trim())) return Promise.reject(new Error('Enter the 10-character setup code')); return App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }); },
       sum: function () { return 'Setup code accepted'; } },
-    { id: 'mode', title: 'How do you want to set up?', when: aiOffered, body: function () {
-        var nl = S.site.language === 'nl';
-        var opt = function (id, title, text) {
-          return '<button type="button" class="mode-card' + (S.mode === id ? ' is-on' : '') + '" data-mode="' + id + '" aria-pressed="' + (S.mode === id) + '"><b>' + esc(title) + '</b><span>' + esc(text) + '</span></button>';
-        };
-        return '<div class="mode-grid">' +
-          opt('ai', nl ? 'Met AI' : 'With AI', nl ? 'Je maakt een account aan en vertelt de AI wat je wilt, bijvoorbeeld “een bakkerij met online bestellen en bezorgen”. De AI bouwt de site: pagina’s, huisstijl, een logo, producten, formulieren en functies die nog niet bestaan. Logo, foto’s en documenten kun je meesturen.'
-            : 'You create an account and tell the AI what you want, for example “a bakery with online ordering and delivery”. The AI builds the site: pages, branding, a logo, products, forms and features that don’t exist yet. You can attach your logo, photos and documents.') +
-          opt('manual', nl ? 'Zelf instellen' : 'Set up yourself', nl ? 'Je loopt de stappen zelf door: je website, een thema, voorbeeldinhoud, functies, e-mail en betalingen. Daarna richt je alles in de CMS in.'
-            : 'You go through the steps yourself: your website, a theme, example content, features, email and payments. Then you set everything up in the CMS.') + '</div>';
+
+    { id: 'account', title: 'Your account', lead: function () { return 'The administrator of the CMS: you sign in with this email address and password.'; }, body: function () {
+        return '<div class="form-grid">' + field('Your name', 'admin.name', S.admin.name, { auto: 'name' }) + field('Email address', 'admin.email', S.admin.email, { type: 'email', req: true, auto: 'username' }) +
+          field('Password', 'admin.password', S.admin.password, { type: 'password', req: true, auto: 'new-password' }) +
+          field('Repeat password', 'admin.again', S.admin.again, { type: 'password', req: true, auto: 'new-password' }) +
+          '<div class="full pw-meter"><div class="meter-bar"><i data-strength style="width:' + strength(S.admin.password) * 25 + '%"></i></div><small>At least 10 characters. Longer is stronger.</small></div></div>';
       },
-      check: function () { return S.mode ? Promise.resolve() : Promise.reject(new Error(S.site.language === 'nl' ? 'Kies hoe je wilt beginnen' : 'Choose how you want to start')); },
-      sum: function () { return S.mode === 'ai' ? 'AI' : 'Manual'; } },
-    { id: 'mailboxes', title: 'Email addresses', when: boxesOffered, body: function () {
+      check: function () {
+        var a = S.admin;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email)) return Promise.reject(new Error('Enter a valid email address'));
+        if (a.password.length < 10) return Promise.reject(new Error('Use at least 10 characters for your password'));
+        if (a.password.toLowerCase() === a.email.toLowerCase()) return Promise.reject(new Error('Do not use your email address as password'));
+        if (a.password !== a.again) return Promise.reject(new Error('The passwords do not match'));
+        return Promise.resolve();
+      },
+      sum: function () { return esc(S.admin.name || S.admin.email) + ' · administrator'; } },
+
+    { id: 'mailboxes', title: 'Email addresses', when: boxesOffered, lead: function () { return 'Your server has its own mail server. Choose the email addresses you want on ' + esc(boxDomain()) + ' and a password for each.'; }, body: function () {
         var reserved = (info.hemweb.mailboxes.reserved || []).map(function (x) { return x + '@' + boxDomain(); }).join(', ');
-        return '<p class="muted small" style="margin-top:0">Your server has its own mail server. Choose the email addresses you want on <b>' + esc(boxDomain()) + '</b> and a password for each. You read and send their mail in the CMS under <b>Webmail</b>, and with any mail app.</p>' +
+        return '<p class="muted small">You read and send their mail in the CMS under <b>Webmail</b>, and with any mail app.</p>' +
           '<div class="stack mailbox-rows">' + S.boxes.map(function (b, i) {
             return '<div class="mailbox-row"><div class="form-grid">' +
-              '<label class="field full"><span>Email address <b style="color:var(--red)">*</b></span><span class="input-suffix"><input data-s="boxes.' + i + '.local" value="' + esc(b.local) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="info"><em>@' + esc(boxDomain()) + '</em></span></label>' +
-              field('Password', 'boxes.' + i + '.password', b.password, { type: 'password', req: true, auto: 'new-password', hint: 'At least 10 characters.' }) +
+              '<label class="field full"><span>Email address <b class="req">*</b></span><span class="input-suffix"><input data-s="boxes.' + i + '.local" value="' + esc(b.local) + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="info"><em>@' + esc(boxDomain()) + '</em></span></label>' +
+              field('Password', 'boxes.' + i + '.password', b.password, { type: 'password', req: true, auto: 'new-password' }) +
               field('Repeat password', 'boxes.' + i + '.again', b.again, { type: 'password', req: true, auto: 'new-password' }) + '</div>' +
               (S.boxes.length > 1 ? '<button type="button" class="btn btn-ghost btn-sm" data-box-remove="' + i + '">Remove this address</button>' : '') + '</div>';
           }).join('') + '</div>' +
           (S.boxes.length < 20 ? '<p><button type="button" class="btn btn-sm" data-box-add>+ Add another address</button></p>' : '') +
-          '<p class="muted small">' + esc(reserved) + ' are already in use by the server itself.</p>';
+          '<p class="muted small">At least 10 characters per password. ' + esc(reserved) + ' are already in use by the server itself.</p>';
       },
       check: function () {
         var seen = {}, any = false, reserved = info.hemweb.mailboxes.reserved || [];
@@ -88,29 +132,24 @@
           if (b.password !== b.again) return Promise.reject(new Error('The passwords of ' + local + '@' + boxDomain() + ' do not match'));
         }
         if (!any) return Promise.reject(new Error('Add at least one email address'));
-        // your CMS account gets the first address (you can still change it in the next step)
-        var first = boxList()[0];
-        if (first && (!S.admin.email || S.admin.email === accountAuto || (info.hemweb.owner && S.admin.email === info.hemweb.owner.email))) { S.admin.email = first; accountAuto = first; }
         return Promise.resolve();
       },
       sum: function () { return esc(boxList().join(', ')); } },
-    { id: 'account', title: 'Your account', body: function () {
-        var boxes = boxesOffered() ? boxList() : [];
-        return (boxes.length ? '<p class="muted small" style="margin-top:0">Your account for the CMS. We filled in your new email address; its mail is waiting for you under Webmail.</p>' : '') +
-          '<div class="form-grid">' + field('Your name', 'admin.name', S.admin.name, { auto: 'name' }) + field('Email address', 'admin.email', S.admin.email, { type: 'email', req: true, auto: 'username' }) +
-          field('Password', 'admin.password', S.admin.password, { type: 'password', req: true, auto: 'new-password', hint: 'At least 10 characters.' }) +
-          field('Repeat password', 'admin.again', S.admin.again, { type: 'password', req: true, auto: 'new-password' }) +
-          '<div class="full"><div class="meter-bar"><i data-strength style="width:' + strength(S.admin.password) * 25 + '%"></i></div></div></div>';
+
+    { id: 'mode', title: 'How do you want to set up?', when: aiOffered, body: function () {
+        var nl = S.site.language === 'nl';
+        var opt = function (id, title, text) {
+          return '<button type="button" class="mode-card' + (S.mode === id ? ' is-on' : '') + '" data-mode="' + id + '" aria-pressed="' + (S.mode === id) + '"><b>' + esc(title) + '</b><span>' + esc(text) + '</span></button>';
+        };
+        return '<div class="mode-grid">' +
+          opt('ai', nl ? 'Met AI' : 'With AI', nl ? 'Je vertelt de AI wat je wilt, bijvoorbeeld “een bakkerij met online bestellen en bezorgen”. De AI bouwt de site: pagina’s, huisstijl, een logo, producten, formulieren en functies die nog niet bestaan. Logo, foto’s en documenten kun je meesturen.'
+            : 'You tell the AI what you want, for example “a bakery with online ordering and delivery”. The AI builds the site: pages, branding, a logo, products, forms and features that don’t exist yet. You can attach your logo, photos and documents.') +
+          opt('manual', nl ? 'Zelf instellen' : 'Set up yourself', nl ? 'Je kiest zelf: wat voor site, je webshop, bezorging en betalingen, een thema en functies. Daarna richt je alles in de CMS in.'
+            : 'You choose yourself: the kind of site, your webshop, delivery and payments, a theme and features. Then you set everything up in the CMS.') + '</div>';
       },
-      check: function () {
-        var a = S.admin;
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email)) return Promise.reject(new Error('Enter a valid email address'));
-        if (a.password.length < 10) return Promise.reject(new Error('Use at least 10 characters for your password'));
-        if (a.password.toLowerCase() === a.email.toLowerCase()) return Promise.reject(new Error('Do not use your email address as password'));
-        if (a.password !== a.again) return Promise.reject(new Error('The passwords do not match'));
-        return Promise.resolve();
-      },
-      sum: function () { return esc(S.admin.name || S.admin.email) + ' · administrator'; } },
+      check: function () { return S.mode ? Promise.resolve() : Promise.reject(new Error(S.site.language === 'nl' ? 'Kies hoe je wilt beginnen' : 'Choose how you want to start')); },
+      sum: function () { return S.mode === 'ai' ? 'AI' : 'Manual'; } },
+
     { id: 'site', when: manualOnly, title: 'Your website', body: function () {
         return '<div class="form-grid">' + field('Website name', 'site.name', S.site.name, { req: true, ph: 'Bakery de Vries' }) + field('Tagline', 'site.tagline', S.site.tagline, { ph: 'Fresh bread every morning' }) +
           '<label class="field"><span>Language of the website</span><select data-s="site.language">' + [['en', 'English'], ['nl', 'Dutch'], ['de', 'German']].map(function (l) { return '<option value="' + l[0] + '"' + (S.site.language === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label>' +
@@ -123,7 +162,61 @@
         return Promise.resolve();
       },
       sum: function () { return esc(S.site.name) + (S.site.public_url ? ' · ' + esc(S.site.public_url) : ''); } },
-    { id: 'theme', when: manualOnly, title: 'Choose a theme', body: function () {
+
+    { id: 'kind', when: manualOnly, title: 'What kind of website?', lead: function () { return 'We switch on what it needs. You can add more later.'; }, body: function () {
+        return '<div class="picks">' + card('kind', 'blog', S.kind === 'blog', 'A blog', 'Posts with photos and categories, an RSS feed and a newsletter sign-up.', 'blog') +
+          card('kind', 'info', S.kind === 'info', 'An informative site', 'Pages about you and your services, a contact form, a map and FAQ.', 'info') +
+          card('kind', 'shop', S.kind === 'shop', 'A webshop', 'Products, a checkout with online payments, delivery and customer accounts.', 'shop') + '</div>';
+      },
+      check: function () { if (!S.kind) return Promise.reject(new Error('Choose what kind of website you want')); applyKind(); return Promise.resolve(); },
+      sum: function () { return { blog: 'Blog', info: 'Informative site', shop: 'Webshop' }[S.kind] || ''; } },
+
+    { id: 'shopkind', when: isShop, title: 'What kind of webshop?', body: function () {
+        return '<div class="picks">' + card('shopKind', 'stock', S.shopKind === 'stock', 'I keep my own stock', 'You add your products, keep track of stock and send the orders yourself.', 'stock') +
+          (info.dropship && info.dropship.length ? card('shopKind', 'dropship', S.shopKind === 'dropship', 'Dropshipping', 'Products from suppliers such as CJdropshipping, BigBuy, Printful, Printify or AliExpress; they send the orders to your customers.', 'dropship') +
+            card('shopKind', 'both', S.shopKind === 'both', 'Both', 'Your own products and products from suppliers in one shop.', 'both') : '') + '</div>';
+      },
+      check: function () { applyKind(); return Promise.resolve(); },
+      sum: function () { return { stock: 'Own stock', dropship: 'Dropshipping', both: 'Own stock and dropshipping' }[S.shopKind]; } },
+
+    { id: 'suppliers', when: dropshipping, title: 'Suppliers', optional: true, lead: function () { return 'Choose your suppliers. You can fill in their API keys now or later under Dropshipping → Settings.'; }, body: function () {
+        return '<div class="stack">' + info.dropship.map(function (p) {
+          var st = S.suppliers[p.id] || {};
+          return '<div class="prov' + (st.on ? ' on' : '') + '"><label class="prov-head"><input type="checkbox" data-supplier="' + esc(p.id) + '"' + (st.on ? ' checked' : '') + '><b>' + esc(p.name) + '</b></label>' +
+            (st.on ? '<p class="muted small">' + esc(p.help) + '</p>' + providerFields(p, st, 'suppliers.' + p.id) +
+              '<label class="field"><span>When a customer pays</span><select data-s="suppliers.' + p.id + '.order_mode">' + [['draft', 'Create it at the supplier, I confirm'], ['auto', 'Place and pay it automatically'], ['manual', 'Only list it, I order by hand']].map(function (o) { return '<option value="' + o[0] + '"' + ((st.order_mode || 'draft') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' : '') + '</div>';
+        }).join('') + '</div>';
+      },
+      check: function () { return Promise.resolve(); },
+      sum: function () { var l = on(S.suppliers).map(function (id) { return nameOf(info.dropship, id); }); return l.length ? esc(l.join(', ')) : 'Later'; } },
+
+    { id: 'delivery', when: isShop, title: 'Delivery', lead: function () { return 'How do your customers get their order? Choose one or more.'; }, body: function () {
+        var d = S.delivery, carriers = (info.shop && info.shop.shipping) || [];
+        return '<div class="picks">' + card('d_carrier', '1', !!d.carrier, 'With a parcel service', 'PostNL, DHL, Sendcloud or MyParcel: labels and track & trace from the CMS.', 'carrier', true) +
+          card('d_own', '1', d.own, 'I deliver myself', 'Delivery by postal code areas with time slots and a minimum order.', 'own', true) +
+          card('d_pickup', '1', d.pickup, 'Pick-up at my shop', 'Customers collect their order.', 'pickup', true) + '</div>' +
+          (d.carrier ? '<div class="sub"><label class="field"><span>Parcel service</span><select data-s="delivery.carrier">' + carriers.map(function (c) { return '<option value="' + esc(c.id) + '"' + (d.carrier === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
+            (function () { var c = carriers.find(function (x) { return x.id === d.carrier; }); return c ? '<p class="muted small">' + esc(c.about || '') + ' You can also fill in the keys later under Shop settings.</p>' + providerFields(c, d.carrierFields, 'delivery.carrierFields') : ''; })() + '</div>' : '') +
+          (d.own ? '<div class="sub">' + (info.modules.some(function (m) { return m.id === 'tracking'; }) ? card('d_tracking', '1', d.tracking, 'Live tracking for customers', 'Your drivers share their location from their phone while delivering; the customer follows the delivery on a map.', 'track', true) : '') +
+            '<p class="muted small">Set the delivery areas, costs and time slots after installing, under Delivery &amp; opening hours.</p></div>' : '');
+      },
+      check: function () { var d = S.delivery; if (!d.carrier && !d.own && !d.pickup) return Promise.reject(new Error('Choose how customers get their order')); applyKind(); return Promise.resolve(); },
+      sum: function () { var d = S.delivery, l = []; if (d.carrier) l.push(nameOf(info.shop.shipping, d.carrier)); if (d.own) l.push(d.tracking ? 'Own delivery with live tracking' : 'Own delivery'); if (d.pickup) l.push('Pick-up'); return esc(l.join(', ')); } },
+
+    { id: 'payments', when: isShop, title: 'Payments', optional: true, lead: function () { return 'Choose how customers pay. Start with test keys: customers are not charged in test mode. Live keys go under Payments later.'; }, body: function () {
+        return '<div class="stack">' + ((info.shop && info.shop.payments) || []).map(function (p) {
+          var st = S.pay[p.id] || {};
+          return '<div class="prov' + (st.on ? ' on' : '') + '"><label class="prov-head"><input type="checkbox" data-pay="' + esc(p.id) + '"' + (st.on ? ' checked' : '') + '><b>' + esc(p.name) + '</b><small>' + esc(p.about || '') + '</small></label>' +
+            (st.on ? providerFields(p, st, 'pay.' + p.id) : '') + '</div>';
+        }).join('') + '</div>';
+      },
+      check: function () {
+        var m = S.pay.mollie; if (m && m.on && m.test_key && !/^test_\w{10,}$/.test(String(m.test_key).trim())) return Promise.reject(new Error('A Mollie test key starts with test_'));
+        return Promise.resolve();
+      },
+      sum: function () { var l = on(S.pay).map(function (id) { return nameOf(info.shop.payments, id); }); return l.length ? esc(l.join(', ')) : 'Later'; } },
+
+    { id: 'theme', when: manualOnly, title: 'Choose a look', body: function () {
         var styles = ['All', 'Light', 'Cool', 'Warm', 'Dark'];
         var list = info.presets.filter(function (p) { return filter === 'All' || p.traits.mode === filter.toLowerCase(); });
         return '<p class="muted small" style="margin-top:0">50 themes in the same family. You can switch at any time under Themes, with a live preview of your own pages.</p><div class="tabs">' + styles.map(function (s) { return '<button type="button" class="' + (s === filter ? 'on' : '') + '" data-filter="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>' +
@@ -132,18 +225,18 @@
       check: function () { return Promise.resolve(); },
       sum: function () { var p = info.presets.find(function (x) { return x.id === S.theme_preset; }); return p ? esc(p.name) : ''; } },
     { id: 'content', when: manualOnly, title: 'Start with', body: function () {
-        return '<div class="choices">' + choice('content', 'example', S.content, 'Example website', 'Pages with subpages, a menu, a footer, a shop with three products and FAQ. Replace the text with your own.') +
-          choice('content', 'empty', S.content, 'Empty website', 'Only a home page, a menu and a footer. Build the rest yourself.') + '</div>';
+        return '<div class="choices">' + choice('content', 'example', S.content, 'Example pages', 'Pages with subpages, a menu, a footer and FAQ' + (S.kind === 'shop' ? ', and a shop with three products' : '') + '. Replace the text with your own.') +
+          choice('content', 'empty', S.content, 'Empty website', 'Only a home page, a contact page, a menu and a footer. Build the rest yourself.') + '</div>';
       },
-      check: function () { return Promise.resolve(); }, sum: function () { return S.content === 'example' ? 'Example website' : 'Empty website'; } },
-    { id: 'features', when: manualOnly, title: 'Features', body: function () {
+      check: function () { return Promise.resolve(); }, sum: function () { return S.content === 'example' ? 'Example pages' : 'Empty website'; } },
+    { id: 'features', when: manualOnly, title: 'Features', lead: function () { return 'Already set from your choices; switch extra features on or off.'; }, body: function () {
         return '<div class="stack">' + info.modules.map(function (m) {
           return '<label class="switch-row"><span class="grow"><b>' + esc(m.name) + '</b><small>' + esc(m.description) + '</small></span><span class="switch"><input type="checkbox" data-mod="' + esc(m.id) + '"' + (S.modules[m.id] !== false ? ' checked' : '') + '></span></label>';
-        }).join('') + '<p class="muted small">Pages, navigation, fixed blocks, media, users and roles, sign-in with Google, Microsoft, Apple or Firebase, and live collaboration are always included.</p></div>';
+        }).join('') + '<p class="muted small">Pages, navigation, fixed blocks, media, users and roles, search and sitemaps, and live collaboration are always included.</p></div>';
       },
       check: function () { return Promise.resolve(); },
-      sum: function () { var on = info.modules.filter(function (m) { return S.modules[m.id] !== false; }).map(function (m) { return m.name; }); return on.length ? esc(on.join(', ')) : 'Core features only'; } },
-    { id: 'mail', title: 'Email', optional: true, when: function () { return !ai() && !(managed() && info.hemweb.mail); }, body: function () {
+      sum: function () { var n = info.modules.filter(function (m) { return S.modules[m.id] !== false; }).length; return n + ' of ' + info.modules.length + ' on'; } },
+    { id: 'mail', title: 'Sending email', optional: true, when: function () { return !ai() && !(managed() && info.hemweb.mail); }, body: function () {
         return '<div class="choices">' + choice('mail.transport', 'log', S.mail.transport, 'Set up later', 'Emails are kept in the mail log until you add SMTP settings.') + choice('mail.transport', 'smtp', S.mail.transport, 'Send with SMTP', 'Order confirmations and notifications are sent right away.') + '</div>' +
           (S.mail.transport === 'smtp' ? '<div class="form-grid" style="margin-top:1rem">' + field('SMTP server', 'mail.host', S.mail.host, { ph: 'smtp.example.com', req: true }) + field('Port', 'mail.port', S.mail.port, { type: 'number' }) +
             '<label class="field"><span>Encryption</span><select data-s="mail.security">' + [['starttls', 'STARTTLS (587)'], ['tls', 'TLS (465)'], ['none', 'None']].map(function (o) { return '<option value="' + o[0] + '"' + (S.mail.security === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
@@ -151,59 +244,43 @@
       },
       check: function () { if (S.mail.transport === 'smtp' && !/^[a-z0-9.-]+$/i.test(S.mail.host)) return Promise.reject(new Error('Enter the SMTP server name')); return Promise.resolve(); },
       sum: function () { return S.mail.transport === 'smtp' ? 'SMTP via ' + esc(S.mail.host) : 'Later'; } },
-    { id: 'payments', title: 'Payments with Mollie', optional: true, when: function () { return !ai() && shopOn(); }, body: function () {
-        return '<p class="muted small" style="margin-top:0">Find your API keys in the Mollie dashboard under Developers → API keys. Start with the test key; customers are not charged in test mode.</p><div class="form-grid">' +
-          field('Test API key', 'shop.test_key', S.shop.test_key, { ph: 'test_…', auto: 'off' }) + field('Live API key (optional)', 'shop.live_key', S.shop.live_key, { ph: 'live_…', auto: 'off' }) + '</div>';
-      },
-      check: function () {
-        if (S.shop.test_key && !/^test_\w{10,}$/.test(S.shop.test_key.trim())) return Promise.reject(new Error('A Mollie test key starts with test_'));
-        if (S.shop.live_key && !/^live_\w{10,}$/.test(S.shop.live_key.trim())) return Promise.reject(new Error('A Mollie live key starts with live_'));
-        return Promise.resolve();
-      },
-      sum: function () { return S.shop.test_key || S.shop.live_key ? 'Mollie connected (' + (S.shop.live_key ? 'test + live' : 'test') + ')' : 'Later'; } },
     { id: 'analytics', title: 'Statistics', optional: true, when: function () { return !ai() && S.modules.analytics !== false; }, body: function () {
         return '<label class="switch-row"><span class="grow"><b>Built-in statistics</b><small>Cookieless and privacy friendly: no consent banner needed.</small></span><span class="switch"><input type="checkbox" data-s="analytics.builtin"' + (S.analytics.builtin ? ' checked' : '') + '></span></label>' +
           '<div class="form-grid" style="margin-top:1rem">' + field('Google Analytics 4 measurement ID (optional)', 'analytics.ga_id', S.analytics.ga_id, { ph: 'G-XXXXXXXXXX', full: true, hint: 'Google Analytics only loads after a visitor accepts it in the cookie banner.' }) + '</div>';
       },
       check: function () { if (S.analytics.ga_id && !/^G-[A-Z0-9]{4,15}$/i.test(S.analytics.ga_id.trim())) return Promise.reject(new Error('A GA4 measurement ID looks like G-ABC123XYZ')); return Promise.resolve(); },
       sum: function () { return [S.analytics.builtin ? 'Built-in' : '', S.analytics.ga_id ? 'Google Analytics' : ''].filter(Boolean).join(' + ') || 'Off'; } },
-    { id: 'review', title: 'Review and install', body: function () {
+    { id: 'review', title: 'Review and install', lead: function () { return 'Check your choices; click a step on the left to change it.'; }, body: function () {
         return '<dl class="review">' + steps().slice(1, -1).map(function (s) { return '<dt>' + esc(s.title) + '</dt><dd>' + s.sum() + '</dd>'; }).join('') + '</dl>' +
-          '<p class="muted small">Next to the site you can sign in at <b>/admin</b>. Login with Google, Microsoft, Apple or Firebase can be added under Login providers.</p>';
+          '<p class="muted small">You sign in at <b>/admin</b>. Login with Google, Microsoft, Apple or Firebase can be added under Login providers.</p>';
       },
       check: function () { return Promise.resolve(); }, last: true },
   ];
-  // HemWeb sites follow the order of the handover: email addresses, your account, then AI or set up yourself
-  (function () { var at = function (id) { return STEPS.map(function (x) { return x.id; }).indexOf(id); }; var m = STEPS.splice(at('mode'), 1)[0]; STEPS.splice(at('account') + 1, 0, m); })();
   function steps() { return STEPS.filter(function (s) { return !s.when || s.when(); }); }
 
   function draw() {
-    var list = steps(), cur = list[open];
-    var pct = Math.round(open / (list.length - 1) * 100);
+    var list = steps(); if (open >= list.length) open = list.length - 1;
+    var cur = list[open], pct = Math.round(open / (list.length - 1) * 100);
     $('#app').innerHTML = '<div class="setup"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>HemWeb CMS</b><small>Setup · version ' + esc(info.version) + '</small></div>' + App.langSwitch() + '</div>' +
       '<h1>Let’s set up your website</h1><p>About five minutes. Optional steps can be skipped and filled in later from the CMS.</p>' +
-      '<ol class="setup-mini">' + list.map(function (s, i) { return '<li class="' + (i === open ? 'on' : done[s.id] ? 'done' : '') + '">' + esc(s.title) + '</li>'; }).join('') + '</ol></aside>' +
-      '<main class="setup-main"><div class="setup-progress" aria-hidden="true"><span>Step ' + (open + 1) + ' of ' + list.length + ' · ' + esc(cur.title) + '</span><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
-      '<ol class="acc">' + list.map(function (s, i) {
-        var st = i === open ? 'open' : done[s.id] ? 'done' : 'todo';
-        return '<li class="acc-step ' + st + '" data-i="' + i + '"><button type="button" class="acc-head" aria-expanded="' + (i === open) + '"' + (st === 'todo' ? ' disabled' : '') + ' aria-controls="acc-' + s.id + '">' +
-          '<span class="num">' + (st === 'done' ? '✓' : i + 1) + '</span><span class="t">' + esc(s.title) + '</span>' + (s.optional ? '<span class="chip">Optional</span>' : '') +
-          '<span class="sum">' + (st === 'done' && s.sum ? s.sum() : '') + '</span></button>' +
-          '<div class="acc-body" id="acc-' + s.id + '" role="region"><div class="acc-inner">' + (i === open ? s.body() + '<p class="form-error" data-err hidden></p><div class="acc-actions">' +
-            (i > 0 ? '<button type="button" class="btn" data-back>Back</button>' : '') + '<span class="grow"></span>' + (s.optional ? '<button type="button" class="btn btn-ghost" data-skip>Skip for now</button>' : '') +
-            '<button type="button" class="btn btn-red" data-next>' + (s.last ? 'Install HemWeb CMS' : 'Continue') + '</button></div>' : '') + '</div></div></li>';
-      }).join('') + '</ol></main></div>';
-    var body = $('.acc-step.open .acc-body');
-    var f = body && $('input:not([type=radio]):not([type=checkbox]), select', body); if (f && open > 0) f.focus({ preventScroll: true });
-    if (open === 0 && f) f.focus();
-    var openEl = $('.acc-step.open'); if (openEl && window.innerWidth > 1024 && open > 0) openEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      '<ol class="setup-steps">' + list.map(function (s, i) {
+        var st = i === open ? 'on' : done[s.id] ? 'done' : 'todo';
+        return '<li class="' + st + '"><button type="button" data-goto="' + i + '"' + (st === 'todo' ? ' disabled' : '') + (st === 'on' ? ' aria-current="step"' : '') + '><span class="n">' + (st === 'done' ? '✓' : i + 1) + '</span><span class="t">' + esc(s.title) + '</span></button></li>';
+      }).join('') + '</ol></aside>' +
+      '<main class="setup-main"><div class="setup-progress"><span>Step ' + (open + 1) + ' of ' + list.length + '</span><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
+      '<section class="setup-card" aria-labelledby="step-title"><header class="setup-card-head"><h2 id="step-title">' + esc(cur.title) + (cur.optional ? ' <span class="chip">Optional</span>' : '') + '</h2>' + (cur.lead ? '<p>' + cur.lead() + '</p>' : '') + '</header>' +
+      '<div class="setup-card-body">' + cur.body() + '</div><p class="form-error" data-err hidden></p>' +
+      '<footer class="setup-actions">' + (open > 0 ? '<button type="button" class="btn" data-back>Back</button>' : '') + '<span class="grow"></span>' + (cur.optional ? '<button type="button" class="btn btn-ghost" data-skip>Skip for now</button>' : '') +
+      '<button type="button" class="btn btn-red" data-next>' + (cur.last ? 'Install HemWeb CMS' : 'Continue') + '</button></footer></section></main></div>';
+    var f = $('.setup-card-body input:not([type=radio]):not([type=checkbox]), .setup-card-body select');
+    if (f && window.matchMedia('(hover: hover)').matches) f.focus({ preventScroll: true });
   }
-  function set(path, v) { var k = path.split('.'), o = S; k.slice(0, -1).forEach(function (x) { o = o[x]; }); o[k[k.length - 1]] = v; }
+  function set(path, v) { var k = path.split('.'), o = S; k.slice(0, -1).forEach(function (x) { if (o[x] == null) o[x] = {}; o = o[x]; }); o[k[k.length - 1]] = v; }
 
-  function go(i) { open = i; draw(); window.scrollTo({ top: 0, behavior: window.innerWidth <= 1024 ? 'smooth' : 'auto' }); }
+  function go(i) { open = i; draw(); window.scrollTo({ top: 0, behavior: 'auto' }); }
   function next(skip) {
     var list = steps(), s = list[open], err = $('[data-err]');
-    if (skip) { if (s.id === 'mail') S.mail.transport = 'log'; if (s.id === 'payments') S.shop = { test_key: '', live_key: '' }; if (s.id === 'analytics') S.analytics.ga_id = ''; }
+    if (skip) { if (s.id === 'mail') S.mail.transport = 'log'; if (s.id === 'payments') S.pay = {}; if (s.id === 'suppliers') S.suppliers = {}; if (s.id === 'analytics') S.analytics.ga_id = ''; }
     var btn = $('[data-next]');
     App.busy(btn, (skip ? Promise.resolve() : s.check()).then(function () {
       done[s.id] = true;
@@ -211,16 +288,27 @@
       go(Math.min(open + 1, steps().length - 1));
     }).catch(function (e) { err.textContent = e.message; err.hidden = false; }));
   }
+  // what the server sets up after creating the account: shop payments, delivery and suppliers
+  function plan() {
+    if (S.kind !== 'shop' || ai()) return { kind: ai() ? '' : S.kind };
+    var strip = function (o) { var r = {}; Object.keys(o || {}).forEach(function (k) { if (k !== 'on' && o[k] !== '' && o[k] != null) r[k] = o[k]; }); return r; };
+    var pay = {}; on(S.pay).forEach(function (id) { pay[id] = strip(S.pay[id]); });
+    var sup = {}; if (S.shopKind !== 'stock') on(S.suppliers).forEach(function (id) { sup[id] = strip(S.suppliers[id]); });
+    return { kind: 'shop', shop_kind: S.shopKind, payments: pay, suppliers: sup,
+      shipping: S.delivery.carrier ? { id: S.delivery.carrier, fields: strip(S.delivery.carrierFields) } : null,
+      own_delivery: !!S.delivery.own, tracking: !!(S.delivery.own && S.delivery.tracking), pickup: !!S.delivery.pickup };
+  }
   function install() {
     var btn = $('[data-next]'); btn.textContent = 'Installing…';
     if (ai()) { S.content = 'empty'; S.site.name = S.site.name || location.hostname.replace(/^www\./, ''); }
     return App.api('GET', '/auth/params', undefined, { quiet: true }).then(function (params) { return HemwebHash(S.admin.password, params); }).then(function (hash) {
       var mods = {}; info.modules.forEach(function (m) { mods[m.id] = S.modules[m.id] !== false; });
       var boxes = boxesOffered() ? S.boxes.filter(function (b) { return b.local.trim() || b.password; }).map(function (b) { return { local: b.local.trim().toLowerCase(), password: b.password }; }) : undefined;
-      return App.api('POST', '/setup/finish', { code: S.code, admin: { name: S.admin.name, email: S.admin.email, hash: hash }, site: S.site, theme_preset: S.theme_preset, content: S.content, modules: mods, mail: S.mail, shop: S.shop, analytics: S.analytics, mailboxes: boxes }, { quiet: true });
+      return App.api('POST', '/setup/finish', { code: S.code, admin: { name: S.admin.name, email: S.admin.email, hash: hash }, site: S.site, theme_preset: S.theme_preset, content: S.content, modules: mods, mail: S.mail, analytics: S.analytics, mailboxes: boxes, plan: plan() }, { quiet: true });
     }).then(function (r) {
       S.admin.password = S.admin.again = S.mail.pass = '';
       S.boxes.forEach(function (b) { b.password = b.again = ''; });
+      S.pay = {}; S.suppliers = {}; S.delivery.carrierFields = {};
       App.csrf = r.csrf;
       if (ai()) return showChat();
       // set up by hand: Claude's setup tools are locked
@@ -230,9 +318,10 @@
   }
 
   function ready() {
-      $('#app').innerHTML = '<div class="login"><div class="login-card" style="text-align:center"><div style="font-size:2.5rem">🎉</div><h2>' + esc(S.site.name) + ' is ready</h2><p class="muted">You are signed in as ' + esc(S.admin.email) + '.</p>' +
-        '<div class="row" style="justify-content:center;margin-top:1rem"><a class="btn" href="/" target="_blank" rel="noopener">View website</a><button class="btn btn-red" id="go-cms">Open the CMS</button></div></div></div>';
-      $('#go-cms').addEventListener('click', function () { history.replaceState(null, '', '#/'); App.start(); });
+    $('#app').innerHTML = '<div class="login"><div class="login-card setup-ready"><span class="ready-ico">' + icon('stock') + '</span><h2>' + esc(S.site.name) + ' is ready</h2><p class="muted">You are signed in as ' + esc(S.admin.email) + '.</p>' +
+      (S.kind === 'shop' ? '<p class="muted small">Next: add your products' + (S.shopKind !== 'stock' ? ' or import them under Dropshipping' : '') + (S.delivery.own ? ', and set your delivery areas under Delivery &amp; opening hours' : '') + '.</p>' : '') +
+      '<div class="row" style="justify-content:center;margin-top:1rem"><a class="btn" href="/" target="_blank" rel="noopener">View website</a><button class="btn btn-red" id="go-cms">Open the CMS</button></div></div></div>';
+    $('#go-cms').addEventListener('click', function () { history.replaceState(null, '', '#/'); App.start(); });
   }
 
   // ---- set up the site with Claude (HemWeb relays the chat to Claude)
@@ -383,14 +472,23 @@
       if (h.public_url) S.site.public_url = h.public_url;
       if (h.owner) { S.admin.name = S.admin.name || h.owner.name || ''; S.admin.email = S.admin.email || h.owner.email || ''; S.site.email = S.site.email || h.owner.email || ''; }
     }
+    // Mollie is on by default in a new shop
+    if (info.shop && (info.shop.payments || []).some(function (p) { return p.id === 'mollie'; })) S.pay.mollie = { on: true };
     var app = $('#app');
     app.oninput = function (e) {
       var el = e.target;
       if (el.hasAttribute('data-s')) { set(el.getAttribute('data-s'), el.type === 'checkbox' ? el.checked : el.value); if (el.getAttribute('data-s') === 'admin.password') { var m = $('[data-strength]'); if (m) m.style.width = strength(el.value) * 25 + '%'; } }
     };
     app.onchange = function (e) {
-      var el = e.target;
-      if (el.type === 'radio') { set(el.name, el.value); draw(); }
+      var el = e.target, n = el.name;
+      if (el.hasAttribute('data-s') && el.tagName === 'SELECT' && el.getAttribute('data-s') === 'delivery.carrier') { S.delivery.carrierFields = {}; draw(); return; }
+      if (el.type === 'radio') { set(n, el.value); if (n === 'kind' || n === 'shopKind') applyKind(); draw(); return; }
+      if (n === 'd_carrier') { S.delivery.carrier = el.checked ? (((info.shop && info.shop.shipping) || [])[0] || {}).id || '' : ''; S.delivery.carrierFields = {}; draw(); return; }
+      if (n === 'd_own') { S.delivery.own = el.checked; if (!el.checked) S.delivery.tracking = false; applyKind(); draw(); return; }
+      if (n === 'd_pickup') { S.delivery.pickup = el.checked; draw(); return; }
+      if (n === 'd_tracking') { S.delivery.tracking = el.checked; applyKind(); draw(); return; }
+      if (el.hasAttribute('data-pay')) { var id = el.getAttribute('data-pay'); S.pay[id] = S.pay[id] || {}; S.pay[id].on = el.checked; draw(); return; }
+      if (el.hasAttribute('data-supplier')) { var sid = el.getAttribute('data-supplier'); S.suppliers[sid] = S.suppliers[sid] || {}; S.suppliers[sid].on = el.checked; draw(); return; }
       if (el.hasAttribute('data-mod')) { S.modules[el.getAttribute('data-mod')] = el.checked; }
     };
     app.onclick = function (e) {
@@ -398,14 +496,14 @@
       if (t.closest('[data-next]')) return next(false);
       if (t.closest('[data-skip]')) return next(true);
       if (t.closest('[data-back]')) return go(Math.max(0, open - 1));
-      var head = t.closest('.acc-head'); if (head && !head.disabled) { var i = +head.parentNode.getAttribute('data-i'); if (i !== open) go(i); return; }
+      var g = t.closest('[data-goto]'); if (g && !g.disabled) { go(+g.getAttribute('data-goto')); return; }
       var mc = t.closest('[data-mode]'); if (mc) { S.mode = mc.getAttribute('data-mode'); draw(); return; }
       if (t.closest('[data-box-add]')) { S.boxes.push({ local: '', password: '', again: '' }); draw(); var ins = $$('[data-s$=".local"]'); if (ins.length) ins[ins.length - 1].focus(); return; }
       var rm = t.closest('[data-box-remove]'); if (rm) { S.boxes.splice(+rm.getAttribute('data-box-remove'), 1); draw(); return; }
       var fl = t.closest('[data-filter]'); if (fl) { filter = fl.getAttribute('data-filter'); draw(); return; }
-      var card = t.closest('.theme-card'); if (card) { S.theme_preset = card.getAttribute('data-id'); $$('.theme-card').forEach(function (c) { c.classList.toggle('on', c === card); }); }
+      var tc = t.closest('.theme-card'); if (tc) { S.theme_preset = tc.getAttribute('data-id'); $$('.theme-card').forEach(function (c) { c.classList.toggle('on', c === tc); }); }
     };
-    app.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); next(false); } };
+    app.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'radio') { e.preventDefault(); next(false); } };
     draw();
     // came in through the welcome link: check the code and go straight to the account step
     if (fromLink && managed()) App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }).then(function () { done.code = true; go(1); }).catch(function () {});

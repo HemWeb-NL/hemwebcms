@@ -1,0 +1,89 @@
+'use strict';
+// A stand-in for the dropshipping suppliers (CJdropshipping, Printful), the ECB exchange rates, the free-image searches
+// (Openverse, Wikimedia Commons) and the photos they point to. The CMS sends every supplier address to it with
+// HEMWEB_DROPSHIP_MOCK=<base> (as <base>/<host><path>); photos are served from <base>/img/<name>.png.
+const http = require('http');
+const zlib = require('zlib');
+
+// a real 8×8 PNG (red)
+function png() {
+  const crc = (b) => { let c, crcT = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; } let x = 0xffffffff; for (const v of b) x = crcT[(x ^ v) & 0xff] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(8, 0); ihdr.writeUInt32BE(8, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc(8 * (1 + 8 * 3)); for (let y = 0; y < 8; y++) { raw[y * 25] = 0; for (let x = 0; x < 8; x++) { raw[y * 25 + 1 + x * 3] = 225; raw[y * 25 + 2 + x * 3] = 6; } }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+function dropshipMock({ port = 0 } = {}) {
+  const calls = [];
+  const PNG = png();
+  let base = '';
+  const server = http.createServer(async (req, res) => {
+    let body = ''; for await (const ch of req) body += ch;
+    const url = new URL(req.url, 'http://x'), p = url.pathname;
+    const call = { method: req.method, path: p, query: Object.fromEntries(url.searchParams), headers: req.headers, body };
+    try { call.json = body ? JSON.parse(body) : null; } catch { call.json = null; }
+    calls.push(call);
+    const json = (s, j) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+    const ok = (data) => json(200, { code: 200, result: true, message: 'Success', data });
+
+    if (p.startsWith('/img/')) { res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(PNG); }
+    if (p === '/www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml') { res.writeHead(200, { 'Content-Type': 'text/xml' }); return res.end("<Cube><Cube time='2026-11-19'><Cube currency='USD' rate='1.1000'/><Cube currency='GBP' rate='0.8500'/></Cube></Cube>"); }
+
+    // ---------------- CJdropshipping ----------------
+    const CJ = '/developers.cjdropshipping.com/api2.0/v1';
+    if (p.startsWith(CJ)) {
+      const q = p.slice(CJ.length);
+      if (q === '/authentication/getAccessToken') {
+        if (!call.json || call.json.apiKey !== 'CJ-good-key') return json(200, { code: 1600001, result: false, message: 'Invalid API key' });
+        return ok({ openId: 1, accessToken: 'cj-token-1', accessTokenExpiryDate: '2099-01-01T00:00:00+08:00', refreshToken: 'cj-refresh', refreshTokenExpiryDate: '2099-01-01T00:00:00+08:00' });
+      }
+      if (req.headers['cj-access-token'] !== 'cj-token-1') return json(200, { code: 1600001, result: false, message: 'Invalid token' });
+      if (q === '/product/listV2') return ok({ pageNumber: 1, totalPages: 1, content: [{ productList: [{ id: 'P-CASE', nameEn: 'Clear phone case', bigImage: `${base}/img/case.png`, sellPrice: '2.50' }, { id: 'P-LAMP', nameEn: 'Desk lamp', bigImage: `${base}/img/lamp.png`, sellPrice: '11.00 -- 13.00' }] }] });
+      if (q === '/product/query') {
+        if (call.query.pid !== 'P-CASE') return json(200, { code: 1601000, result: false, message: 'Product not found' });
+        return ok({ pid: 'P-CASE', productNameEn: 'Clear phone case', description: '<p>Thin and <b>clear</b>.</p><script>alert(1)</script>', bigImage: `${base}/img/case.png`, productImageSet: [`${base}/img/case.png`, `${base}/img/case2.png`], productWeight: 40,
+          variants: [{ vid: 'V-BLACK', variantSku: 'CASE-BLK', variantNameEn: 'Black', variantSellPrice: 2.5, variantImage: `${base}/img/black.png`, inventories: [{ countryCode: 'CN', totalInventory: 40 }] },
+            { vid: 'V-RED', variantSku: 'CASE-RED', variantNameEn: 'Red', variantSellPrice: 3.0, inventories: [{ countryCode: 'CN', totalInventory: 5 }] }] });
+      }
+      if (q === '/logistic/freightCalculate') return ok([{ logisticName: 'CJPacket Ordinary', logisticPrice: 4.1, logisticAging: '7-12' }, { logisticName: 'DHL', logisticPrice: 19 }]);
+      if (q === '/shopping/order/createOrderV2') return ok({ orderId: 'CJ-ORDER-' + calls.filter((c) => c.path.endsWith('createOrderV2')).length, orderStatus: 'CREATED' });
+      if (q === '/shopping/order/confirmOrder') return ok({});
+      if (q === '/shopping/pay/payBalance') return ok({});
+      if (q === '/shopping/order/getOrderDetail') return ok({ orderId: call.query.orderId, orderStatus: 'SHIPPED', logisticName: 'CJPacket Ordinary', trackNumber: 'CJTRACK123' });
+      return json(404, { code: 404, result: false, message: 'Unknown CJ path ' + q });
+    }
+
+    // ---------------- Printful ----------------
+    if (p.startsWith('/api.printful.com')) {
+      if (req.headers.authorization !== 'Bearer pf-token') return json(401, { code: 401, error: { message: 'Unauthorized' } });
+      const q = p.slice('/api.printful.com'.length);
+      if (q === '/stores') return json(200, { code: 200, result: [{ id: 1, name: 'Bakery shirts' }] });
+      if (q === '/store/products') return json(200, { code: 200, result: [{ id: 555, name: 'Bakery tee', thumbnail_url: `${base}/img/tee.png` }], paging: { total: 1 } });
+      if (q === '/store/products/555') return json(200, { code: 200, result: { sync_product: { id: 555, name: 'Bakery tee', thumbnail_url: `${base}/img/tee.png` }, sync_variants: [{ id: 9001, variant_id: 4011, name: 'Bakery tee - S', sku: 'TEE-S', retail_price: '24.95', files: [{ type: 'preview', preview_url: `${base}/img/tee-s.png` }] }] } });
+      if (q === '/products/variant/4011') return json(200, { code: 200, result: { variant: { id: 4011, price: '9.25', currency: 'EUR' } } });
+      if (q === '/orders' && req.method === 'POST') return json(200, { code: 200, result: { id: 777, status: call.query.confirm === 'true' ? 'pending' : 'draft' } });
+      if (q === '/orders/777/confirm') return json(200, { code: 200, result: { id: 777, status: 'pending' } });
+      return json(404, { code: 404, error: { message: 'Not found ' + q } });
+    }
+
+    // ---------------- free images ----------------
+    if (p === '/api.openverse.org/v1/images/') return json(200, { page_count: 1, results: [{ id: 'ov-1', title: 'Bread on a table', url: `${base}/img/bread.png`, thumbnail: `${base}/img/bread-t.png`, creator: 'Jan', license: 'cc0', license_version: '1.0', license_url: 'https://creativecommons.org/publicdomain/zero/1.0/', foreign_landing_url: 'https://example.org/bread', source: 'flickr', width: 8, height: 8 }] });
+    if (p === '/api.openverse.org/v1/images/ov-1/') return json(200, { id: 'ov-1', title: 'Bread on a table', url: `${base}/img/bread.png`, thumbnail: `${base}/img/bread-t.png`, creator: 'Jan', license: 'cc0', license_version: '1.0', foreign_landing_url: 'https://example.org/bread', source: 'flickr' });
+    if (p === '/commons.wikimedia.org/w/api.php') {
+      const pages = { 11: { pageid: 11, index: 1, title: 'File:Rye bread.jpg', imageinfo: [{ url: `${base}/img/rye.png`, thumburl: `${base}/img/rye-t.png`, width: 8, height: 8, mime: 'image/jpeg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Rye_bread.jpg', extmetadata: { LicenseShortName: { value: 'Public domain' }, Artist: { value: '<a href="x">Piet</a>' } } }] },
+        12: { pageid: 12, index: 2, title: 'File:Bakery.jpg', imageinfo: [{ url: `${base}/img/bakery.png`, width: 8, height: 8, mime: 'image/jpeg', extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, Artist: { value: 'Kees' } } }] },
+        13: { pageid: 13, index: 3, title: 'File:Logo.jpg', imageinfo: [{ url: `${base}/img/logo.png`, width: 8, height: 8, mime: 'image/jpeg', extmetadata: { LicenseShortName: { value: 'Fair use' } } }] } };
+      const ids = call.query.pageids ? [call.query.pageids] : Object.keys(pages);
+      return json(200, { query: { pages: Object.fromEntries(ids.filter((i) => pages[i]).map((i) => [i, pages[i]])) } });
+    }
+    json(404, { error: 'unknown ' + p });
+  });
+  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
+    base = `http://127.0.0.1:${server.address().port}`;
+    resolve({ base, calls, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
+  }));
+}
+
+module.exports = { dropshipMock };
+if (require.main === module) dropshipMock({ port: +process.argv[2] || 0 }).then((m) => console.log('dropship mock on', m.base));

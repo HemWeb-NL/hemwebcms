@@ -61,6 +61,10 @@ const builtIn = [
   require('../modules/newsletter'),
   require('../modules/blog'),
   require('../modules/support'),
+  require('../modules/dropship'),
+  require('../modules/freeimages'),
+  require('../modules/search'),
+  require('../modules/tracking'),
   require('../modules/analytics'),
   require('../modules/shop'),
   require('../modules/hemweb'),
@@ -166,4 +170,9 @@ function unloadRuntime(id) {
   all = list().filter((m) => m.id !== id || m.core);
 }
 
-module.exports = { list, isEnabled, migrations, registerStatic, setupAll, info, disabledIds, attachRuntime, loadRuntime, unloadRuntime };
+// a custom (site) module that is on and has its own route for this path, e.g. its own /sitemap.xml
+function runtimeRoute(p) {
+  for (const [id, router] of runtime) if (isEnabled(id) && (router.stack || []).some((l) => l.route && [].concat(l.route.path).includes(p))) return id;
+  return null;
+}
+module.exports = { list, isEnabled, migrations, registerStatic, setupAll, info, disabledIds, attachRuntime, loadRuntime, unloadRuntime, runtimeRoute };

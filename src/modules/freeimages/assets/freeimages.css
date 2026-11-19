@@ -1,0 +1,16 @@
+/* Free images screen in the admin (src/modules/freeimages) */
+.fi .fi-note { background: #e9f7ef; border: 1px solid #b7e2c7; color: #17663a; padding: .6rem .9rem; border-radius: 8px; }
+.fi .fi-search { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.fi .fi-search input { flex: 1 1 16rem; min-width: 0; }
+.fi .fi-search select { width: auto; max-width: 100%; }
+.fi .fi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .9rem; margin: 1rem 0; }
+.fi .fi-item { display: flex; flex-direction: column; gap: .4rem; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .5rem; margin: 0; }
+.fi .fi-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: var(--slab-2); }
+.fi .fi-meta { display: flex; flex-direction: column; gap: .1rem; min-height: 2.6rem; }
+.fi .fi-meta strong { font-size: .9rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fi .fi-meta small { color: var(--muted); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fi .fi-item .btn { margin-top: auto; }
+.fi .fi-url { margin-top: 1rem; display: grid; gap: .6rem; }
+.fi .fi-url input { width: 100%; }
+.fi .fi-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }
+.fi .fi-url .btn { justify-self: start; }

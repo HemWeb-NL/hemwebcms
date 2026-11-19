@@ -1,0 +1,8 @@
+/* Deliveries screens in the admin (src/modules/tracking) */
+.trk { display: grid; gap: 1rem; max-width: 40rem; }
+.trk .trk-note { background: #e9f7ef; border: 1px solid #b7e2c7; color: #17663a; padding: .6rem .9rem; border-radius: 8px; margin: 0; }
+.trk .trk-order header, .trk .trk-trip header { display: flex; gap: .5rem; align-items: center; margin-bottom: .4rem; }
+.trk .trk-order p, .trk .trk-trip p { margin: .3rem 0; }
+.trk .trk-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.trk .trk-actions form { margin: 0; }
+.trk .trk-gps { font-weight: 600; color: var(--ok); }
