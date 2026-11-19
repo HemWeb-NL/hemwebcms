@@ -25,7 +25,9 @@ const { git } = require('./git');
 
 const CODE_DIR = path.resolve(__dirname, '..', '..', '..');
 const WORK = () => path.join(config.DATA_DIR, 'ci');
-const DEFAULTS = { enabled: false, interval: 5, deploy: true, runtime: true };
+// HEMWEB_CI=on (sites HemWeb installs: develop, test and live each watch their own branch) switches it on until
+// someone changes it in System → Automatic updates
+const DEFAULTS = { enabled: process.env.HEMWEB_CI === 'on', interval: 5, deploy: true, runtime: true };
 const settings = () => ({ ...DEFAULTS, ...(db.getSetting('ci', {}) || {}) });
 const state = () => db.getSetting('ci_state', {}) || {};
 const setState = (k, v) => db.setSetting('ci_state', { ...state(), [k]: { ...(state()[k] || {}), ...v } });

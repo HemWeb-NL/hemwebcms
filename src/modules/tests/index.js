@@ -141,6 +141,7 @@ async function record(suite, by, fn) {
   return { id, status, summary: s, error: out.error };
 }
 const isRunning = () => !!running;
+const allRunning = () => !!all;
 // names of runs that are no suite of their own
 const NAMES = { 'ci:site': 'Automatic updates: the website', 'ci:cms': 'Automatic updates: the CMS', 'ci:runtime': 'Automatic updates: Node.js and npm', 'ci:all': 'Automatic updates: everything together' };
 const nameOf = (suite) => (suites()[suite] || {}).name || NAMES[suite] || suite;
@@ -233,7 +234,7 @@ module.exports = {
   permissions: { [PERM]: 'Run the automated tests and the website crawler' },
   // with the packages and security as a second tab (the security module's report)
   admin: [{ id: 'tests', label: 'Tests and security', icon: 'check', perm: [PERM, 'security.view'], order: 94, group: 'Admin' }],
-  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, record, isRunning, fraction, estimate,
+  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, record, isRunning, allRunning, fraction, estimate,
   progress: () => running && { suite: running.suite, progress: running.progress },
   migrations: [{
     id: 'tests_001', version: '1.7.0', description: 'Tests in the CMS: results of unit tests, functional tests and the crawler',

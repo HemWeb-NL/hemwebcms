@@ -10,7 +10,8 @@
  *                vulnerable package, updates: a newer CMS? }
  *   commands   GET  <HEMWEB_URL>/api/cms/commands  every minute → { commands: [{ id, type }] }
  *                report      a report right away
- *                run-tests   the full test suite (every suite after the other)
+ *                run-tests   the full test suite (every suite after the other); { wait: true }: answers when it is done,
+ *                            with the results (HemWeb's test gate before promoting or publishing)
  *                audit       the package check (npm audit of the CMS, the site and its modules)
  *                tool-key    a maintenance key (60 minutes) for HemWeb's AI: the site's AI tools plus the maintenance
  *                            tools below (not with HEMWEB_MAINTENANCE=off)
@@ -77,6 +78,15 @@ function securityPart() {
   };
 }
 
+// continuous integration (modules/updates/ci.js): on or off, and what it last tested and installed per branch
+function ciPart() {
+  try {
+    const ci = require('../updates/ci').status();
+    const st = db.getSetting('ci_state', {}) || {};
+    const one = (x) => x && { latest: x.latest || null, tested: x.tested || null, status: x.status || null, tested_at: x.tested_at || null, deployed: x.deployed || null, deployed_at: x.deployed_at || null, message: String(x.message || '').slice(0, 200), error: x.error || null };
+    return { enabled: !!(ci && ci.settings ? ci.settings.enabled : (db.getSetting('ci', {}) || {}).enabled), site: one(st.site), cms: one(st.cms) };
+  } catch { return null; }
+}
 function updatesPart() {
   const ck = db.getSetting('cms_update_check', null);
   return ck ? { checked_at: ck.checked_at, available: !!ck.available, latest: ck.latest ? { version: ck.latest.version || '', sha: ck.latest.sha || '', message: String(ck.latest.message || '').slice(0, 200) } : null } : null;
@@ -113,7 +123,7 @@ function build() {
   return {
     site: { name: site.name || '', url: (site.public_url || config.SITE_URL || '').replace(/\/$/, ''), language: site.language || '' },
     versions: { cms: config.CMS_VERSION, site: siteVersion, node: process.version, npm: npmVer(), platform: process.platform },
-    tests: testsPart(), security: securityPart(), updates: updatesPart(), git: gitPart(),
+    tests: testsPart(), security: securityPart(), updates: updatesPart(), git: gitPart(), ci: ciPart(),
     maintenance: maintenanceAllowed(),
     environment: ['test', 'develop'].includes(process.env.HEMWEB_ENV) ? process.env.HEMWEB_ENV : 'live',
     landing: (() => { try { return require('./publish').landingOn(); } catch { return false; } })(),
@@ -147,10 +157,19 @@ async function send(force = false) {
 
 const COMMANDS = {
   report: async () => { await send(true); return { sent: true }; },
-  'run-tests': async () => {
+  'run-tests': async (c) => {
     const T = require('../tests');
-    T.runAll('HemWeb').catch((e) => console.error('[hemweb] tests:', e.message));
-    return { started: true };
+    if (!(c && c.args && c.args.wait)) {
+      T.runAll('HemWeb').catch((e) => console.error('[hemweb] tests:', e.message));
+      return { started: true };
+    }
+    // the gate: a fresh full run (after one that is already going), then its results
+    while (T.isRunning() || T.allRunning()) await new Promise((r) => setTimeout(r, 2000));
+    const by = String(c.args.by || 'HemWeb').slice(0, 80);
+    await T.runAll(by);
+    const t = testsPart() || { status: 'none', suites: [] };
+    send(true).catch(() => {});
+    return { status: t.status, suites: t.suites.map((x) => ({ id: x.id, name: x.name, status: x.status, summary: x.summary, problems: x.problems.slice(0, 10) })) };
   },
   audit: async () => {
     require('../security').audit({ by: 'HemWeb' }).then(() => send(true)).catch((e) => console.error('[hemweb] audit:', e.message));
