@@ -157,7 +157,7 @@ function createApp() {
   const adminShell = () => fs.readFileSync(path.join(pub, 'admin', 'index.html'), 'utf8').replace(/%VERSION%/g, assetVersion);
   app.get(['/admin', '/admin/'], (_req, res) => res.set('Cache-Control', 'no-store').type('html').send(adminShell()));
 
-  const api = express.Router();
+  const api = express.Router({ caseSensitive: true });   // /Users etc. must not reach the real /users handler
   api.use(express.json({ limit: '2mb' }));
   api.get('/version', (_req, res) => res.json({ version: config.CMS_VERSION }));
   api.get('/bootstrap', rbac.requireAuth, (req, res) => {

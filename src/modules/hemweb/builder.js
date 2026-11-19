@@ -16,7 +16,7 @@ const db = require('../../core/db');
 const err = (status, message) => Object.assign(new Error(message), { status });
 const DEMO = () => process.env.HEMWEB_DEMO === '1';
 // the API Claude may not use: accounts, roles, sign-in, setup, system (updates, backups), this module
-const DENY = /^\/(users|roles|auth|auth-settings|sessions|security|setup|system|hemweb)(\/|$)/;
+const DENY = /^\/(users|roles|auth|auth-settings|sessions|security|setup|system|hemweb)(\/|$)/i;
 const MOD_DIR = () => path.join(config.ROOT, 'modules');
 const BACKUPS = () => path.join(config.DATA_DIR, 'module-backups');
 const OK_EXT = /\.(js|cjs|mjs|ts|tsx|jsx|mts|cts|json|css|scss|html|svg|txt|md|yml|yaml)$/;

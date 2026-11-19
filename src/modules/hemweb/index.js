@@ -275,7 +275,7 @@ module.exports = {
   // the Claude chat for updates, on sites installed by HemWeb
   get admin() {
     return [
-      ...(managed() && done() ? [{ id: 'assistant', label: 'Assistant', icon: 'chat', perm: 'pages.edit', order: 1 }] : []),
+      ...(managed() && done() ? [{ id: 'assistant', label: 'Assistant', icon: 'chat', perm: 'settings.manage', order: 1 }] : []),
       // the test site of a site with test and live (publish.js): publishing it to the live site
       ...(process.env.HEMWEB_ENV === 'test' && report.enabled() ? [{ id: 'publish', label: 'Publish to live', icon: 'send', perm: 'settings.manage', order: 2, screen: '/publish' }] : []),
     ];
@@ -346,7 +346,7 @@ module.exports = {
       return { status: r.status === 429 ? 429 : 502, body: { error: j.error || (r.status === 429 ? 'The chat limit for the setup has been reached' : 'AI could not answer') } };
     };
     const who = (req) => (req.user ? { id: req.user.id, name: req.user.name, email: req.user.email } : null);
-    api.post('/hemweb/chat', rbac.requirePerm('pages.edit'), async (req, res) => {
+    api.post('/hemweb/chat', rbac.requirePerm('settings.manage'), async (req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       const message = String(req.body?.message || '').trim().slice(0, 4000);
       if (!message) return res.status(400).json({ error: 'Write a message' });
@@ -373,28 +373,28 @@ module.exports = {
       const chatId = chats.settle(job, 'ai', String(j.reply || ''), j.sessionId);
       return { reply: String(j.reply || ''), chat_id: chatId };
     };
-    api.get('/hemweb/chat/:job', rbac.requirePerm('pages.edit'), async (req, res) => {
+    api.get('/hemweb/chat/:job', rbac.requirePerm('settings.manage'), async (req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       const job = String(req.params.job).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
       try { const out = await poll(job); res.status(out.status || 200).json(out); }
       catch (e) { res.json({ pending: true, job }); }   // a hiccup: the page asks again
     });
     // the chats: a list, one chat with its messages (open jobs are asked about first), a new chat, a new title
-    api.get('/hemweb/chats', rbac.requirePerm('pages.edit'), (req, res) => {
+    api.get('/hemweb/chats', rbac.requirePerm('settings.manage'), (req, res) => {
       const kind = req.query.kind === 'setup' || req.query.kind === 'assistant' ? req.query.kind : null;
       res.json({ chats: chats.list().filter((c) => !kind || c.kind === kind), current: (chats.latest(kindNow()) || {}).id || null, managed: managed(), done: done() });
     });
-    api.get('/hemweb/chats/:id', rbac.requirePerm('pages.edit'), async (req, res) => {
+    api.get('/hemweb/chats/:id', rbac.requirePerm('settings.manage'), async (req, res) => {
       const chat = chats.get(req.params.id);
       if (!chat) return res.status(404).json({ error: 'Chat not found' });
       if (managed()) for (const p of chats.pendingJobs().filter((x) => x.chat_id === chat.id)) { try { await poll(p.job); } catch { /* still open */ } }
       res.json({ chat: chats.get(chat.id), messages: chats.messages(chat.id) });
     });
-    api.post('/hemweb/chats', rbac.requirePerm('pages.edit'), (req, res) => {
+    api.post('/hemweb/chats', rbac.requirePerm('settings.manage'), (req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       res.status(201).json({ chat: chats.create(kindNow(), who(req)) });
     });
-    api.put('/hemweb/chats/:id', rbac.requirePerm('pages.edit'), (req, res) => {
+    api.put('/hemweb/chats/:id', rbac.requirePerm('settings.manage'), (req, res) => {
       if (!chats.get(req.params.id)) return res.status(404).json({ error: 'Chat not found' });
       chats.rename(req.params.id, req.body.title);
       res.json({ chat: chats.get(req.params.id) });
@@ -402,13 +402,13 @@ module.exports = {
     // files for Claude: images into the media library, documents kept privately (see files.js)
     const multer = require('multer');
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 10 } });
-    api.post('/hemweb/files', rbac.requirePerm('pages.edit'), (req, res, next) => (managed() ? next() : res.status(404).json({ error: 'Not available' })),
+    api.post('/hemweb/files', rbac.requirePerm('settings.manage'), (req, res, next) => (managed() ? next() : res.status(404).json({ error: 'Not available' })),
       upload.array('files', 10), async (req, res) => {
         const out = [];
         for (const f of req.files || []) out.push(await files.save(f, req.user.id));
         res.status(out.some((x) => !x.rejected) ? 201 : 400).json({ files: out });
       });
-    api.post('/hemweb/done', rbac.requirePerm('pages.edit'), async (_req, res) => {
+    api.post('/hemweb/done', rbac.requirePerm('settings.manage'), async (_req, res) => {
       if (!managed()) return res.status(404).json({ error: 'Not available' });
       if (!done()) {
         try {
