@@ -84,7 +84,7 @@ test('a 1.2.0 site gets only the 1.3.0 – 1.12.0 migrations', async () => {
   });
   const srv = await startServer({ HEMWEB_NO_SEED: '1' }, { dataDir });
   try {
-    assert.match(srv.log(), /Upgraded site from 1\.2\.0 to 1\.12\.0 \(26 migrations\)/);
+    assert.match(srv.log(), /Upgraded site from 1\.2\.0 to 1\.12\.0 \(27 migrations\)/);
   } finally { await srv.stop(); }
 });
 

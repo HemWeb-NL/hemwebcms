@@ -9,6 +9,12 @@
  *   Updates    when the CMS is updated, a post on what is new in that version (Settings: off by default; as a draft or
  *              published), made from the descriptions of the migrations of the new version(s)
  *
+ * Themes     a theme may render the overview and the posts in its own design: theme.blog = { list(data, req), post(data,
+ *              req) } → { html, title?, description?, extra? } (falls back to the module's own markup when it returns
+ *              nothing); theme.blog.styles === false leaves out the module's stylesheet
+ * Modules    other modules read the posts (module.posts: published, url, adopt), e.g. for their own sitemap or search;
+ *              a saved or deleted post is an event ('changed', what: 'blog') so they can empty their caches
+ *
  * The body is sanitized on save and on render (an allow-list: text, headings, lists, quotes, links, code, tables and
  * images from the site's own media or https). The module carries its own Dutch texts (NL below), so it adds nothing
  * to the CMS's shared dictionary.
@@ -21,6 +27,7 @@ const render = require('../../core/render');
 const config = require('../../core/config');
 const security = require('../../core/security');
 const migrator = require('../../core/migrator');
+const events = require('../../core/events');
 
 const { esc } = security;
 const d = () => db.get();
@@ -53,6 +60,11 @@ const NL = {
   'List': 'Lijst', 'Numbered list': 'Genummerde lijst', 'Quote': 'Citaat', 'Link': 'Link', 'Image': 'Afbeelding', 'Code': 'Code', 'Address of the link': 'Adres van de link',
   'Preview: this post is not published.': 'Voorbeeld: dit bericht is niet gepubliceerd.', 'Search engines see this text': 'Zoekmachines zien deze tekst',
   '{} min read': '{} min lezen', Filter: 'Filteren', 'by {}': 'door {}',
+  'Button under the post': 'Knop onder het bericht', 'Text of the button': 'Tekst van de knop', 'Link of the button': 'Link van de knop',
+  'A page of this site (/…) or an https:// address. Both empty: no button.': 'Een pagina van deze site (/…) of een https://-adres. Allebei leeg: geen knop.',
+  Search: 'Zoeken', 'Search in the posts': 'Zoeken in de berichten', 'Search engines': 'Zoekmachines',
+  'Title in search engines': 'Titel in zoekmachines', 'Description in search engines': 'Omschrijving in zoekmachines',
+  'Empty: the title of the blog': 'Leeg: de titel van de blog', 'Empty: the intro of the blog': 'Leeg: de intro van de blog',
 };
 const T = (lang, s, ...a) => { let out = String(lang || '').startsWith('nl') ? (NL[s] ?? s) : s; for (const x of a) out = out.replace('{}', x); return out; };
 const uiLang = (req) => (req.user && req.user.ui_lang) || i18n.defaultLang();
@@ -60,7 +72,7 @@ const uiLang = (req) => (req.user && req.user.ui_lang) || i18n.defaultLang();
 // ---------------------------------------------------------------- settings
 const DEFAULTS = {
   slug: 'blog', per_page: 9,
-  titles: {}, intros: {},                              // per language
+  titles: {}, intros: {}, seo_titles: {}, seo_descriptions: {},   // per language
   categories: [{ key: 'news', en: 'News', nl: 'Nieuws' }, { key: 'projects', en: 'Projects', nl: 'Projecten' }, { key: 'updates', en: 'Updates', nl: 'Updates' }],
   cms_posts: false, cms_publish: false, cms_category: 'updates', last_cms_version: '',
 };
@@ -83,6 +95,23 @@ function tzOffsetMin(utcMs) {   // minutes the time zone is ahead of UTC at that
 const toLocalInput = (utc) => { if (!utc) return ''; const ms = Date.parse(String(utc).replace(' ', 'T') + 'Z'); if (Number.isNaN(ms)) return ''; return new Date(ms + tzOffsetMin(ms) * 60000).toISOString().slice(0, 16); };
 const fromLocalInput = (v) => { const ms = Date.parse(String(v) + ':00Z'); if (Number.isNaN(ms)) return null; const utc = ms - tzOffsetMin(ms) * 60000; return new Date(utc - (tzOffsetMin(utc) - tzOffsetMin(ms)) * 60000).toISOString().slice(0, 19).replace('T', ' '); };
 const readMinutes = (html) => Math.max(1, Math.round(String(html || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length / 200));
+// the button under a post: a page of this site or an https address
+const CTA_URL = /^(\/(?!\/)[^\s"'<>]*|https:\/\/[^\s"'<>]+)$/i;
+const ctaOk = (p) => !!(p && p.cta_label && CTA_URL.test(p.cta_url || ''));
+
+// a theme may render the blog in its own design (see the top of this file); null: the module's own markup
+function viaTheme(kind, data, req) {
+  let t = null;
+  try { t = require('../../core/themes').active(); } catch { return null; }
+  const fn = t && t.blog && t.blog[kind];
+  if (typeof fn !== 'function') return null;
+  const r = fn(data, req);
+  if (!r) return null;
+  return typeof r === 'string' ? { html: r } : (r.html ? r : null);
+}
+// a post as themes and other modules get it: its address, date, category name, minutes of reading and the clean text
+const view = (p, lang, s = settings()) => ({ ...p, url: postUrl(p, s), date: dateOf(p), date_text: fmtDate(dateOf(p), lang), category_name: p.category ? catName(p.category, lang, s) : '',
+  read_minutes: readMinutes(p.body), body: cleanBody(p.body), cta: ctaOk(p) ? { label: p.cta_label, url: p.cta_url } : null });
 
 // ---------------------------------------------------------------- the body: an allow-list (the CMS's own, plus images and code)
 const IMG_SRC = /^(\/uploads\/[^"'<>\s]+|\/[a-z0-9/_.-]+\.(?:webp|png|jpe?g|gif|svg|avif)|https:\/\/[^"'<>\s]+)$/i;
@@ -133,6 +162,13 @@ function overview(req, res, lang, { cat = '', pageNo = 1 } = {}) {
   const used = new Set(published(lang).map((p) => p.category).filter(Boolean));
   const chips = s.categories.filter((c) => used.has(c.key));
   const href = (k, p = 1) => `${k ? `${base}/${catPath}/${encodeURIComponent(k)}` : base}${p > 1 ? `?page=${p}` : ''}`;
+  const seoTitle = cat ? `${catName(cat, lang, s)} | ${title}` : ((s.seo_titles || {})[lang] || title);
+  const seoDesc = (!cat && (s.seo_descriptions || {})[lang]) || intro || title;
+  const extra = { blog: true, feed: `${base}/feed.xml` };
+  const themed = viaTheme('list', { lang, title, intro, seo: { title: seoTitle, description: seoDesc }, base, feed: extra.feed, cat, category_name: cat ? catName(cat, lang, s) : '',
+    posts: list.map((p) => view(p, lang, s)), categories: chips.map((c) => ({ key: c.key, name: c[lang] || c.en || c.key, url: href(c.key), active: c.key === cat })), all_url: href(''),
+    page: n, pages, prev: n > 1 ? href(cat, n - 1) : null, next: n < pages ? href(cat, n + 1) : null, path: req.path, T: (x, ...a) => T(lang, x, ...a) }, req);
+  if (themed) return render.custom(req, res, { title: themed.title || seoTitle, description: themed.description || seoDesc, html: themed.html, extra: { ...extra, ...(themed.extra || {}) } });
   const html = `<section class="page-head blog-head"><div class="wrap">
   <h1>${esc(cat ? catName(cat, lang, s) : title)}</h1>${intro && !cat ? `<p class="lead">${esc(intro)}</p>` : ''}
   ${chips.length > 1 ? `<nav class="blog-filter" aria-label="${esc(T(lang, 'Filter'))}"><a href="${esc(href(''))}"${!cat ? ' aria-current="page"' : ''}>${esc(T(lang, 'All posts'))}</a>${chips.map((c) => `<a href="${esc(href(c.key))}"${c.key === cat ? ' aria-current="page"' : ''}>${esc(c[lang] || c.en || c.key)}</a>`).join('')}</nav>` : ''}
@@ -141,7 +177,7 @@ function overview(req, res, lang, { cat = '', pageNo = 1 } = {}) {
   ${list.length ? `<div class="blog-grid">${list.map((p) => card(p, lang, s, { heading: 'h2' })).join('\n')}</div>` : `<p class="blog-empty">${esc(T(lang, 'No posts yet.'))}</p>`}
   ${pages > 1 ? `<nav class="blog-pages" aria-label="${esc(T(lang, 'Blog'))}">${n > 1 ? `<a class="btn btn-line" rel="prev" href="${esc(href(cat, n - 1))}">${esc(T(lang, 'Previous'))}</a>` : ''}<span>${esc(T(lang, 'Page {}', `${n} / ${pages}`))}</span>${n < pages ? `<a class="btn btn-line" rel="next" href="${esc(href(cat, n + 1))}">${esc(T(lang, 'Next'))}</a>` : ''}</nav>` : ''}
 </div></section>`;
-  render.custom(req, res, { title: cat ? `${catName(cat, lang, s)} | ${title}` : title, description: intro || title, html, extra: { blog: true, feed: `${base}/feed.xml` } });
+  render.custom(req, res, { title: seoTitle, description: seoDesc, html, extra });
 }
 
 function single(req, res, next, lang, slug) {
@@ -155,6 +191,10 @@ function single(req, res, next, lang, slug) {
     datePublished: dateOf(p).replace(' ', 'T') + 'Z', dateModified: (p.updated_at || dateOf(p)).replace(' ', 'T') + 'Z', inLanguage: lang, mainEntityOfPage: url,
     author: p.author ? { '@type': 'Person', name: p.author } : { '@type': 'Organization', name: (db.getSetting('site', {}) || {}).name || '' },
     articleSection: p.category ? catName(p.category, lang, s) : undefined };
+  const extra = { blog: true, feed: `${baseOf(lang, s)}/feed.xml`, og: { type: 'article', image: p.cover ? abs(p.cover) : '' } };
+  const themed = viaTheme('post', { lang, post: view(p, lang, s), more: more.map((x) => view(x, lang, s)), base: baseOf(lang, s), feed: extra.feed, url, jsonld: ld,
+    preview: !!(preview && p.status !== 'published'), blog_title: (s.titles || {})[lang] || T(lang, 'Blog'), path: req.path, T: (x, ...a) => T(lang, x, ...a) }, req);
+  if (themed) return render.custom(req, res, { title: themed.title || p.title, description: themed.description || p.excerpt || p.title, noindex: !!preview, html: themed.html, extra: { ...extra, ...(themed.extra || {}) } });
   const html = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
 ${preview && p.status !== 'published' ? `<p class="blog-preview">${esc(T(lang, 'Preview: this post is not published.'))}</p>` : ''}
 <article class="blog-post">
@@ -165,11 +205,11 @@ ${preview && p.status !== 'published' ? `<p class="blog-preview">${esc(T(lang, '
     ${p.author ? `<p class="blog-author">${esc(T(lang, 'by {}', p.author))}</p>` : ''}
   </div></header>
   ${p.cover ? `<figure class="blog-cover"><div class="wrap"><img src="${esc(p.cover)}" alt="${esc(p.cover_alt || '')}" fetchpriority="high"></div></figure>` : ''}
-  <div class="sec blog-body"><div class="wrap"><div class="prose">${cleanBody(p.body)}</div></div></div>
+  <div class="sec blog-body"><div class="wrap"><div class="prose">${cleanBody(p.body)}</div>${ctaOk(p) ? `<p class="blog-cta"><a class="btn btn-red" href="${esc(p.cta_url)}">${esc(p.cta_label)}</a></p>` : ''}</div></div>
 </article>
 ${more.length ? `<section class="sec blog-more"><div class="wrap"><h2 class="sec-title">${esc(T(lang, 'More posts'))}</h2><div class="blog-grid">${more.map((x) => card(x, lang, s)).join('\n')}</div>
   <p class="blog-more__all"><a class="btn btn-line" href="${esc(baseOf(lang, s))}">${esc(T(lang, 'All posts'))}</a></p></div></section>` : ''}`;
-  render.custom(req, res, { title: p.title, description: p.excerpt || p.title, noindex: !!preview, html, extra: { blog: true, feed: `${baseOf(lang, s)}/feed.xml`, og: { type: 'article', image: p.cover ? abs(p.cover) : '' } } });
+  render.custom(req, res, { title: p.title, description: p.excerpt || p.title, noindex: !!preview, html, extra });
 }
 
 function feed(req, res, lang) {
@@ -223,11 +263,12 @@ const statusLabel = (L, p) => (p.status === 'published' ? T(L, 'Published') : T(
 
 function listScreen(req, res) {
   const L = uiLang(req), s = settings();
-  const q = { lang: String(req.query.lang || ''), cat: String(req.query.cat || ''), status: String(req.query.status || '') };
+  const q = { lang: String(req.query.lang || ''), cat: String(req.query.cat || ''), status: String(req.query.status || ''), q: String(req.query.q || '').trim().slice(0, 100) };
   const where = [], args = [];
   if (q.lang) { where.push('lang = ?'); args.push(q.lang); }
   if (q.cat) { where.push('category = ?'); args.push(q.cat); }
   if (q.status) { where.push('status = ?'); args.push(q.status); }
+  if (q.q) { where.push("(title LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"); const like = `%${q.q.replace(/[\\%_]/g, (c) => '\\' + c)}%`; args.push(like, like, like); }
   const posts = d().prepare(`SELECT * FROM blog_posts${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 500`).all(...args).map(row);
   const multi = i18n.multi();
   res.screen(layout(L, `<div class="blog-bar">
@@ -235,6 +276,7 @@ function listScreen(req, res) {
     ${multi ? `<select name="lang" onchange="this.form.requestSubmit()">${opt('', T(L, 'All languages'), q.lang)}${i18n.languages().map((l) => opt(l, i18n.NAMES[l], q.lang)).join('')}</select>` : ''}
     <select name="cat" onchange="this.form.requestSubmit()">${opt('', T(L, 'All categories'), q.cat)}${s.categories.map((c) => opt(c.key, c[L] || c.en || c.key, q.cat)).join('')}</select>
     <select name="status" onchange="this.form.requestSubmit()">${opt('', T(L, 'Status'), q.status)}${opt('published', T(L, 'Published'), q.status)}${opt('draft', T(L, 'Draft'), q.status)}</select>
+    <input type="search" name="q" value="${esc(q.q)}" placeholder="${esc(T(L, 'Search in the posts'))}" aria-label="${esc(T(L, 'Search'))}">
   </form>
   <span class="blog-bar__end"><a class="btn" href="/admin/screen/blog/settings">${esc(T(L, 'Settings'))}</a> <a class="btn btn-red" href="/admin/screen/blog/new">${esc(T(L, 'New post'))}</a></span>
 </div>
@@ -273,6 +315,10 @@ ${note ? `<p class="blog-note">${esc(note)}</p>` : ''}
     <button type="button" class="btn btn-sm" data-blog-pick>${esc(T(L, 'Choose'))}</button> <button type="button" class="btn btn-sm btn-ghost" data-blog-clear${p.cover ? '' : ' hidden'}>${esc(T(L, 'Remove'))}</button></div></div>
   ${field(T(L, 'Photo description'), `<input name="cover_alt" maxlength="200" value="${esc(p.cover_alt || '')}">`, T(L, 'For screen readers and search engines.'))}
   ${field(T(L, 'Author'), `<input name="author" maxlength="120" value="${esc(p.author ?? (isNew ? (req.user.name || '') : ''))}">`)}
+  <div class="field"><span>${esc(T(L, 'Button under the post'))}</span>
+    <input name="cta_label" maxlength="80" value="${esc(p.cta_label || '')}" placeholder="${esc(T(L, 'Text of the button'))}" aria-label="${esc(T(L, 'Text of the button'))}">
+    <input name="cta_url" maxlength="300" value="${esc(p.cta_url || '')}" placeholder="/…" aria-label="${esc(T(L, 'Link of the button'))}">
+    <small class="muted">${esc(T(L, 'A page of this site (/…) or an https:// address. Both empty: no button.'))}</small></div>
   <p class="blog-edit__buttons"><button class="btn btn-red">${esc(T(L, 'Save'))}</button>${!isNew ? ` <a class="btn btn-ghost" href="${esc(postUrl(p, s))}${p.status === 'published' ? '' : '?preview=1'}" target="_blank" rel="noopener">${esc(T(L, 'View'))}</a>` : ''}</p>
 </aside>
 </form>
@@ -293,11 +339,14 @@ function savePost(req, id) {
   const cover = String(b.cover || '').trim();
   const vals = { lang, slug, title, excerpt: String(b.excerpt || '').trim().slice(0, 400), body: cleanBody(b.body), cover: IMG_SRC.test(cover) ? cover : '',
     cover_alt: String(b.cover_alt || '').trim().slice(0, 200), category: s.categories.some((c) => c.key === b.category) ? b.category : '', status, published_at: at, author: String(b.author || '').trim().slice(0, 120) };
+  const ctaUrl = String(b.cta_url || '').trim().slice(0, 300), ctaLabel = String(b.cta_label || '').trim().slice(0, 80);
+  if (ctaLabel && ctaUrl && !CTA_URL.test(ctaUrl)) throw Object.assign(new Error('The link of the button must be a page of this site (/…) or an https:// address'), { status: 400 });
+  Object.assign(vals, { cta_label: ctaLabel && ctaUrl ? ctaLabel : '', cta_url: ctaLabel && ctaUrl ? ctaUrl : '' });
   if (id) {
-    d().prepare(`UPDATE blog_posts SET lang=@lang, slug=@slug, title=@title, excerpt=@excerpt, body=@body, cover=@cover, cover_alt=@cover_alt, category=@category, status=@status, published_at=@published_at, author=@author, updated_at=datetime('now') WHERE id=@id`).run({ ...vals, id });
+    d().prepare(`UPDATE blog_posts SET lang=@lang, slug=@slug, title=@title, excerpt=@excerpt, body=@body, cover=@cover, cover_alt=@cover_alt, category=@category, status=@status, published_at=@published_at, author=@author, cta_label=@cta_label, cta_url=@cta_url, updated_at=datetime('now') WHERE id=@id`).run({ ...vals, id });
     return id;
   }
-  return d().prepare(`INSERT INTO blog_posts (lang, slug, title, excerpt, body, cover, cover_alt, category, status, published_at, author, source) VALUES (@lang,@slug,@title,@excerpt,@body,@cover,@cover_alt,@category,@status,@published_at,@author,'manual')`).run(vals).lastInsertRowid;
+  return d().prepare(`INSERT INTO blog_posts (lang, slug, title, excerpt, body, cover, cover_alt, category, status, published_at, author, cta_label, cta_url, source) VALUES (@lang,@slug,@title,@excerpt,@body,@cover,@cover_alt,@category,@status,@published_at,@author,@cta_label,@cta_url,'manual')`).run(vals).lastInsertRowid;
 }
 
 function settingsScreen(req, res, note = '') {
@@ -306,7 +355,9 @@ function settingsScreen(req, res, note = '') {
 <form class="card blog-settings" method="post" action="/admin/screen/blog/settings">
   <h2>${esc(T(L, 'Blog settings'))}</h2>
   ${i18n.languages().map((l) => `${field(`${T(L, 'Title of the blog')} (${l.toUpperCase()})`, `<input name="title_${l}" maxlength="120" value="${esc((s.titles || {})[l] || '')}" placeholder="${esc(T(l, 'Blog'))}">`)}
-  ${field(`${T(L, 'Intro of the blog')} (${l.toUpperCase()})`, `<textarea name="intro_${l}" rows="2" maxlength="400">${esc((s.intros || {})[l] || '')}</textarea>`)}`).join('')}
+  ${field(`${T(L, 'Intro of the blog')} (${l.toUpperCase()})`, `<textarea name="intro_${l}" rows="2" maxlength="400">${esc((s.intros || {})[l] || '')}</textarea>`)}
+  ${field(`${T(L, 'Title in search engines')} (${l.toUpperCase()})`, `<input name="seo_title_${l}" maxlength="120" value="${esc((s.seo_titles || {})[l] || '')}">`, T(L, 'Empty: the title of the blog'))}
+  ${field(`${T(L, 'Description in search engines')} (${l.toUpperCase()})`, `<textarea name="seo_description_${l}" rows="2" maxlength="300">${esc((s.seo_descriptions || {})[l] || '')}</textarea>`, T(L, 'Empty: the intro of the blog'))}`).join('')}
   ${field(T(L, 'Address of the blog'), `<input name="slug" maxlength="40" pattern="[a-z0-9-]+" value="${esc(s.slug)}">`, baseOf(i18n.defaultLang(), s))}
   ${field(T(L, 'Posts per page'), `<input type="number" name="per_page" min="1" max="48" value="${esc(s.per_page)}">`)}
   ${field(T(L, 'Categories'), `<textarea name="categories" rows="4">${esc(s.categories.map((c) => `${c.key} | ${c.en || ''} | ${c.nl || ''}`).join('\n'))}</textarea>`, T(L, 'One per line: key | name in English | name in Dutch'))}
@@ -323,7 +374,7 @@ module.exports = {
   id: 'blog', name: 'Blog',
   description: 'Blog: posts with a cover photo, categories and a rich text body per language, an overview with pages, RSS, a "latest posts" block and (optionally) a post on every CMS update.',
   permissions: { [PERM]: 'Write and publish blog posts' },
-  admin: [{ id: 'blog', label: 'Blog', icon: 'file', perm: PERM, order: 12, screen: '/' }],
+  admin: [{ id: 'blog', label: 'Blog', icon: 'file', perm: PERM, order: 12, group: 'Content', screen: '/' }],
   migrations: [{
     id: 'blog_001_initial', version: '1.12.0', order: 60, description: 'Blog: posts with categories, a cover photo and RSS, and a block with the latest posts',
     up(db1) {
@@ -339,6 +390,13 @@ module.exports = {
         let p = []; try { p = JSON.parse(r.permissions || '[]'); } catch {}
         if (!p.includes('*') && p.includes('pages.edit') && !p.includes(PERM)) db1.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(JSON.stringify([...p, PERM]), r.id);
       }
+    },
+  }, {
+    id: 'blog_002_cta', version: '1.12.0', order: 61, description: 'Blog: a button under a post (text and link), search in the posts, the blog in the theme’s own design',
+    up(db1) {
+      const cols = new Set(db1.prepare('PRAGMA table_info(blog_posts)').all().map((c) => c.name));
+      if (!cols.has('cta_label')) db1.exec("ALTER TABLE blog_posts ADD COLUMN cta_label TEXT NOT NULL DEFAULT ''");
+      if (!cols.has('cta_url')) db1.exec("ALTER TABLE blog_posts ADD COLUMN cta_url TEXT NOT NULL DEFAULT ''");
     },
   }],
 
@@ -370,7 +428,9 @@ module.exports = {
 
   // the blog's own styles on every page (also where the block is used), and its RSS feed on blog pages
   pageHead(ctx) {
-    return `<link rel="stylesheet" href="/site-assets/blog.css?v=${esc(config.CMS_VERSION)}">${ctx.extra && ctx.extra.feed ? `<link rel="alternate" type="application/rss+xml" href="${esc(ctx.extra.feed)}">` : ''}`;
+    let own = true;
+    try { const t = require('../../core/themes').active(); own = !(t && t.blog && t.blog.styles === false); } catch {}
+    return `${own ? `<link rel="stylesheet" href="/site-assets/blog.css?v=${esc(config.CMS_VERSION)}">` : ''}${ctx.extra && ctx.extra.feed ? `<link rel="alternate" type="application/rss+xml" href="${esc(ctx.extra.feed)}">` : ''}`;
   },
   robots: () => ['Sitemap: ' + origin() + '/blog-sitemap.xml'],
 
@@ -420,23 +480,55 @@ ${rows.map((p) => `<url><loc>${esc(o + postUrl(p, s))}</loc><lastmod>${esc(Strin
       const b = req.body || {}, s = settings(), L = uiLang(req);
       const cats = String(b.categories || '').split('\n').map((l) => l.split('|').map((x) => x.trim())).filter((x) => x[0])
         .map(([key, en, nl]) => ({ key: slugify(key).slice(0, 30), en: (en || key).slice(0, 60), nl: (nl || en || key).slice(0, 60) })).slice(0, 30);
-      const titles = {}, intros = {};
-      for (const l of i18n.languages()) { titles[l] = String(b[`title_${l}`] || '').trim().slice(0, 120); intros[l] = String(b[`intro_${l}`] || '').trim().slice(0, 400); }
-      saveSettings({ ...s, titles, intros, slug: slugify(b.slug || 'blog').slice(0, 40) || 'blog', per_page: Math.max(1, Math.min(48, parseInt(b.per_page, 10) || 9)),
+      const titles = {}, intros = {}, seoTitles = {}, seoDescs = {};
+      for (const l of i18n.languages()) {
+        titles[l] = String(b[`title_${l}`] || '').trim().slice(0, 120); intros[l] = String(b[`intro_${l}`] || '').trim().slice(0, 400);
+        seoTitles[l] = String(b[`seo_title_${l}`] || '').trim().slice(0, 120); seoDescs[l] = String(b[`seo_description_${l}`] || '').trim().slice(0, 300);
+      }
+      saveSettings({ ...s, titles, intros, seo_titles: seoTitles, seo_descriptions: seoDescs, slug: slugify(b.slug || 'blog').slice(0, 40) || 'blog', per_page: Math.max(1, Math.min(48, parseInt(b.per_page, 10) || 9)),
         categories: cats.length ? cats : s.categories, cms_posts: b.cms_posts === '1', cms_publish: b.cms_publish === '1', cms_category: String(b.cms_category || '') });
       settingsScreen(req, res, T(L, 'Saved'));
     });
     screens.get('/new', (req, res) => editScreen(req, res, { status: 'draft' }));
-    screens.post('/new', (req, res, next) => { try { const id = savePost(req, 0); res.redirect(`/admin/screen/blog/${id}?saved=1`); } catch (e) { next(e); } });
+    screens.post('/new', (req, res, next) => { try { const id = savePost(req, 0); events.changed('blog', id, 'saved'); res.redirect(`/admin/screen/blog/${id}?saved=1`); } catch (e) { next(e); } });
     screens.get('/:id', (req, res) => {
       const p = row(d().prepare('SELECT * FROM blog_posts WHERE id = ?').get(+req.params.id || 0));
       if (!p) return res.screen(`<div class="card"><p>${esc(T(uiLang(req), 'Not found'))}</p></div>`, { status: 404 });
       editScreen(req, res, p, req.query.saved ? T(uiLang(req), 'Saved') : '');
     });
-    screens.post('/:id', (req, res, next) => { try { const id = +req.params.id || 0; if (!d().prepare('SELECT 1 FROM blog_posts WHERE id = ?').get(id)) return next(); savePost(req, id); res.redirect(`/admin/screen/blog/${id}?saved=1`); } catch (e) { next(e); } });
-    screens.post('/:id/delete', (req, res) => { d().prepare('DELETE FROM blog_posts WHERE id = ?').run(+req.params.id || 0); res.redirect('/admin/screen/blog/'); });
+    screens.post('/:id', (req, res, next) => { try { const id = +req.params.id || 0; if (!d().prepare('SELECT 1 FROM blog_posts WHERE id = ?').get(id)) return next(); savePost(req, id); events.changed('blog', id, 'saved'); res.redirect(`/admin/screen/blog/${id}?saved=1`); } catch (e) { next(e); } });
+    screens.post('/:id/delete', (req, res) => { d().prepare('DELETE FROM blog_posts WHERE id = ?').run(+req.params.id || 0); events.changed('blog', +req.params.id || 0, 'deleted'); res.redirect('/admin/screen/blog/'); });
   },
 
-  // for tests and other modules
+  // other modules (a site's own sitemap or search, a site that brings posts it had): the published posts and their addresses
+  posts: {
+    published: (lang = i18n.defaultLang()) => published(lang).map((p) => view(p, lang)),
+    url: (p) => postUrl(row(p)),
+    settings: () => settings(),
+    saveSettings: (next) => saveSettings({ ...settings(), ...next }),
+    /** Posts a site had elsewhere, taken over once: { slug, title, excerpt, body, cover, cover_alt, author, status, published_at, cta_label, cta_url, source_ref, lang? }.
+     *  A post with the same source and source_ref, or the same address, is left alone. → the number added. */
+    adopt(list, source = 'import') {
+      let n = 0;
+      d().transaction(() => {
+        for (const x of list || []) {
+          const lang = i18n.languages().includes(x.lang) ? x.lang : i18n.defaultLang();
+          const slug = slugify(x.slug || x.title);
+          if (x.source_ref && d().prepare('SELECT 1 FROM blog_posts WHERE source = ? AND source_ref = ?').get(source, String(x.source_ref))) continue;
+          if (d().prepare('SELECT 1 FROM blog_posts WHERE lang = ? AND slug = ?').get(lang, slug)) continue;
+          const cover = String(x.cover || '').trim(), ctaUrl = String(x.cta_url || '').trim(), ctaLabel = String(x.cta_label || '').trim();
+          d().prepare(`INSERT INTO blog_posts (lang, slug, title, excerpt, body, cover, cover_alt, category, status, published_at, author, cta_label, cta_url, source, source_ref, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?, datetime('now')),COALESCE(?, datetime('now')))`).run(lang, slug, String(x.title || slug).slice(0, 200), String(x.excerpt || '').slice(0, 400),
+            cleanBody(x.body), IMG_SRC.test(cover) ? cover : '', String(x.cover_alt || '').slice(0, 200), String(x.category || ''), x.status === 'published' ? 'published' : 'draft', x.published_at || null,
+            String(x.author || '').slice(0, 120), ctaLabel && CTA_URL.test(ctaUrl) ? ctaLabel.slice(0, 80) : '', ctaLabel && CTA_URL.test(ctaUrl) ? ctaUrl.slice(0, 300) : '', source, String(x.source_ref || ''),
+            x.created_at || null, x.updated_at || null);
+          n++;
+        }
+      })();
+      if (n) events.changed('blog', null, 'adopted');
+      return n;
+    },
+  },
+  // for tests
   _test: { cleanBody, slugify, cmsUpdatePost, settings },
 };

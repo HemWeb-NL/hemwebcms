@@ -90,3 +90,27 @@ test('the cleaner keeps text, links, lists and images of the site, nothing else'
   assert.equal(slugify('Wat is er nieuw in HemWeb CMS 1.12?'), 'wat-is-er-nieuw-in-hemweb-cms-1-12');
   assert.equal(slugify('Café & crème'), 'cafe-creme');
 });
+
+test('a button under a post (a page of the site or https only), search in the posts, the blog’s own texts for search engines', async () => {
+  const ok = await form(admin, '/admin/screen/blog/new', { title: 'Join the club', status: 'published', body: '<p>Members get more.</p>', cta_label: 'Sign up now', cta_url: '/sign-up' });
+  assert.equal(ok.status, 302, ok.text);
+  const bad = await form(admin, '/admin/screen/blog/new', { title: 'Bad button', status: 'published', body: '<p>x</p>', cta_label: 'Click', cta_url: 'javascript:alert(1)' });
+  assert.equal(bad.status, 400, 'a button to anything but a page of the site or https is refused');
+  const anon = client(srv.base);
+  const post = await anon.get('/blog/join-the-club', { Accept: 'text/html' });
+  assert.match(post.text, /<p class="blog-cta"><a class="btn btn-red" href="\/sign-up">Sign up now<\/a><\/p>/);
+  // only the label: no button
+  await form(admin, '/admin/screen/blog/new', { title: 'No link', status: 'published', body: '<p>x</p>', cta_label: 'Lonely' });
+  assert.doesNotMatch((await anon.get('/blog/no-link', { Accept: 'text/html' })).text, /blog-cta/);
+
+  const found = await admin.get('/admin/screen/blog/?q=club', { 'X-Hemweb-Screen': '1', Accept: 'text/html' });
+  assert.match(found.text, /Join the club/);
+  assert.doesNotMatch(found.text, /No link/);
+  const none = await admin.get('/admin/screen/blog/?q=%25', { 'X-Hemweb-Screen': '1', Accept: 'text/html' });
+  assert.doesNotMatch(none.text, /Join the club/, '% is searched as itself, not as a wildcard');
+
+  await form(admin, '/admin/screen/blog/settings', { title_en: 'Blog', seo_title_en: 'News from the club', seo_description_en: 'Everything about the club.', slug: 'blog', per_page: '9', categories: 'news | News | Nieuws\nprojects | Projects | Projecten\nupdates | Updates | Updates' });
+  const index = (await anon.get('/blog', { Accept: 'text/html' })).text;
+  assert.match(index, /<title>[^<]*News from the club/);
+  assert.match(index, /<meta name="description" content="Everything about the club\.">/);
+});
