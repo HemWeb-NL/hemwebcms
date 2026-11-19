@@ -1,0 +1,45 @@
+/* Live chat widget (module: support). Neutral styles that sit on top of any theme; uses the theme's
+   accent via --accent / --red when present, with a safe fallback. */
+.hw-chat { position: fixed; right: max(1rem, env(safe-area-inset-right)); bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 2147483000; font-family: inherit; }
+.hw-chat *, .hw-chat *::before, .hw-chat *::after { box-sizing: border-box; }
+.hw-chat__btn { width: 3.5rem; height: 3.5rem; border: 0; border-radius: 50%; background: var(--accent, var(--red, #e10600)); color: #fff; cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.25); display: grid; place-items: center; transition: transform .15s ease; }
+.hw-chat__btn:hover { transform: scale(1.06); }
+.hw-chat.is-open .hw-chat__btn { display: none; }
+
+.hw-chat__panel { width: min(23rem, calc(100vw - 2rem)); height: min(32rem, calc(100vh - 2rem)); background: #fff; color: #1a1a1a; border-radius: 1rem; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0,0,0,.28); }
+.hw-chat__head { display: flex; align-items: center; gap: .5rem; padding: .85rem 1rem; background: var(--accent, var(--red, #e10600)); color: #fff; }
+.hw-chat__title { font-weight: 700; }
+.hw-chat__status { font-size: .8rem; opacity: .95; margin-left: auto; white-space: nowrap; }
+.hw-chat__x { margin-left: .25rem; background: transparent; border: 0; color: #fff; font-size: 1.4rem; line-height: 1; cursor: pointer; padding: 0 .25rem; }
+.hw-chat__mute { background: transparent; border: 0; color: #fff; font-size: 1rem; line-height: 1; cursor: pointer; padding: 0 .15rem; opacity: .9; }
+.hw-chat__mute:hover { opacity: 1; }
+
+.hw-chat__log { flex: 1; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .6rem; background: #f6f6f5; }
+.hw-m { max-width: 85%; }
+.hw-m p { margin: 0; padding: .55rem .8rem; border-radius: .9rem; line-height: 1.4; font-size: .95rem; word-wrap: break-word; }
+.hw-m__who { display: block; font-size: .72rem; opacity: .6; margin: 0 0 .15rem .2rem; }
+.hw-m--visitor { align-self: flex-end; }
+.hw-m--visitor p { background: var(--accent, var(--red, #e10600)); color: #fff; border-bottom-right-radius: .25rem; }
+.hw-m--ai p, .hw-m--agent p { background: #fff; border: 1px solid #e6e6e4; border-bottom-left-radius: .25rem; }
+.hw-m--agent p { border-color: #cfe3ff; background: #f3f8ff; }
+.hw-m--system p { background: transparent; border: 0; color: #777; font-size: .85rem; text-align: center; padding: .25rem; }
+.hw-m--system { max-width: 100%; align-self: center; }
+.hw-typing p { color: #999; letter-spacing: .1em; }
+
+.hw-chat__tools { padding: .35rem 1rem 0; background: #f6f6f5; }
+.hw-chat__human { background: transparent; border: 0; color: var(--accent, var(--red, #c70500)); font-size: .82rem; cursor: pointer; text-decoration: underline; padding: .2rem 0; }
+.hw-chat__foot { display: flex; gap: .5rem; padding: .6rem; background: #fff; border-top: 1px solid #ececec; align-items: end; }
+.hw-chat__foot textarea { flex: 1; resize: none; max-height: 6rem; border: 1px solid #d9d9d9; border-radius: .7rem; padding: .55rem .7rem; font: inherit; font-size: .95rem; line-height: 1.3; color: inherit; background: #fff; }
+.hw-chat__foot textarea:focus { outline: none; border-color: var(--accent, var(--red, #e10600)); box-shadow: 0 0 0 3px rgba(225,6,0,.15); }
+.hw-chat__foot button { flex: 0 0 auto; width: 2.5rem; height: 2.5rem; border: 0; border-radius: 50%; background: var(--accent, var(--red, #e10600)); color: #fff; font-size: 1.1rem; cursor: pointer; }
+
+@media (prefers-color-scheme: dark) {
+  .hw-chat__panel { background: #1c1d20; color: #ececec; }
+  .hw-chat__log { background: #141518; }
+  .hw-m--ai p, .hw-m--agent p { background: #26282c; border-color: #33353a; color: #ececec; }
+  .hw-m--agent p { background: #1e2733; border-color: #2b3a4d; }
+  .hw-chat__foot { background: #1c1d20; border-color: #2a2b2f; }
+  .hw-chat__foot textarea { background: #26282c; border-color: #35373c; color: #ececec; }
+  .hw-m--system p { color: #9a9a9a; }
+}
+@media (max-width: 30rem) { .hw-chat__panel { width: calc(100vw - 1.5rem); height: calc(100vh - 5rem); } }

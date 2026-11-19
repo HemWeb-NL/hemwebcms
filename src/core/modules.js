@@ -60,6 +60,7 @@ const builtIn = [
   require('../modules/forms'),
   require('../modules/newsletter'),
   require('../modules/blog'),
+  require('../modules/support'),
   require('../modules/analytics'),
   require('../modules/shop'),
   require('../modules/hemweb'),
