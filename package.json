@@ -13,6 +13,7 @@
     "test:dist": "HEMWEB_TEST_TARGET=dist node --test --test-concurrency=3 \"test/*.test.js\""
   },
   "dependencies": {
+    "acme-client": "^5.4.0",
     "better-sqlite3": "^13.2.0",
     "compression": "^1.8.2",
     "esbuild": "^0.28.2",

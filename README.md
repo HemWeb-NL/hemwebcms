@@ -57,9 +57,25 @@ See `.env.example`. The important ones:
 | `PASSWORD_SALT` | Optional: the site's salt for the browser-side password hash (32–128 hex characters). Used once, when the site has no salt yet (otherwise a random one is made and kept in the database). HemWeb gives every site its own salt and pepper, shared by its live, test and develop copies |
 | `SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS` | Idle timeout (120) and absolute session lifetime (24) |
 | `SESSION_IP_BINDING` | `subnet` (default), `strict` or `off` |
-| `TRUST_PROXY` | Set when running behind nginx, IIS or a Cloudflare tunnel |
+| `TRUST_PROXY` | Set when running behind nginx, IIS or a Cloudflare tunnel (or see *HTTPS of its own* below) |
 
 SMTP, Mollie, Google / Microsoft / Apple / Firebase sign-in and Google Analytics are all configured in the CMS itself.
+
+### HTTPS of its own (`HTTPS=on`)
+
+A site that answers the internet itself, without nginx, IIS, Caddy or a Cloudflare tunnel in front, can have the CMS serve HTTPS (`src/core/https.js`, started by `server.js`):
+
+| Setting | Purpose |
+|---|---|
+| `HTTPS=on` | Switch it on (off by default: plain HTTP on `PORT`) |
+| `HTTPS_PORT`, `HTTP_PORT` | The TLS listener (443) and plain HTTP beside it (80; `off` for none). Plain HTTP answers Let's Encrypt's challenges, redirects (308) every name that has a certificate and serves a name that has none yet |
+| `HTTPS_DOMAINS` | Names for one Let's Encrypt certificate, e.g. `example.com,www.example.com` |
+| `ACME_AGREE=1`, `ACME_EMAIL` | Accept the Let's Encrypt subscriber agreement (without it nothing is ordered) and the account's contact |
+| `ACME_STAGING`, `ACME_DIRECTORY_URL`, `ACME_RENEW_DAYS`, `ACME_AUTO_RENEW` | The staging CA or another ACME CA, renew below 30 days, `off` for no ordering by the server |
+| `ACME_DIR` | Account and certificate (default `data/https/acme`: `accounts/acme-client.json`, `live/<first name>/privkey.pem` + `fullchain.pem`) |
+| `HTTPS_CERT_DIR` | Certificates of your own (default `data/https/certs`): every `.crt`/`.pem` with a `.key` of the same name, used for the names in it, e.g. a self-signed certificate pinned with DANE |
+
+The certificate is chosen per name (SNI) and read again when its file changes, so a renewal needs no restart. Ordering and renewing run in the server a few seconds after the start and every twelve hours, only when the certificate is due. Tests: `test/https.test.js`.
 
 ## What's in it
 

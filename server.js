@@ -7,7 +7,9 @@ require('./src/modules/hemweb/publish').applyPending();
 require('./src/core/updater').applyPending();
 // packages an update changed are installed now, before anything loads them (src/core/preflight.js)
 require('./src/core/preflight').run(undefined, { root: __dirname });
-require('./src/app').start().catch((e) => {
+// HTTPS of its own when the site's .env says HTTPS=on (src/core/https.js): Let's Encrypt and own certificates, plain
+// HTTP beside it for the challenges and the redirect. Off: plain HTTP on PORT, for a proxy or tunnel in front.
+require('./src/app').start({ serve: (app) => require('./src/core/https').serve(app) }).catch((e) => {
   console.error('\n[hemweb] Could not start:', e.message, '\n');
   process.exit(1);
 });
