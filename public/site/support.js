@@ -181,7 +181,7 @@
     if (!el) { el = bubble('visitor', text); el.classList.add('is-sending'); log.insertBefore(el, typingEl.parentNode === log ? typingEl : null); scroll(); ping('out'); }
     pendingText[text] = true; S.sending++;
     ensureThread().then(function () {
-      return api('message', { thread: S.thread, token: S.token, text: text });
+      return api('message', { thread: S.thread, token: S.token, text: text, lang: CFG.lang || document.documentElement.lang || '' });
     }).then(function (r) {
       S.sending--; delete pendingText[text];
       if (r._status === 403) { forget(); return send(text, el); }
