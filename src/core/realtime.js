@@ -14,6 +14,9 @@
  * Form documents share unsaved form values live; the Save button stores them (REST), after
  * which every viewer is reset to the stored values. Secret fields are never shared.
  */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const ops = require('./ops');
 const rbac = require('./rbac');
 const security = require('./security');
@@ -139,10 +142,40 @@ const api = {
   get io() { return io; },
 };
 
+// The socket.io browser client (/socket.io/socket.io.min.js: the admin, sites with live chat or live updates). socket.io
+// serves it with a source map, from which the browser's developer tools rebuild socket.io's own source folders. It is
+// served here instead, from the same package (so always the server's version), without the map line; the maps are 404.
+// It sits in front of socket.io's own request handling, which takes every /socket.io/ request.
+const CLIENT_FILE = /^\/socket\.io\/(socket\.io(?:\.esm|\.msgpack)?(?:\.min)?\.js)(\.map)?$/;
+function serveClientWithoutMaps(server) {
+  const dir = path.join(path.dirname(require.resolve('socket.io')), '..', 'client-dist');
+  const cache = new Map();
+  const earlier = server.listeners('request').slice();
+  server.removeAllListeners('request');
+  server.on('request', (req, res) => {
+    const m = CLIENT_FILE.exec(String(req.url || '').split('?')[0]);
+    if (!m || !['GET', 'HEAD'].includes(req.method)) { for (const l of earlier) l.call(server, req, res); return; }
+    if (m[2]) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' }); return res.end('Not found'); }
+    let c = cache.get(m[1]);
+    if (!c) {
+      let text;
+      try { text = fs.readFileSync(path.join(dir, m[1]), 'utf8'); } catch { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Not found'); }
+      const body = Buffer.from(text.replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, '\n'));
+      c = { body, etag: '"' + crypto.createHash('sha1').update(body).digest('hex').slice(0, 20) + '"' };
+      cache.set(m[1], c);
+    }
+    if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, { ETag: c.etag }); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Content-Length': c.body.length, ETag: c.etag,
+      'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    res.end(req.method === 'HEAD' ? undefined : c.body);
+  });
+}
+
 function attach(server, { allowedOrigins = [], trust = null } = {}) {
   const proxyaddr = require('proxy-addr');
   const { Server } = require('socket.io');
-  io = new Server(server, { serveClient: true, maxHttpBufferSize: MAX_OP_BYTES * 2, cors: { origin: false } });
+  io = new Server(server, { serveClient: false, maxHttpBufferSize: MAX_OP_BYTES * 2, cors: { origin: false } });
+  serveClientWithoutMaps(server);
 
   // Authentication: the admin session cookie. Cross-site websocket hijacking is blocked by the origin check.
   io.use((socket, next) => {

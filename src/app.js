@@ -68,6 +68,9 @@ function cspHeader(req) {
 function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  // no source maps on a site: from a .map the browser's developer tools rebuild the original source files of the
+  // admin, the themes, the modules and the apps they run. Before everything else, so module apps get it too.
+  app.use((req, res, next) => (/\.map$/i.test(req.path) ? res.status(404).type('text/plain').send('Not found') : next()));
   // gzip for pages, styles, scripts and JSON (a dependency; an install without it still starts)
   try { app.use(require('compression')()); } catch { console.warn('[cms] The "compression" package is missing (run npm install): responses are sent uncompressed.'); }
   // browser JavaScript goes out minified and obfuscated (src/core/obfuscate.js; HEMWEB_OBFUSCATE=off turns it off)
