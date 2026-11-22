@@ -70,6 +70,35 @@ function shopPlan(plan) {
   return s;
 }
 
+// the end of the wizard for a site that set itself up: the account is made already; the details the owner filled in
+// go into the site's own settings (nothing else there changes), and the mail
+function finishOwn(s, name, publicUrl, email, mailIn) {
+  const cur = db.getSetting('site', {}) || {};
+  const text = (v, n) => String(v || '').slice(0, n);
+  db.setSetting('site', { ...cur, name: name || cur.name, tagline: s.tagline !== undefined ? text(s.tagline, 300) : cur.tagline,
+    email: s.email !== undefined ? text(s.email, 200) : cur.email, phone: s.phone !== undefined ? text(s.phone, 60) : cur.phone,
+    address: s.address !== undefined ? text(s.address, 300) : cur.address, public_url: publicUrl || cur.public_url || '' });
+  const local = hemweb.managed() && !(mailIn && mailIn.transport === 'smtp' && mailIn.host) ? hemweb.smtpFromEnv() : null;
+  const m = local ? { transport: 'smtp', ...local, from_name: name, admin_email: email } : (mailIn || {});
+  const curMail = db.getSetting('mail', {}) || {};
+  if (m.transport === 'smtp' && m.host) {
+    db.setSetting('mail', { ...curMail, transport: 'smtp', host: String(m.host).slice(0, 200), port: parseInt(m.port, 10) || 587, security: ['tls', 'starttls', 'none'].includes(m.security) ? m.security : 'starttls',
+      user: String(m.user || '').slice(0, 200), pass: m.pass ? security.encrypt(String(m.pass)) : '', from_name: String(m.from_name || name).slice(0, 200),
+      from_email: emailOk(m.from_email) ? m.from_email : '', admin_email: emailOk(m.admin_email) ? m.admin_email : email });
+  } else db.setSetting('mail', { ...curMail, transport: curMail.transport || 'log', admin_email: curMail.admin_email || email, from_name: curMail.from_name || name });
+  db.setSetting('setup_complete', { at: new Date().toISOString(), version: config.CMS_VERSION, own_site: true });
+}
+
+// A site that set itself up before anyone signed in: a site project whose own module chose its theme (the Mo Pai
+// Archive's module sets theme "mopai", its menus, pages and modules on the first start). The wizard then only makes
+// the administrator (and the mail settings): the look, the modules, the pages and the shop stay as the site made them.
+function ownSite() {
+  const s = db.getSetting('site', null);
+  if (!s || !s.theme || s.theme === 'hemweb') return null;
+  if (!themes.list().some((t) => t.id === s.theme)) return null;
+  return { theme: s.theme, name: s.name || '', tagline: s.tagline || '', language: s.language || 'en', public_url: s.public_url || '', email: s.email || '', phone: s.phone || '', address: s.address || '' };
+}
+
 module.exports = {
   id: 'setup', name: 'Setup wizard', core: true,
   description: 'Guides the first administrator through the installation.',
@@ -88,6 +117,8 @@ module.exports = {
         default_preset: t.defaultPreset,
         modules: modules.info().filter(m => !m.core).map(m => ({ id: m.id, name: m.name, description: m.description })),
         hemweb: hemweb.wizardInfo(),
+        // the site set itself up already (its own theme): the wizard asks only for the account and the mail
+        site: ownSite(),
         // a webshop: how customers pay, how orders get to them, and dropshipping suppliers
         shop: shopInfo(),
         dropship: (() => { try { return require('../dropship').providerInfo(); } catch { return []; } })(),
@@ -122,9 +153,11 @@ module.exports = {
         if (boxes.length) await mailboxes.create(boxes);
 
         const d = db.get();
+        const own = ownSite();
         d.transaction(() => {
           const role = d.prepare(`SELECT id FROM roles WHERE permissions LIKE '%"*"%' ORDER BY system DESC, id LIMIT 1`).get();
           d.prepare('INSERT INTO users (email, name, role_id, pass_hash, pass_salt) VALUES (?,?,?,?,?)').run(email, String(a.name || '').slice(0, 100), role.id, h.pass_hash, h.pass_salt);
+          if (own) { finishOwn(s, name, publicUrl, email, b.mail); return; }
           const siteLang = ['en', 'nl', 'de'].includes(s.language) ? s.language : 'en';
           if (b.content === 'example' && d.prepare('SELECT COUNT(*) c FROM pages').get().c === 0) require('../../seed').run(() => {}, siteLang);
           require('../../seed').localize(siteLang);

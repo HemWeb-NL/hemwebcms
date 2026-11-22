@@ -67,8 +67,10 @@
   }
 
   var managed = function () { return !!(info && info.hemweb && info.hemweb.managed); };
+  // a site that set itself up (a site project with its own theme): only the account, the site's details and the mail
+  var ownSite = function () { return !!(info && info.site); };
   var aiOffered = function () { return managed() && !!info.hemweb.chat; };
-  var ai = function () { return aiOffered() && S.mode === 'ai'; };
+  var ai = function () { return aiOffered() && !ownSite() && S.mode === 'ai'; };
   var manualOnly = function () { return !ai(); };
   var isShop = function () { return manualOnly() && S.kind === 'shop'; };
   var dropshipping = function () { return isShop() && S.shopKind !== 'stock' && !!(info.dropship && info.dropship.length); };
@@ -135,7 +137,7 @@
       },
       sum: function () { return esc(boxList().join(', ')); } },
 
-    { id: 'kind', title: 'What kind of website?', lead: function () { return 'We switch on what it needs. You can add more later.'; }, body: function () {
+    { id: 'kind', when: function () { return !ownSite(); }, title: 'What kind of website?', lead: function () { return 'We switch on what it needs. You can add more later.'; }, body: function () {
         return '<div class="picks">' + card('kind', 'blog', S.kind === 'blog', 'A blog', 'Posts with photos and categories, an RSS feed and a newsletter sign-up.', 'blog') +
           card('kind', 'info', S.kind === 'info', 'An informative site', 'Pages about you and your services, a contact form, a map and FAQ.', 'info') +
           card('kind', 'shop', S.kind === 'shop', 'A webshop', 'Products, a checkout with online payments, delivery and customer accounts.', 'shop') + '</div>';
@@ -143,7 +145,7 @@
       check: function () { if (!S.kind) return Promise.reject(new Error('Choose what kind of website you want')); applyKind(); return Promise.resolve(); },
       sum: function () { return { blog: 'Blog', info: 'Informative site', shop: 'Webshop' }[S.kind] || ''; } },
 
-    { id: 'mode', title: 'How do you want to set up?', when: aiOffered, body: function () {
+    { id: 'mode', title: 'How do you want to set up?', when: function () { return aiOffered() && !ownSite(); }, body: function () {
         var nl = S.site.language === 'nl';
         var opt = function (id, title, text) {
           return '<button type="button" class="mode-card' + (S.mode === id ? ' is-on' : '') + '" data-mode="' + id + '" aria-pressed="' + (S.mode === id) + '"><b>' + esc(title) + '</b><span>' + esc(text) + '</span></button>';
@@ -234,7 +236,7 @@
       },
       sum: function () { var l = on(S.pay).map(function (id) { return nameOf(info.shop.payments, id); }); return l.length ? esc(l.join(', ')) : 'Later'; } },
 
-    { id: 'theme', when: manualOnly, title: 'Choose a look', body: function () {
+    { id: 'theme', when: function () { return manualOnly() && !ownSite(); }, title: 'Choose a look', body: function () {
         var styles = ['All', 'Light', 'Cool', 'Warm', 'Dark'];
         var list = info.presets.filter(function (p) { return filter === 'All' || p.traits.mode === filter.toLowerCase(); });
         return '<p class="muted small" style="margin-top:0">50 themes in the same family. You can switch at any time under Themes, with a live preview of your own pages.</p><div class="tabs">' + styles.map(function (s) { return '<button type="button" class="' + (s === filter ? 'on' : '') + '" data-filter="' + esc(s) + '">' + esc(s) + '</button>'; }).join('') + '</div>' +
@@ -242,12 +244,12 @@
       },
       check: function () { return Promise.resolve(); },
       sum: function () { var p = info.presets.find(function (x) { return x.id === S.theme_preset; }); return p ? esc(p.name) : ''; } },
-    { id: 'content', when: manualOnly, title: 'Start with', body: function () {
+    { id: 'content', when: function () { return manualOnly() && !ownSite(); }, title: 'Start with', body: function () {
         return '<div class="choices">' + choice('content', 'example', S.content, 'Example pages', 'Pages with subpages, a menu, a footer and FAQ' + (S.kind === 'shop' ? ', and a shop with three products' : '') + '. Replace the text with your own.') +
           choice('content', 'empty', S.content, 'Empty website', 'Only a home page, a contact page, a menu and a footer. Build the rest yourself.') + '</div>';
       },
       check: function () { return Promise.resolve(); }, sum: function () { return S.content === 'example' ? 'Example pages' : 'Empty website'; } },
-    { id: 'features', when: manualOnly, title: 'Features', lead: function () { return 'Already set from your choices; switch extra features on or off.'; }, body: function () {
+    { id: 'features', when: function () { return manualOnly() && !ownSite(); }, title: 'Features', lead: function () { return 'Already set from your choices; switch extra features on or off.'; }, body: function () {
         return '<div class="stack">' + info.modules.map(function (m) {
           return '<label class="switch-row"><span class="grow"><b>' + esc(m.name) + '</b><small>' + esc(m.description) + '</small></span><span class="switch"><input type="checkbox" data-mod="' + esc(m.id) + '"' + (S.modules[m.id] !== false ? ' checked' : '') + '></span></label>';
         }).join('') + '<p class="muted small">Pages, navigation, fixed blocks, media, users and roles, search and sitemaps, and live collaboration are always included.</p></div>';
@@ -262,7 +264,7 @@
       },
       check: function () { if (S.mail.transport === 'smtp' && !/^[a-z0-9.-]+$/i.test(S.mail.host)) return Promise.reject(new Error('Enter the SMTP server name')); return Promise.resolve(); },
       sum: function () { return S.mail.transport === 'smtp' ? 'SMTP via ' + esc(S.mail.host) : 'Later'; } },
-    { id: 'analytics', title: 'Statistics', optional: true, when: function () { return !ai() && S.modules.analytics !== false; }, body: function () {
+    { id: 'analytics', title: 'Statistics', optional: true, when: function () { return !ai() && !ownSite() && S.modules.analytics !== false; }, body: function () {
         return '<label class="switch-row"><span class="grow"><b>Built-in statistics</b><small>Cookieless and privacy friendly: no consent banner needed.</small></span><span class="switch"><input type="checkbox" data-s="analytics.builtin"' + (S.analytics.builtin ? ' checked' : '') + '></span></label>' +
           '<div class="form-grid" style="margin-top:1rem">' + field('Google Analytics 4 measurement ID (optional)', 'analytics.ga_id', S.analytics.ga_id, { ph: 'G-XXXXXXXXXX', full: true, hint: 'Google Analytics only loads after a visitor accepts it in the cookie banner.' }) + '</div>';
       },
@@ -487,6 +489,8 @@
   App.showSetup = function (status) {
     info = status;
     S.theme_preset = S.theme_preset || status.default_preset;
+    // the site set itself up: its details are the starting point, and nothing else about it is asked
+    if (status.site) ['name', 'tagline', 'language', 'public_url', 'email', 'phone', 'address'].forEach(function (k) { if (status.site[k]) S.site[k] = status.site[k]; });
     if (/(?:^|[#&])setup-code=/.test(location.hash)) history.replaceState(null, '', location.pathname);   // a welcome link from before
     if (managed()) {
       var h = info.hemweb;
