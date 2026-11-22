@@ -26,7 +26,7 @@ const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } cat
 const write = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 2)); };
 
 /** An install of the packages in `folder` at the next start (one per folder; the newest wins). */
-function queue({ dir: folder, args = ['install', '--no-audit', '--no-fund'], by = '', reason = '' }) {
+function queue({ dir: folder, args = ['install', '--ignore-scripts', '--no-audit', '--no-fund'], by = '', reason = '' }) {
   const list = (read(file('pending.json')) || []).filter((x) => path.resolve(x.dir) !== path.resolve(folder));
   list.push({ dir: path.resolve(folder), args, by, reason, at: new Date().toISOString() });
   write(file('pending.json'), list);
@@ -74,7 +74,7 @@ function run(log = console.log, { root } = {}) {
     if (miss.length && !(tried && tried.missing && tried.missing.join() === miss.join() && Date.now() - Date.parse(tried.at) < 864e5)) {
       write(file('auto.json'), { at: new Date().toISOString(), missing: miss });
       log(`[packages] ${miss.join(', ')} ${miss.length === 1 ? 'is' : 'are'} missing (package.json changed without npm install): installing`);
-      const args = ['install', '--omit=dev', '--no-audit', '--no-fund'];
+      const args = ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'];
       const r = npm(root, args);
       const still = missing(root);
       results.push({ dir: root, args, by: 'start', reason: 'missing packages: ' + miss.join(', '), code: r.code, out: r.out.slice(-20000) });

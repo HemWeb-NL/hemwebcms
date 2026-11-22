@@ -91,7 +91,7 @@ async function npmInstall(dir, live, log) {
       : 'The packages for the tests (devDependencies) are not installed here: npm adds them, on a copy of the installed packages.\n');
     fs.cpSync(mods, here, { recursive: true, verbatimSymlinks: true });
   }
-  return npm(['install', '--include=dev', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
+  return npm(['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
 }
 // ---------- the console: what CI does, step by step, with the output of git, npm and the tests ----------
 // { started, finished, by, status, sections: [{ title, status (running/ok/fail/skip), started, ms, text }] }
@@ -197,7 +197,7 @@ async function packages(dir, live, { node, fresh }, log) {
   const read = (d, f) => { try { return fs.readFileSync(path.join(d, f), 'utf8'); } catch { return null; } };
   if ((fresh && ['package.json', 'package-lock.json'].some((f) => read(dir, f) !== read(live, f))) || devMissing(dir)) {
     log('The packages changed (or the ones for the tests are missing): npm installs what is needed\n');
-    const r = await require('../security/npm').npm(['install', '--include=dev', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
+    const r = await require('../security/npm').npm(['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
     if (r.code !== 0) throw new Error('Installing the packages failed:\n' + r.out.slice(-1500));
   }
   await rt.rebuild(node, dir, log);

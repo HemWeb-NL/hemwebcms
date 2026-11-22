@@ -141,7 +141,7 @@ function backup(s) {
 async function restore(s, dir) {
   add(`Putting the previous package files back for ${s.name}\n`);
   for (const f of ['package.json', 'package-lock.json']) if (fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(dir, f), path.join(s.dir, f));
-  await npm(s.id === 'site' ? ['install', '--no-audit', '--no-fund'] : s.id === 'cms' ? ['install', '--omit=dev', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], s.dir, 15 * 60e3, add);
+  await npm(s.id === 'site' ? ['install', '--ignore-scripts', '--no-audit', '--no-fund'] : s.id === 'cms' ? ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'] : ['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], s.dir, 15 * 60e3, add);
 }
 async function auditCount(s) {
   const r = await npm(['audit', '--omit=dev', '--json'], s.dir, 4 * 60e3);

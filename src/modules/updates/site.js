@@ -110,7 +110,7 @@ const finish = (state, result, error) => {
   if (io) io.to('admins').emit('update:done', { state, site: true });
 };
 const depsChanged = (a, b) => (gitSync(['diff', '--name-only', a, b]) || '').split('\n').some((f) => /^(package\.json|package-lock\.json|npm-shrinkwrap\.json)$/.test(f.trim()));
-const queueInstall = (by, reason) => require('../../core/preflight').queue({ dir: ROOT(), args: ['install', '--no-audit', '--no-fund'], by, reason });
+const queueInstall = (by, reason) => require('../../core/preflight').queue({ dir: ROOT(), args: ['install', '--ignore-scripts', '--no-audit', '--no-fund'], by, reason });
 const restartLater = (by) => { job.restarting = true; setTimeout(() => require('../security/maintenance').restartServer(by), 1200); };
 
 // sha: exactly this commit of the branch (the one continuous integration tested), else the newest
