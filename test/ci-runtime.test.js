@@ -8,7 +8,7 @@ const path = require('path');
 const { startServer, client, tmpDir, wait } = require('./helpers');
 
 const TEST = (ok) => `const { test } = require('node:test'); const assert = require('node:assert'); const path = require('path');
-test('runs with the new Node.js', () => { assert.equal(process.env.PATH.split(path.delimiter)[0], process.env.EXPECT_NODE_DIR); assert.equal(${ok ? 1 : 2}, 1); });\n`;
+test('runs with the new Node.js', () => { assert.equal(process.env.PATH.split(path.delimiter)[0], process.env.HEMWEB_TEST_EXPECT_NODE_DIR); assert.equal(${ok ? 1 : 2}, 1); });\n`;
 
 test('CI: a new Node.js is tested first, a new npm is installed and checked', async () => {
   // a stand-in for the CMS (its tests) and for the downloaded Node.js (a link to this one, in its own folder)
@@ -18,10 +18,11 @@ test('CI: a new Node.js is tested first, a new npm is installed and checked', as
   fs.writeFileSync(path.join(cms, 'test', 'node.test.js'), TEST(false));
   const nodeDir = tmpDir('rt-node'); fs.mkdirSync(nodeDir, { recursive: true });
   const nodeBin = path.join(nodeDir, process.platform === 'win32' ? 'node.exe' : 'node');
-  fs.symlinkSync(process.execPath, nodeBin);
+  // a link to this Node.js; on Windows without admin rights a symlink isn't allowed: a hard link, else a copy
+  try { fs.symlinkSync(process.execPath, nodeBin); } catch { try { fs.linkSync(process.execPath, nodeBin); } catch { fs.copyFileSync(process.execPath, nodeBin); } }
   const state = path.join(tmpDir('rt-npm'), 'npm-version');
   fs.mkdirSync(path.dirname(state), { recursive: true });
-  const srv = await startServer({ HEMWEB_TEST_NODE_LATEST: 'v99.0.0', HEMWEB_TEST_NPM_LATEST: '11.6.2', HEMWEB_CI_NODE_BIN: nodeBin, HEMWEB_CI_CMS_SOURCE: cms, EXPECT_NODE_DIR: nodeDir,
+  const srv = await startServer({ HEMWEB_TEST_NODE_LATEST: 'v99.0.0', HEMWEB_TEST_NPM_LATEST: '11.6.2', HEMWEB_CI_NODE_BIN: nodeBin, HEMWEB_CI_CMS_SOURCE: cms, HEMWEB_TEST_EXPECT_NODE_DIR: nodeDir,
     HEMWEB_NPM: path.join(__dirname, 'fixtures', 'fake-npm.js'), HEMWEB_FAKE_NPM_STATE: state });
   try {
     const admin = client(srv.base); await admin.login();

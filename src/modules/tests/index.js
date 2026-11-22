@@ -30,7 +30,19 @@ function suites() {
 const ANSI = /\x1b\[[0-9;]*m/g;
 // the variables of the running site that a module's tests must not see (its data folders, its port)
 // (HEMWEB_UPLOAD_DIR: the site's own images folder; a test must never write there)
-const SITE_ENV = ['HEMWEB_ROOT', 'DATA_DIR', 'PUBLIC_DIR', 'PORT', 'HOST', 'HEMWEB_NO_SEED', 'NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'HEMWEB_UPLOAD_DIR'];
+// Tests run with the computer's own variables only (paths, temp folders, user, locale, proxy, git and npm settings), not
+// the site's: on a live server process.env also holds everything from its .env (the HemWeb link, HEMWEB_CMS_EXTERNAL,
+// mail, secrets …), and tests that start their own CMS would then behave like that site (on hemweb.nl the CI's run of
+// the CMS tests failed 17 times: "'external' !== 'git'", "Linked to https://hemweb.nl as the live site"). What a run
+// needs from the site is passed in t.env (the CI: CMS_DIR, HEMWEB_CMS).
+const SYSTEM_ENV = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES.*|COMMONPROGRAMFILES.*|PROGRAMW6432|ALLUSERSPROFILE|PUBLIC|USER|USERNAME|USERDOMAIN|LOGNAME|SHELL|LANG|LANGUAGE|LC_[A-Z]+|TZ|OS|NUMBER_OF_PROCESSORS|PROCESSOR_[A-Z_]+|COMPUTERNAME|HTTPS?_PROXY|NO_PROXY|ALL_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|GIT_[A-Z_]+|NPM_CONFIG_[A-Z_]+|XDG_[A-Z_]+|TERM|CI|HEMWEB_TEST_[A-Z_]+)$/i;
+const testEnv = (extra = {}) => {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (SYSTEM_ENV.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(extra)) { if (v === null || v === undefined || v === '') delete env[k]; else env[k] = String(v); }
+  env.NODE_ENV = 'test';
+  return env;
+};
 function runModuleTests(m, onProgress) { return runNodeTests({ ...m.tests, name: m.name }, onProgress); }
 // node --test in a separate process: { dir, files, env, concurrency, timeout, name } → { summary, results }
 function runNodeTests(t, onProgress = () => {}) {
@@ -42,10 +54,7 @@ function runNodeTests(t, onProgress = () => {}) {
     return [p];
   });
   if (!files.length) return Promise.resolve({ summary: { total: 0, passed: 0, failed: 0, warnings: 0, skipped: 0 }, results: [], error: 'No test files found' });
-  const env = { ...process.env };
-  for (const k of SITE_ENV) delete env[k];
-  for (const [k, v] of Object.entries(t.env || {})) { if (v === null || v === undefined || v === '') delete env[k]; else env[k] = String(v); }
-  env.NODE_ENV = 'test';
+  const env = testEnv(t.env || {});
   const results = [];
   const groupOf = (file) => path.basename(file || '').replace(/(\.test)?\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
   return new Promise((resolve) => {
@@ -234,7 +243,7 @@ module.exports = {
   permissions: { [PERM]: 'Run the automated tests and the website crawler' },
   // with the packages and security as a second tab (the security module's report)
   admin: [{ id: 'tests', label: 'Tests and security', icon: 'check', perm: [PERM, 'security.view'], order: 94, group: 'Admin' }],
-  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, record, isRunning, allRunning, fraction, estimate,
+  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, testEnv, record, isRunning, allRunning, fraction, estimate,
   progress: () => running && { suite: running.suite, progress: running.progress },
   migrations: [{
     id: 'tests_001', version: '1.7.0', description: 'Tests in the CMS: results of unit tests, functional tests and the crawler',
