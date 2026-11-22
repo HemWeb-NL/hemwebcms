@@ -35,7 +35,7 @@ module.exports = {
 
 function site() {
   const root = tmpDir('site');
-  fs.symlinkSync(path.join(TARGET, 'themes'), path.join(root, 'themes'));
+  fs.symlinkSync(path.join(TARGET, 'themes'), path.join(root, 'themes'), 'junction');   // a junction: no admin rights needed on Windows
   fs.mkdirSync(path.join(root, 'modules', 'demo', 'assets'), { recursive: true });
   fs.writeFileSync(path.join(root, 'modules', 'demo', 'index.js'), MODULE);
   fs.writeFileSync(path.join(root, 'modules', 'demo', 'assets', 'admin.js'), 'window.demoLoaded = true;');
