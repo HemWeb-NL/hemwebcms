@@ -50,32 +50,48 @@ function targets() {
   if (settings().runtime) out.push('runtime');
   return out;
 }
-// the tests of the website: the module that declares them for the site folder (module.tests)
-function siteTests() {
-  const root = path.resolve(config.ROOT);
-  const m = require('../../core/modules').list().find((x) => x.tests && x.tests.dir && path.resolve(x.tests.dir) === root);
-  return m ? { ...m.tests, name: m.name, id: m.id } : { dir: root, files: ['test'], name: 'Website' };
+// the tests of the website: the module that declares them for the site folder (module.tests), else what the website's
+// package.json lists under "hemweb": { "tests": [files or folders] }, else its test folder
+function siteTests(tested = null) {
+  const root = path.resolve(config.ROOT), repo = path.resolve(site().dir());
+  const m = require('../../core/modules').list().find((x) => x.tests && x.tests.dir && [root, repo].includes(path.resolve(x.tests.dir)));
+  if (m) return { ...m.tests, name: m.name, id: m.id };
+  let declared = null;
+  // (from the version being tested: a commit that adds tests is tested with them)
+  try { declared = JSON.parse(fs.readFileSync(path.join(tested || repo, 'package.json'), 'utf8')).hemweb?.tests; } catch { /* none */ }
+  const files = [].concat(declared || []).map(String).filter((f) => f && !path.isAbsolute(f) && !f.split(/[\\/]/).includes('..'));
+  return { dir: repo, files: files.length ? files : ['test'], name: 'Website' };
 }
 
 // The packages of a commit, from the ones installed now (live: the folder of the running CMS or site). The same lock
 // file: the installed packages are used as they are (a link, nothing is installed); changed packages: a copy of the
 // installed ones, and npm installs only what changed. So native packages (better-sqlite3, sharp) are never built from
 // source here: that needs build tools (Python, a compiler) a server does not have.
+// A server installs only what runs (npm ci --omit=dev); the tests also need the devDependencies (socket.io-client, the
+// test fonts, terser …). Those are added on a copy, never in the installed folder, with --include=dev (the service
+// runs with NODE_ENV=production, which would leave them out again).
+const devMissing = (dir, mods = path.join(dir, 'node_modules')) => {
+  let pkg = {};
+  try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return false; }
+  return Object.keys(pkg.devDependencies || {}).some((n) => !fs.existsSync(path.join(mods, n, 'package.json')));
+};
 async function npmInstall(dir, live, log) {
   const { npm } = require('../security/npm');
   const mods = path.join(live, 'node_modules'), here = path.join(dir, 'node_modules');
   const read = (d, f) => { try { return fs.readFileSync(path.join(d, f), 'utf8'); } catch { return null; } };
   const same = (f) => read(dir, f) === read(live, f);
   if (fs.existsSync(mods)) {
-    if (same('package.json') && same('package-lock.json')) {
+    const changed = !(same('package.json') && same('package-lock.json')), dev = devMissing(dir, mods);
+    if (!changed && !dev) {
       fs.symlinkSync(mods, here, 'junction');
       log('The packages did not change: the installed packages are used.\n');
       return { code: 0, out: '' };
     }
-    log('The packages changed: npm installs what changed, on a copy of the installed packages.\n');
+    log(changed ? 'The packages changed: npm installs what changed, on a copy of the installed packages.\n'
+      : 'The packages for the tests (devDependencies) are not installed here: npm adds them, on a copy of the installed packages.\n');
     fs.cpSync(mods, here, { recursive: true, verbatimSymlinks: true });
   }
-  return npm(['install', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
+  return npm(['install', '--include=dev', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
 }
 // ---------- the console: what CI does, step by step, with the output of git, npm and the tests ----------
 // { started, finished, by, status, sections: [{ title, status (running/ok/fail/skip), started, ms, text }] }
@@ -179,9 +195,9 @@ async function packages(dir, live, { node, fresh }, log) {
   }
   if (fs.existsSync(path.join(live, 'node_modules'))) { log('Copying the installed packages\n'); fs.cpSync(path.join(live, 'node_modules'), path.join(dir, 'node_modules'), { recursive: true, verbatimSymlinks: true }); }
   const read = (d, f) => { try { return fs.readFileSync(path.join(d, f), 'utf8'); } catch { return null; } };
-  if (fresh && ['package.json', 'package-lock.json'].some((f) => read(dir, f) !== read(live, f))) {
-    log('The packages changed: npm installs what changed\n');
-    const r = await require('../security/npm').npm(['install', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
+  if ((fresh && ['package.json', 'package-lock.json'].some((f) => read(dir, f) !== read(live, f))) || devMissing(dir)) {
+    log('The packages changed (or the ones for the tests are missing): npm installs what is needed\n');
+    const r = await require('../security/npm').npm(['install', '--include=dev', '--no-audit', '--no-fund'], dir, 25 * 60e3, log);
     if (r.code !== 0) throw new Error('Installing the packages failed:\n' + r.out.slice(-1500));
   }
   await rt.rebuild(node, dir, log);
@@ -247,7 +263,8 @@ async function testAll(plan, by) {
           // what was downloaded is what is tested and installed (a commit pushed since the check included)
           item.sha = (await git(['rev-parse', 'HEAD'], { cwd: d })).out.trim();
           c.done('ok', `${item.sha}\n`);
-        } else if (node) {
+        } else if (node || devMissing(live)) {
+          // a new Node.js, or an installation without the packages the tests need: the tests run on a copy
           const c = section(target === 'site' ? 'Website: a copy of the installed version' : 'HemWeb CMS: a copy of the installed version');
           try { await rt.copyCode(live, d, c.log); c.done(); } catch (e) { c.done('fail', e.message + '\n'); throw e; }
         } else return live;
@@ -259,7 +276,8 @@ async function testAll(plan, by) {
       // (tests: HEMWEB_CI_CMS_SOURCE, a small stand-in for the installed CMS)
       const cmsLive = process.env.HEMWEB_CI_CMS_SOURCE || CODE_DIR;
       const cmsDir = await prep('cms', cmsLive, plan.cms);
-      const siteDir = siteOn ? await prep('site', path.resolve(config.ROOT), plan.site) : null;
+      // the website's repository (on HemWeb's own site that is not the folder the CMS runs: HEMWEB_SITE_DIR)
+      const siteDir = siteOn ? await prep('site', path.resolve(site().dir()), plan.site) : null;
       const extra = [];
       if (plan.npm) {
         at('npm', 0.18);
@@ -285,9 +303,15 @@ async function testAll(plan, by) {
           c.done(o.error || (o.summary && o.summary.failed) ? 'fail' : 'ok', summaryLine(o));
           runs.push(['CMS · ', o]);
         } else {
-          const st = siteTests();
+          const st = siteTests(siteDir);
           const c = section('Tests: website' + (plan.site ? ' {}' : '') + (plan.cms ? ' on CMS {}' : '') + (node ? ' on Node.js {}' : ''), ...[plan.site && short(plan.site.sha), plan.cms && short(plan.cms.sha), node && node.version].filter(Boolean));
-          const o = await tests.runNodeTests({ ...st, dir: siteDir, node: node && node.bin, env: { ...(st.env || {}), ...env, HEMWEB_CMS: cmsDir }, log: c.log }, part);
+          // CMS_DIR / HEMWEB_CMS: the CMS being tested, for a website whose tests start it themselves
+          let o = await tests.runNodeTests({ ...st, dir: siteDir, node: node && node.bin, env: { ...(st.env || {}), ...env, HEMWEB_CMS: cmsDir, CMS_DIR: cmsDir }, log: c.log }, part);
+          // a website without tests: nothing failed (said in the results, not counted as a failure)
+          if (o.error === 'No test files found') {
+            c.log('The website has no tests: add a test folder, or list them in its package.json under "hemweb": { "tests": [...] }.\n');
+            o = { summary: { total: 1, passed: 0, failed: 0, warnings: 0, skipped: 1 }, results: [{ group: 'Website', name: 'The website has no tests', status: 'skip', ms: 0, message: '' }] };
+          }
           c.done(o.error || (o.summary && o.summary.failed) ? 'fail' : 'ok', summaryLine(o));
           runs.push([parts.length > 1 || runCms ? 'Website · ' : '', o]);
         }

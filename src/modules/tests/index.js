@@ -47,7 +47,7 @@ function runNodeTests(t, onProgress = () => {}) {
   for (const [k, v] of Object.entries(t.env || {})) { if (v === null || v === undefined || v === '') delete env[k]; else env[k] = String(v); }
   env.NODE_ENV = 'test';
   const results = [];
-  const groupOf = (file) => path.basename(file || '').replace(/\.test\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
+  const groupOf = (file) => path.basename(file || '').replace(/(\.test)?\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
   return new Promise((resolve) => {
     // t.node: another Node.js than this one (continuous integration tests a new version with it)
     // a test that leaves something open (a server that did not stop) would keep its file, and so the whole run, from
