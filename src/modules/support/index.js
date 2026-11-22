@@ -353,8 +353,8 @@ module.exports = {
     if (!s.enabled) return '';
     const lang = ctx.lang || i18n.defaultLang();
     const cfg = { name: siteInfo().name, lang, greeting: greetingFor(lang), online: anyAgentOnline(), ai: s.ai_enabled && aiConfigured(s), collectEmail: s.collect_email };
-    return `<link rel="stylesheet" href="/site-assets/support.css?v=${esc(config.CMS_VERSION)}">` +
-      `<script type="application/json" data-support-config>${JSON.stringify(cfg).replace(/</g, '\\u003c')}</script>` +
+    // (support.js loads support.css itself: the widget's styles never block the page)
+    return `<script type="application/json" data-support-config>${JSON.stringify(cfg).replace(/</g, '\\u003c')}</script>` +
       `<script src="/site-assets/support.js?v=${esc(config.CMS_VERSION)}" defer></script>`;
   },
 

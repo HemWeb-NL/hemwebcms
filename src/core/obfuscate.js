@@ -23,6 +23,8 @@ const OPTIONS = {
 };
 const SKIP = /^\/(admin\/assets\/vendor\/|site-assets\/vendor\/|admin\/i18n\.js$|socket\.io\/)/;
 const MAX = 1.5 * 1024 * 1024;
+// stylesheets are minified on the way out as well (src/core/cssmin.js; the same switch, no extra package needed)
+const { minifyCss } = require('./cssmin');
 
 function enabled() {
   const v = String(process.env.HEMWEB_OBFUSCATE || '').toLowerCase();
@@ -68,6 +70,19 @@ function createObfuscator({ cacheDir, log = (m) => console.warn(m) } = {}) {
   };
   const run = (code, options) => new Promise((resolve, reject) => { const id = ++seq; jobs.set(id, { resolve, reject }); getWorker().postMessage({ id, code, options }); });
 
+  // the minified form of a stylesheet (a Buffer), kept per content
+  const cssMemory = new Map();
+  function minified(buf) {
+    if (buf.length > MAX) return buf;
+    const hash = crypto.createHash('sha1').update(buf).digest('hex');
+    if (!cssMemory.has(hash)) {
+      let out = buf;
+      try { out = Buffer.from(minifyCss(buf.toString('utf8'))); } catch { /* served as it is */ }
+      if (cssMemory.size > 500) cssMemory.clear();
+      cssMemory.set(hash, out);
+    }
+    return cssMemory.get(hash);
+  }
   // the obfuscated form of this code (a Buffer); the code itself when it should or cannot be obfuscated
   async function protect(buf) {
     if (!active || buf.length > MAX) return buf;
@@ -98,13 +113,16 @@ function createObfuscator({ cacheDir, log = (m) => console.warn(m) } = {}) {
   // Express middleware: catches JavaScript responses (static files, sendFile, send) and sends them obfuscated
   function middleware() {
     return (req, res, next) => {
-      if (!active || req.method !== 'GET' || SKIP.test(req.path)) return next();
-      if (/\.m?js$/i.test(req.path)) delete req.headers.range;   // no partial (original) bytes
+      if (!on || req.method !== 'GET' || SKIP.test(req.path)) return next();
+      if (/\.(m?js|css)$/i.test(req.path)) delete req.headers.range;   // no partial (original) bytes
       const write = res.write, end = res.end, chunks = [];
-      let js = null;
+      let kind = null;   // 'js' (obfuscated), 'css' (minified) or '' (passed through)
       const decide = () => {
-        if (js === null) js = !res.headersSent && res.statusCode === 200 && /javascript/i.test(String(res.getHeader('content-type') || ''));
-        return js;
+        if (kind === null) {
+          const ct = String(res.getHeader('content-type') || '');
+          kind = res.headersSent || res.statusCode !== 200 ? '' : active && /javascript/i.test(ct) ? 'js' : /text\/css/i.test(ct) ? 'css' : '';
+        }
+        return kind;
       };
       res.write = function (chunk, enc, cb) {
         if (!decide()) return write.apply(this, arguments);
@@ -118,7 +136,7 @@ function createObfuscator({ cacheDir, log = (m) => console.warn(m) } = {}) {
         if (chunk != null && typeof chunk !== 'function') chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof enc === 'string' ? enc : 'utf8'));
         res.write = write; res.end = end;
         const src = Buffer.concat(chunks);
-        protect(src).catch(() => src).then((out) => {
+        (kind === 'css' ? Promise.resolve(minified(src)) : protect(src)).catch(() => src).then((out) => {
           if (res.destroyed) return;
           res.setHeader('Content-Length', out.length);
           end.call(res, out);

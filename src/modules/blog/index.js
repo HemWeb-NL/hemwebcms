@@ -28,6 +28,15 @@ const config = require('../../core/config');
 const security = require('../../core/security');
 const migrator = require('../../core/migrator');
 const events = require('../../core/events');
+const fs = require('fs');
+const path = require('path');
+const { minifyCss } = require('../../core/cssmin');
+// the blog's styles, inlined into the page head (3 kB minified: one request less that would hold up the first paint)
+let blogCss = null;
+const inlineCss = () => {
+  if (blogCss === null) { try { blogCss = minifyCss(fs.readFileSync(path.join(config.PUBLIC_DIR, 'site', 'blog.css'), 'utf8')).replace(/<\/style/gi, '<\\/style'); } catch { blogCss = ''; } }
+  return blogCss;
+};
 
 const { esc } = security;
 const d = () => db.get();
@@ -430,7 +439,8 @@ module.exports = {
   pageHead(ctx) {
     let own = true;
     try { const t = require('../../core/themes').active(); own = !(t && t.blog && t.blog.styles === false); } catch {}
-    return `${own ? `<link rel="stylesheet" href="/site-assets/blog.css?v=${esc(config.CMS_VERSION)}">` : ''}${ctx.extra && ctx.extra.feed ? `<link rel="alternate" type="application/rss+xml" href="${esc(ctx.extra.feed)}">` : ''}`;
+    const css = own ? inlineCss() : '';
+    return `${own ? (css ? `<style data-blog-css>${css}</style>` : `<link rel="stylesheet" href="/site-assets/blog.css?v=${esc(config.CMS_VERSION)}">`) : ''}${ctx.extra && ctx.extra.feed ? `<link rel="alternate" type="application/rss+xml" href="${esc(ctx.extra.feed)}">` : ''}`;
   },
   robots: () => ['Sitemap: ' + origin() + '/blog-sitemap.xml'],
 

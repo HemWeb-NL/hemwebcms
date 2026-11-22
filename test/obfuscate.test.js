@@ -76,3 +76,24 @@ test('obfuscation: a site\'s own module files too, and HEMWEB_OBFUSCATE=off serv
   assert.equal(said, 'HELLO ANN, WELCOME TO MY SITE', 'and works the same');
   assert.equal(await run({ HEMWEB_OBFUSCATE: 'off' }), code);
 });
+
+// Stylesheets go out minified (src/core/cssmin.js) under the same switch; the blog's styles are inlined into the page
+// and the chat widget loads its own (neither holds up the first paint); a versioned file is cached for a year.
+test('stylesheets are minified, the blog styles inlined, the chat styles loaded by its script', async () => {
+  const { minifyCss } = require('../src/core/cssmin');
+  assert.equal(minifyCss('/* x */ .a :hover , .b > .c { color : red ; content: "a  ;  b /* y */"; width: calc(100% - 2px) ; }'),
+    '.a :hover,.b>.c{color :red;content:"a  ;  b /* y */";width:calc(100% - 2px)}');
+  const srv = await startServer({ HEMWEB_OBFUSCATE: 'on', HEMWEB_OBFUSCATE_WARM_MS: '60000' });
+  try {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'site', 'support.css'), 'utf8');
+    const r = await fetch(srv.base + '/site-assets/support.css');
+    const t = await r.text();
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type'), /text\/css/);
+    assert.ok(t.length < src.length * 0.9 && !/\/\*/.test(t) && !/\n/.test(t), 'support.css is minified');
+    assert.equal(Number(r.headers.get('content-length') || Buffer.byteLength(t)), Buffer.byteLength(t));
+    const page = await (await fetch(srv.base + '/')).text();
+    assert.doesNotMatch(page, /<link[^>]+blog\.css/, 'no blog.css request');
+    assert.doesNotMatch(page, /<link[^>]+support\.css/, 'no support.css request in the page');
+  } finally { await srv.stop(); }
+});

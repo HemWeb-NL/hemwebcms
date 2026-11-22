@@ -4,6 +4,8 @@
    it asks (inline) for an email address. Config: <script type="application/json" data-support-config>. */
 (function () {
   'use strict';
+  // its stylesheet comes with this script (support.css next to it, same version), so it never holds up the page itself
+  var me = document.currentScript;
   var cfgEl = document.querySelector('script[data-support-config]');
   if (!cfgEl || window.__hwChat) return;
   window.__hwChat = true;
@@ -105,6 +107,14 @@
   var badge = h('span', 'hw-chat__badge'); badge.hidden = true; var live = h('span', 'hw-chat__live'); live.hidden = true;
   fab.appendChild(badge); fab.appendChild(live);
   root.appendChild(panel); root.appendChild(fab);
+  // shown once its styles are in (never an unstyled button); also when they fail to load
+  if (!document.querySelector('link[href*="/site-assets/support.css"]') && me && me.src) {
+    root.style.visibility = 'hidden';
+    var css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = me.src.replace(/support\.js(\?[^#]*)?$/, 'support.css$1');
+    css.onload = css.onerror = function () { root.style.visibility = ''; };
+    document.head.appendChild(css);
+  }
   document.body.appendChild(root);
 
   // ---- rendering ----

@@ -32,7 +32,7 @@ test('posts: written in the admin, shown on /blog, one by one, per category, in 
   assert.match(index.text, /href="\/blog\/our-new-office"/);
   assert.match(index.text, /href="\/blog\/our-new-office-2"/);
   assert.doesNotMatch(index.text, /Secret plans/);
-  assert.match(index.text, /blog\.css/);
+  assert.match(index.text, /<style data-blog-css>\.blog-grid\{/, 'the blog styles are inlined (no request that holds up the page)');
   assert.match(index.text, /application\/rss\+xml/);
 
   const post = await anon.get('/blog/our-new-office', { Accept: 'text/html' });

@@ -110,7 +110,9 @@ function createApp() {
 
   // ---------- static assets ----------
   const pub = config.PUBLIC_DIR;
-  const longCache = { maxAge: config.PRODUCTION ? '7d' : 0, index: false };
+  // a file asked for with its version (?v=…) gets a new address whenever it changes: a year in the browser's cache
+  const longCache = { maxAge: config.PRODUCTION ? '7d' : 0, index: false,
+    setHeaders: (res) => { if (config.PRODUCTION && /[?&]v=/.test(String(res.req?.originalUrl || ''))) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } };
   app.use('/fonts', express.static(path.join(pub, 'fonts'), { maxAge: '365d', immutable: true }));
   app.get('/admin/assets/ops.js', (_req, res) => {
     const src = path.join(__dirname, 'core', 'ops.js');   // source install; the built dist serves public/admin/ops.js
