@@ -24,7 +24,7 @@ test('passwords: server refuses plaintext, stores scrypt(pepper(client hash)) wi
   const plain = await c.post('/admin/api/auth/login', { email: ADMIN.email, hash: ADMIN.password });
   assert.equal(plain.status, 401);
   await c.login();
-  const Database = require('better-sqlite3');
+  const Database = require('../src/core/sqlite');
   const db = new Database(path.join(srv.dataDir, 'cms.sqlite'), { readonly: true });
   const u = db.prepare('SELECT pass_hash, pass_salt FROM users WHERE email = ?').get(ADMIN.email);
   db.close();
@@ -132,7 +132,7 @@ test('API keys are encrypted at rest', async () => {
   assert.equal((await c.put('/admin/api/shop/settings', { test_key: key })).status, 200);
   const view = (await c.get('/admin/api/shop/settings')).json.settings;
   assert.equal(view.test_key, ''); assert.ok(view.test_key_set);
-  const Database = require('better-sqlite3');
+  const Database = require('../src/core/sqlite');
   const db = new Database(path.join(srv.dataDir, 'cms.sqlite'), { readonly: true });
   const raw = db.prepare("SELECT value FROM settings WHERE key = 'shop'").get().value;
   db.close();

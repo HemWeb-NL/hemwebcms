@@ -142,7 +142,7 @@ function applyPending(log = console.log) {
   const pendingFile = path.join(cfg.DATA_DIR, 'publish-pending.json');
   const p = read(pendingFile);
   if (!p) return null;
-  const Database = require('better-sqlite3');
+  const Database = require('../../core/sqlite');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backup = path.join(cfg.DATA_DIR, 'publish-backups', stamp);
   try {

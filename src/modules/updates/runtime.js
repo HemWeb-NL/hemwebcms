@@ -3,8 +3,8 @@
  * Node.js and npm in continuous integration (modules/updates/ci.js tests them together with the other updates):
  *
  *   Node.js   a newer LTS: its official build (nodejs.org, SHA-256 checked) is unpacked into data/ci/node/; the CMS
- *             and the website are tested in copies with their packages rebuilt for it (native packages such as
- *             better-sqlite3 get the ready-made build for that version). Only when they pass is it installed
+ *             and the website are tested in copies with their packages rebuilt for it (the database is the SQLite
+ *             built into Node, so nothing needs compiling). Only when they pass is it installed
  *             (Security → maintenance: the Windows installer, the service stops and starts again).
  *   npm       a newer npm is tried on the installed packages first, then installed and checked afterwards: when npm
  *             no longer works for the installed packages, the previous npm is put back.

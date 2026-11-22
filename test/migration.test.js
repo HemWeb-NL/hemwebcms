@@ -38,7 +38,7 @@ test('a 1.0.0 site (old content format, old roles) is backed up and migrated to 
     d.prepare("INSERT INTO settings (key, value) VALUES ('site', ?)").run(JSON.stringify({ name: 'Old site', home_page_id: home, theme: 'hemweb' }));
     d.prepare("INSERT INTO roles (name, permissions) VALUES ('Writer', '[\"content.edit\"]')").run();
   });
-  const meta0 = new (require('better-sqlite3'))(path.join(dataDir, 'cms.sqlite'), { readonly: true });
+  const meta0 = new (require('../src/core/sqlite'))(path.join(dataDir, 'cms.sqlite'), { readonly: true });
   assert.equal(meta0.prepare("SELECT value FROM meta WHERE key='cms_version'").get().value, '1.0.0');
   meta0.close();
 

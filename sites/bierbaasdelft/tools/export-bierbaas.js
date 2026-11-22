@@ -6,7 +6,7 @@
 // modules/bierbaas/import/pc4.json. The site module imports them once (modules/bierbaas/index.js).
 const fs = require('fs');
 const path = require('path');
-const Database = require(require.resolve('better-sqlite3', { paths: [process.cwd(), path.join(__dirname, '..', '..', '..')] }));
+const Database = require(path.join(__dirname, '..', '..', '..', 'src', 'core', 'sqlite'));   // the CMS's SQLite (built into Node)
 
 const from = path.resolve(process.argv[2] || path.join(__dirname, '..', '..', '..', '..', 'bierbaasdelft'));
 const out = path.join(__dirname, '..', 'modules', 'bierbaas', 'import');

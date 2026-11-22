@@ -140,7 +140,7 @@ test('analytics: cookieless counting, bots / signed-in / DNT excluded, report, G
   assert.equal(s.referrers[0].label, 'google.com'); assert.equal(s.sources[0].label, 'newsletter');
   assert.equal(s.live.count, 1);
   // no IP addresses or cookies are stored
-  const Database = require('better-sqlite3');
+  const Database = require('../src/core/sqlite');
   const db = new Database(require('path').join(srv.dataDir, 'cms.sqlite'), { readonly: true });
   const row = db.prepare('SELECT * FROM analytics_hits LIMIT 1').get(); db.close();
   assert.ok(!JSON.stringify(row).includes('127.0.0.1') && /^[0-9a-f]{16}$/.test(row.visitor));

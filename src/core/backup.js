@@ -69,7 +69,7 @@ function plan() {
 
 // a consistent copy of a database that is in use, with SQLite's online backup
 async function snapshot(file, dest) {
-  const Database = require('better-sqlite3');
+  const Database = require('./sqlite');
   const db = new Database(file, { readonly: true, fileMustExist: true });
   try { await db.backup(dest); } finally { db.close(); }
 }

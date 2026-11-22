@@ -36,7 +36,7 @@ const GUIDE = `A site module is a folder with index.js (CommonJS) that exports:
 Fields: { name, type: text|textarea|richtext|image|number|checkbox|select (options: [[value,label]])|link|page|list (fields: [...]) , label }.
 render(data, ctx): return HTML; escape with ctx.h.esc(); ctx.lang is the page language; ctx.edit is true in the editor; ctx.f('field') marks a field as editable.
 setup(ctx): ctx.app = Express router for public routes (forms, JSON, pages), ctx.api = router under /admin/api (signed-in admins; protect with ctx.rbac.requirePerm('x.y')),
-ctx.db.get() = better-sqlite3 database (create your tables with CREATE TABLE IF NOT EXISTS <id>_<name> in setup), ctx.db.getSetting/setSetting(key, value) for settings,
+ctx.db.get() = the site's SQLite database (the better-sqlite3 interface: prepare/run/get/all, transaction, exec) (create your tables with CREATE TABLE IF NOT EXISTS <id>_<name> in setup), ctx.db.getSetting/setSetting(key, value) for settings,
 ctx.io = socket.io server (use your own namespace: ctx.io.of('/<id>')), ctx.blocks.helpers.esc for escaping, ctx.render.custom(req, res, { title, html }) renders a full page in the site's theme,
 ctx.gate = middleware that answers 404 while the module is disabled. Serve browser files with ctx.app.use('/m/<id>', require('express').static(__dirname + '/public')).
 Small modules: require Node built-ins, express or socket.io; never require CMS files. Page scripts must be files (no inline <script>: the Content-Security-Policy blocks them); inline styles are fine.

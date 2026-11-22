@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
-const Database = require('better-sqlite3');
+const Database = require('../src/core/sqlite');
 const { startServer, client } = require('./helpers');
 
 function mockHemweb() {

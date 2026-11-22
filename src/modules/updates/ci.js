@@ -65,7 +65,7 @@ function siteTests(tested = null) {
 
 // The packages of a commit, from the ones installed now (live: the folder of the running CMS or site). The same lock
 // file: the installed packages are used as they are (a link, nothing is installed); changed packages: a copy of the
-// installed ones, and npm installs only what changed. So native packages (better-sqlite3, sharp) are never built from
+// installed ones, and npm installs only what changed. So packages with a platform build (esbuild, sharp) are never built from
 // source here: that needs build tools (Python, a compiler) a server does not have.
 // A server installs only what runs (npm ci --omit=dev); the tests also need the devDependencies (socket.io-client, the
 // test fonts, terser …). Those are added on a copy, never in the installed folder, with --include=dev (the service

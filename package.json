@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "acme-client": "^5.4.0",
-    "better-sqlite3": "^13.2.0",
     "compression": "^1.8.2",
     "esbuild": "^0.28.2",
     "express": "^4.22.3",
@@ -47,7 +46,7 @@
   },
   "private": true,
   "engines": {
-    "node": ">=20.9"
+    "node": ">=22.13"
   },
   "overrides": {
     "zod": "^4.6.7"

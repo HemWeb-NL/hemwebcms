@@ -52,7 +52,7 @@ test('HemWeb link: made in the admin with a link code, checked with HemWeb, key 
     assert.match((await screen()).text, new RegExp(`Linked to ${hw.url.replace(/[.]/g, '\\.')} as the test site`));
     // the key never in the screen, and encrypted in the database
     assert.doesNotMatch((await screen()).text, new RegExp(TOKEN));
-    const Database = require('better-sqlite3');
+    const Database = require('../src/core/sqlite');
     const row = new Database(require('path').join(srv.dataDir, 'cms.sqlite'), { readonly: true }).prepare("SELECT value FROM settings WHERE key = 'hemweb_link'").get();
     assert.ok(row && !row.value.includes(TOKEN) && /"token":"v1:/.test(row.value));
 

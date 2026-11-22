@@ -191,7 +191,7 @@ test('updating a 1.4 site replaces the demo address in the footer and on the con
   // the example site of 1.4 had the address typed into the footer and the contact page
   const p = (await admin.get('/admin/api/pages')).json.tree.find(x => x.path === '/contact');
   const migr = require(path.join(__dirname, '..', 'src', 'migrations')).find(m => m.id === 'core_007_contact_details');
-  const Database = require('better-sqlite3');
+  const Database = require('../src/core/sqlite');
   const tmp = path.join(require('os').tmpdir(), `hw-mig-${Date.now()}.sqlite`);
   const d = new Database(tmp);
   d.exec("CREATE TABLE fixed_blocks (id INTEGER PRIMARY KEY, key TEXT, draft TEXT, published TEXT); CREATE TABLE pages (id INTEGER PRIMARY KEY, draft TEXT, published TEXT);");

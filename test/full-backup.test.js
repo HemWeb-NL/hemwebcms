@@ -67,7 +67,7 @@ test('full backup: the data folder as a ZIP, with a consistent copy of the datab
     const dbName = find('cms.sqlite');
     assert.ok(dbName);
     const copy = path.join(tmpDir('fb-check'), 'cms.sqlite'); fs.mkdirSync(path.dirname(copy), { recursive: true }); fs.writeFileSync(copy, files[dbName]);
-    const Database = require('better-sqlite3');
+    const Database = require('../src/core/sqlite');
     const db = new Database(copy, { readonly: true });
     try { assert.match(db.prepare("SELECT value FROM settings WHERE key = 'site'").get().value, /Gemaakt voor de back-up/); } finally { db.close(); }
 

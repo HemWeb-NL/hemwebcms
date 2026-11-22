@@ -51,7 +51,7 @@ test('after the restart the CMS says whether the new Node.js runs', async () => 
   const last = (node) => ({ kind: 'node', by: 'admin', state: 'done', step: 'Handing over', error: null, started: '2026-11-17T10:00:00Z', finished: '2026-11-17T10:01:00Z', log: 'SHA-256 ok\n', result: { node, restarting: true, log: path.join(logDir, 'update.log') } });
   const plant = async (value) => {
     const srv = await startServer({}, { dataDir }); await srv.stop();
-    const Database = require('better-sqlite3');
+    const Database = require('../src/core/sqlite');
     const db = new Database(path.join(dataDir, 'cms.sqlite'));
     db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('maintenance_last', JSON.stringify(value));
     db.close();

@@ -16,7 +16,7 @@ Open `http://localhost:3000/admin`. On a fresh install the **setup wizard** star
 
 Scripted installs can skip the wizard: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` and the example site is installed automatically.
 
-`--ignore-scripts` skips better-sqlite3's build step: the package ships prebuilt binaries for Windows, Linux and macOS, and without the flag npm looks for C++ build tools (Visual Studio on Windows) even though nothing gets compiled.
+HemWeb CMS needs **Node.js 22.13 or newer** and nothing else: the database is the SQLite built into Node (`node:sqlite`, see `src/core/sqlite.js`), and the other packages with a platform part (esbuild, sharp) come ready-made. An install never compiles anything, so it never needs Python or C++ build tools.
 
 ## Installed by HemWeb
 

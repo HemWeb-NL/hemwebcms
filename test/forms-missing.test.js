@@ -4,7 +4,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const Database = require('better-sqlite3');
+const Database = require('../src/core/sqlite');
 const { startServer, client, wait, tmpDir } = require('./helpers');
 
 const tokenOf = (html, key) => (/name="_t" value="([^"]+)"/.exec(html.slice(html.indexOf(`action="/forms/${key}"`))) || [])[1];

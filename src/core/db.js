@@ -1,5 +1,5 @@
 'use strict';
-const Database = require('better-sqlite3');
+const Database = require('./sqlite');   // the SQLite built into Node (src/core/sqlite.js): nothing to compile
 const config = require('./config');
 
 let db;

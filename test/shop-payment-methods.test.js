@@ -333,7 +333,7 @@ test('finance: revenue, payment costs and commission per method and period; CSV 
   const day = new Date().toISOString().slice(0, 10);
   assert.equal((await admin.get(`/admin/api/shop/finance?mode=test&from=${day}&to=${day}`)).json.by, 'day');
   // an order from before the payment management (no recorded commission): estimated with the current rates
-  const Database = require('better-sqlite3');
+  const Database = require('../src/core/sqlite');
   const db = new Database(path.join(srv.dataDir, 'cms.sqlite'));
   const one = paid.find((o) => o.payment_option === 'paynl:ideal');
   db.prepare('UPDATE orders SET payment_cost_cents = NULL WHERE id = ?').run(one.id); db.close();

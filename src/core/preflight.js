@@ -1,7 +1,7 @@
 'use strict';
 /*
  * Package installs that wait for the next start. On Windows a running server keeps its native packages open
- * (better-sqlite3's .node file), so npm cannot replace them while the site runs ("EPERM: operation not permitted,
+ * (such as esbuild's binary), so npm cannot replace them while the site runs ("EPERM: operation not permitted,
  * unlink …"). An update that changes the packages therefore queues the install (queue()) and restarts; the next start
  * runs it here (run()), before anything that loads a package. The launcher calls run() first: server.js, or the
  * launcher of a site that is a project of its own (TheorieDelft's hemweb.js).
