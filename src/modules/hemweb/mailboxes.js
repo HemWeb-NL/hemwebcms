@@ -10,13 +10,24 @@
  *   { "action": "list" }                                                       → { "ok": true, "list": ["info@…"] }
  * "add" sets the password when the address already exists, so the wizard can be repeated safely.
  * Passwords only travel over stdin, never on a command line. SITE_DOMAIN is the domain the addresses belong to.
+ * Without MAILBOX_TOOL / SITE_DOMAIN (an .env from before, e.g. a site moved onto the server) the installer's own tool
+ * (C:\hemweb\tools\mailbox.ps1) and the domain of SITE_URL are used: the tool itself only accepts its own domain.
+ *
+ * Webmail uses this too (ensure): a mailbox in webmail on this server's own mail server that isn't on the mail server
+ * yet is made there, so mail for it isn't refused ("550 Unknown user") and webmail can sign in.
  */
 const { spawn } = require('child_process');
 const path = require('path');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
-const tool = () => String(process.env.MAILBOX_TOOL || '').trim();
-const domain = () => String(process.env.SITE_DOMAIN || '').trim().toLowerCase();
+const fs = require('fs');
+const INSTALLED = 'C:\\hemweb\\tools\\mailbox.ps1';   // where HemWeb's installer puts the tool
+const tool = () => String(process.env.MAILBOX_TOOL || '').trim() || (process.platform === 'win32' && fs.existsSync(INSTALLED) ? INSTALLED : '');
+const domain = () => {
+  const d = String(process.env.SITE_DOMAIN || '').trim().toLowerCase();
+  if (d) return d;
+  try { return new URL(String(process.env.SITE_URL || process.env.HEMWEB_PUBLIC_URL || '')).hostname.toLowerCase().replace(/^(www|test|develop)\./, ''); } catch { return ''; }
+};
 const available = () => Boolean(tool() && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain()));
 const LOCAL = /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/i;
 const MAX = 20;
@@ -92,4 +103,17 @@ const webmailFields = (address, password, fromName) => ({
   notify: 1, save_sent: 1,
 });
 
-module.exports = { available, domain, check, create, list, run, webmailFields, RESERVED };
+// a mailbox (address + password) on this server's mail server, made when it isn't there yet. An existing mailbox is
+// left as it is (its password too): webmail can't be used to take over someone's mailbox. → { made, address } or null
+// when the address isn't one for this server (another domain, a reserved address, no mailbox tool).
+async function ensure(address, password) {
+  const a = String(address || '').trim().toLowerCase();
+  const [local, dom] = a.split('@');
+  if (!available() || !local || dom !== domain() || !LOCAL.test(local) || RESERVED.includes(local)) return null;
+  if ((await list()).map((x) => x.toLowerCase()).includes(a)) return { made: false, address: a };
+  if (String(password || '').length < 10) throw err(400, `Choose a password of at least 10 characters for ${a}`);
+  await create([{ address: a, password: String(password) }]);
+  return { made: true, address: a };
+}
+
+module.exports = { available, domain, check, create, list, run, ensure, webmailFields, RESERVED };

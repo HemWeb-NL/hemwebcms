@@ -150,6 +150,24 @@ function onNew(a, count, latest) {
     ...(count > 1 ? { title: '{} new emails in {}', args: [count, a.name] } : { title: 'New email from {}', args: [from || a.email], body: (latest && latest.subject) || '' }),
   });
 }
+// ---------- mailboxes on this server's own mail server (a HemWeb server) ----------
+// A mailbox in webmail on the local mail server, for an address on the site's domain, is made on the mail server when
+// it isn't there: at start for every mailbox, and when someone who manages webmail adds or tests one. Existing
+// mailboxes are never changed (src/modules/hemweb/mailboxes.js ensure).
+let boxes;
+const mailboxTool = () => { if (boxes === undefined) { try { boxes = require('../hemweb/mailboxes'); } catch { boxes = null; } } return boxes; };
+async function onServer(a, password) {
+  const mb = mailboxTool();
+  if (!mb || !imap.local(a.imap_host) || String(a.imap_user || a.email).toLowerCase() !== String(a.email).toLowerCase()) return null;
+  try { return await mb.ensure(a.email, password); } catch (e) { throw err(e.status && e.status < 500 ? e.status : 502, 'The mailbox could not be made on the mail server: ' + e.message); }
+}
+async function ensureAll() {
+  let rows = []; try { rows = d().prepare('SELECT * FROM webmail_accounts').all(); } catch { return; }
+  for (const a of rows) {
+    try { const r = await onServer(a, imap.decrypt(a.imap_pass)); if (r && r.made) console.log(`[webmail] ${r.address} was not on this server's mail server: made it`); }
+    catch (e) { console.error(`[webmail] ${a.email}: ${e.message}`); }
+  }
+}
 function watchAll() {
   if (process.env.HEMWEB_WEBMAIL_NO_WATCH === '1') return;
   try { for (const a of d().prepare('SELECT * FROM webmail_accounts').all()) imap.watch(a, onNew); } catch { /* the table comes with the migration */ }
@@ -286,7 +304,9 @@ module.exports = {
     io = socketIo;
     const use = rbac.requirePerm('webmail.use');
     const wrap = (fn) => async (req, res, next) => { try { await fn(req, res); } catch (e) { next(e); } };
-    if (process.env.NODE_ENV !== 'test' || process.env.HEMWEB_WEBMAIL_WATCH === '1') setTimeout(watchAll, 3000).unref();
+    // first the missing mailboxes on this server's mail server, then the watchers (they sign in to them)
+    const watch = process.env.NODE_ENV !== 'test' || process.env.HEMWEB_WEBMAIL_WATCH === '1';
+    setTimeout(() => ensureAll().catch(() => {}).finally(() => { if (watch) watchAll(); }), watch ? 3000 : 500).unref();
 
     // ----- mailboxes -----
     api.get('/webmail/accounts', gate, use, (req, res) => {
@@ -308,6 +328,7 @@ module.exports = {
     api.post('/webmail/accounts', gate, use, wrap(async (req, res) => {
       const a = clean(req.body || {});
       if (!a.imap_pass) throw err(400, 'Enter the password of the mailbox');
+      if (rbac.can(req.user, 'webmail.manage')) await onServer(a, imap.decrypt(a.imap_pass));
       let owner = req.user.id;
       if (req.body.owner_id && +req.body.owner_id !== req.user.id) {
         if (!rbac.can(req.user, 'webmail.manage')) throw err(403, 'You can only add mailboxes for yourself');
@@ -326,6 +347,7 @@ module.exports = {
       const cur = load(req.params.acc);
       if (!canEdit(req.user, cur)) throw err(404, 'Mailbox not found');
       const a = clean(req.body || {}, cur);
+      if (rbac.can(req.user, 'webmail.manage')) await onServer(a, imap.decrypt(a.imap_pass));
       const cols = [...FIELDS, 'imap_pass', 'smtp_pass'];
       d().prepare(`UPDATE webmail_accounts SET ${cols.map((k) => k + ' = ?').join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...cols.map((k) => a[k] ?? ''), cur.id);
       if (req.body.shared_with !== undefined && rbac.can(req.user, 'webmail.manage')) d().prepare('UPDATE webmail_accounts SET shared_with = ? WHERE id = ?').run(JSON.stringify(access(req, req.body.shared_with).filter((x) => x !== cur.owner_id)), cur.id);
@@ -353,6 +375,7 @@ module.exports = {
       t.hit();
       const a = clean(b, cur || {});
       if (!a.imap_pass) throw err(400, 'Enter the password of the mailbox');
+      if (rbac.can(req.user, 'webmail.manage')) await onServer(a, imap.decrypt(a.imap_pass));
       const r = await imap.check(a);
       let smtp = null;
       if (b.check_smtp !== false) {

@@ -58,3 +58,42 @@ test('setup wizard on a HemWeb server: email addresses on the mail server, accou
     assert.ok(!db.includes(Buffer.from('Brood-wachtwoord-123')), 'not in plain text');
   } catch (e) { console.log(srv.log().slice(-3000)); throw e; } finally { await srv.stop(); }
 });
+
+// A site whose webmail has a mailbox on the server's own mail server that the mail server doesn't have (hemweb.nl after
+// its move: info@ in webmail, not in hMailServer → "550 Unknown user"): the CMS makes it, and never changes one that is there.
+test('webmail: a mailbox on this server is made on the mail server when it is missing; existing ones are left alone', async () => {
+  const store = path.join(tmpDir('mailboxes'), 'store.json');
+  fs.writeFileSync(store, JSON.stringify({ 'jan@bakkerij.test': { password: 'Jans-eigen-wachtwoord', at: 'x' } }));
+  const env = { SITE_DOMAIN: 'bakkerij.test', HEMWEB_REPORTS: 'off', HEMWEB_WEBMAIL_NO_WATCH: '1', MAILBOX_TOOL: path.join(__dirname, 'fixtures', 'mailbox-tool.js'), MAILBOX_STORE: store };
+  const boxes = () => JSON.parse(fs.readFileSync(store, 'utf8'));
+  const local = (email, imap_pass) => ({ name: email, email, imap_host: '127.0.0.1', imap_port: 9, imap_secure: false, imap_user: email, imap_pass, smtp_mode: 'own', smtp_host: '127.0.0.1', smtp_port: 9, smtp_security: 'none' });
+  let srv = await startServer(env);
+  const dataDir = srv.dataDir;
+  try {
+    const admin = client(srv.base); await admin.login();
+    // added in webmail by the admin: made on the mail server with its password
+    const r = await admin.post('/admin/api/webmail/accounts', local('info@bakkerij.test', 'Brood-wachtwoord-123'));
+    assert.equal(r.status, 201, r.text);
+    assert.equal(boxes()['info@bakkerij.test']?.password, 'Brood-wachtwoord-123', 'info@ is on the mail server');
+    // an existing mailbox keeps its own password, whatever webmail is given
+    assert.equal((await admin.post('/admin/api/webmail/accounts', local('jan@bakkerij.test', 'Iets-anders-ingevuld'))).status, 201);
+    assert.equal(boxes()['jan@bakkerij.test'].password, 'Jans-eigen-wachtwoord', 'jan@ was not changed');
+    // other domains and the server's own addresses are not touched
+    assert.equal((await admin.post('/admin/api/webmail/accounts', local('piet@elders.test', 'Piets-wachtwoord-1'))).status, 201);
+    assert.equal((await admin.post('/admin/api/webmail/accounts', local('noreply@bakkerij.test', 'Noreply-wachtwoord-1'))).status, 201);
+    assert.deepEqual(Object.keys(boxes()).sort(), ['info@bakkerij.test', 'jan@bakkerij.test']);
+    // a short password for a mailbox that has to be made: refused with the reason
+    const short = await admin.post('/admin/api/webmail/accounts', local('kort@bakkerij.test', 'kort'));
+    assert.equal(short.status, 400); assert.match(short.json.error, /at least 10 characters/);
+  } finally { await srv.stop(); }
+
+  // gone from the mail server (or never there, like a site moved onto the server): made again at the next start
+  const s = boxes(); delete s['info@bakkerij.test']; fs.writeFileSync(store, JSON.stringify(s));
+  srv = await startServer(env, { dataDir });
+  try {
+    let made = null;
+    for (let i = 0; i < 40 && !made; i++) { await new Promise((ok) => setTimeout(ok, 250)); made = boxes()['info@bakkerij.test']; }
+    assert.equal(made?.password, 'Brood-wachtwoord-123', 'info@ made again at start, with the password webmail has');
+    assert.equal(boxes()['jan@bakkerij.test'].password, 'Jans-eigen-wachtwoord');
+  } finally { await srv.stop(); }
+});
