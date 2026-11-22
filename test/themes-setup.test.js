@@ -28,28 +28,25 @@ test('every theme meets WCAG AA (4.5:1) for all text, button and band colours', 
   }
 });
 
-test('setup wizard: code required, installs, signs in, then locks itself', async () => {
+test('setup wizard: no setup code, installs, signs in, then locks itself', async () => {
   const srv = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '' });
   try {
     const anon = client(srv.base);
     const st = (await anon.get('/admin/api/setup/status')).json;
     assert.equal(st.needed, true); assert.equal(st.presets.length, 50);
     assert.equal((await anon.get('/')).status, 404, 'nothing is installed before the wizard');
-    const code = fs.readFileSync(path.join(srv.dataDir, 'setup-code.txt'), 'utf8').trim();
-    assert.match(srv.log(), new RegExp(code));
-    assert.equal((await anon.post('/admin/api/setup/verify', { code: 'AAAAA-BBBBB' })).status, 403);
-    assert.equal((await anon.post('/admin/api/setup/verify', { code })).status, 200);
+    assert.ok(!fs.existsSync(path.join(srv.dataDir, 'setup-code.txt')), 'no setup code');
+    assert.doesNotMatch(srv.log(), /setup code/i);
+    assert.equal((await anon.post('/admin/api/setup/verify', {})).status, 200, 'an admin page from before still gets on');
     const hash = await anon.hash('Owner-password-77');
-    const body = { code, admin: { name: 'Owner', email: 'owner@example.com', hash }, site: { name: 'Bakkerij', tagline: 'Vers brood', language: 'nl' }, theme_preset: 'terminal',
+    const body = { admin: { name: 'Owner', email: 'owner@example.com', hash }, site: { name: 'Bakkerij', tagline: 'Vers brood', language: 'nl' }, theme_preset: 'terminal',
       content: 'example', modules: { shop: true, analytics: false }, mail: { transport: 'log' }, shop: { test_key: 'test_abcdefghijklmnop' }, analytics: {} };
-    assert.equal((await anon.post('/admin/api/setup/finish', { ...body, code: 'WRONG-CODE0' })).status, 403);
     const done = await anon.post('/admin/api/setup/finish', body);
     assert.equal(done.status, 200, done.text);
     anon.csrf = done.json.csrf;
     assert.equal((await anon.get('/admin/api/auth/me')).json.user.email, 'owner@example.com', 'signed in straight away');
     const html = (await client(srv.base).get('/')).text;
     assert.match(html, /preset-terminal/); assert.match(html, /<html lang="nl">/); assert.match(html, /Bakkerij/);
-    assert.ok(!fs.existsSync(path.join(srv.dataDir, 'setup-code.txt')), 'setup code removed');
     assert.equal((await client(srv.base).get('/admin/api/setup/status')).json.needed, false);
     assert.equal((await client(srv.base).post('/admin/api/setup/finish', body)).status, 410, 'cannot run twice');
     // analytics module switched off in the wizard

@@ -1,13 +1,12 @@
 'use strict';
 /*
  * First-run setup wizard (API). Active only while the site has no users.
- * Because a fresh server may be reachable by anyone, the wizard needs a one-time setup code
- * that is printed in the server log and written to data/setup-code.txt (readable only by the owner).
+ * There is no setup code (removed 22 Nov 2026 at the owner's request: it was an inconvenience on every site and
+ * demo): whoever opens /admin on a site that isn't set up yet runs the wizard and becomes its administrator.
  * Installs that set ADMIN_EMAIL / ADMIN_PASSWORD in .env skip the wizard.
  */
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 const db = require('../../core/db');
 const config = require('../../core/config');
 const security = require('../../core/security');
@@ -16,31 +15,15 @@ const hemweb = require('../hemweb');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || ''));
-let code = null;
-const codeFile = () => path.join(config.DATA_DIR, 'setup-code.txt');
+const codeFile = () => path.join(config.DATA_DIR, 'setup-code.txt');   // from before: removed when found
 
 function needed() {
   return db.get().prepare('SELECT COUNT(*) c FROM users').get().c === 0 && !db.getSetting('setup_complete', false);
 }
 function begin(log = console.log) {
+  try { fs.unlinkSync(codeFile()); } catch { /* none */ }
   if (!needed()) return;
-  // Installed by HemWeb: the code is the token in the owner's welcome link (/setup?token=…)
-  if (hemweb.managed()) { code = process.env.SETUP_TOKEN; log('\n  HemWeb CMS is not set up yet: open the setup link from the HemWeb welcome email.\n'); return; }
-  const raw = crypto.randomBytes(5).toString('hex').toUpperCase(); // 10 hex chars
-  code = raw.slice(0, 5) + '-' + raw.slice(5);
-  try { fs.writeFileSync(codeFile(), code + '\n', { mode: 0o600 }); } catch {}
-  const W = 58, line = (t) => '  │  ' + t.padEnd(W - 4) + '  │';
-  log('\n  ┌' + '─'.repeat(W) + '┐');
-  log(line('HemWeb CMS is not set up yet.'));
-  log(line('Open /admin and enter this setup code: ' + code));
-  log(line('(also saved in data/setup-code.txt)'));
-  log('  └' + '─'.repeat(W) + '┘\n');
-}
-function checkCode(given) {
-  if (!code || typeof given !== 'string') return false;
-  if (hemweb.managed()) { const a = Buffer.from(given.trim()), b = Buffer.from(code); return a.length === b.length && crypto.timingSafeEqual(a, b); }
-  const a = Buffer.from(given.trim().toUpperCase()), b = Buffer.from(code);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  log('\n  HemWeb CMS is not set up yet: open /admin to set it up.\n');
 }
 
 // the payment and shipping connections the wizard offers (no secrets: a new site has none)
@@ -111,18 +94,11 @@ module.exports = {
       });
     });
 
-    api.post('/setup/verify', guard, (req, res) => {
-      const t = security.throttle('setup:' + req.ip, 10);
-      if (t.blocked) return res.status(429).json({ error: 'Too many attempts. Wait 15 minutes and try again.' });
-      if (!checkCode(req.body.code)) { t.hit(); security.audit('setup_code_rejected', { ip: req.ip, ua: req.get('user-agent') }); return res.status(403).json({ error: 'That setup code is not correct. Look for it in the server log or data/setup-code.txt.' }); }
-      res.json({ ok: true });
-    });
+    // no setup code any more; kept so an admin page from before (still in a browser) gets on
+    api.post('/setup/verify', guard, (req, res) => res.json({ ok: true }));
 
     api.post('/setup/finish', guard, async (req, res, next) => {
       try {
-        const t = security.throttle('setup:' + req.ip, 10);
-        if (t.blocked) throw err(429, 'Too many attempts. Wait 15 minutes and try again.');
-        if (!checkCode(req.body.code)) { t.hit(); throw err(403, 'The setup code is not correct'); }
         const b = req.body || {};
         const a = b.admin || {};
         const email = String(a.email || '').trim().toLowerCase();
@@ -217,8 +193,6 @@ module.exports = {
           db.setSetting('analytics', { ...(db.getSetting('analytics', {}) || {}), builtin: an.builtin !== false, ga_enabled: /^G-[A-Z0-9]{4,15}$/.test(gaId), ga_id: gaId, ga_require_consent: true });
           db.setSetting('setup_complete', { at: new Date().toISOString(), version: config.CMS_VERSION });
         })();
-        code = null;
-        try { fs.unlinkSync(codeFile()); } catch {}
         const user = d.prepare('SELECT id FROM users WHERE email = ?').get(email);
         // ... and connected to the owner's webmail, so the mail is there when the CMS opens
         for (const x of boxes) {

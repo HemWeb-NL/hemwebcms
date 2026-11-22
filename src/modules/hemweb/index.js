@@ -2,13 +2,12 @@
 /*
  * HemWeb hosting integration. Only active on sites installed by HemWeb, which writes these
  * into .env (see the HemWeb README, "HemWeb CMS"):
- *   SETUP_TOKEN        the link in the customer's welcome email (/setup?token=…), and the key
- *                      for Claude's setup tools below, until the setup is marked done
+ *   SETUP_TOKEN        the key for Claude's setup tools below, until the setup is marked done
  *   HEMWEB_URL         HemWeb's site       } or, on any site, the link code pasted in the admin
  *   HEMWEB_SITE_TOKEN  this site's key     } (HemWeb → Koppeling, link.js), which wins
  *   SMTP_*             the mail server HemWeb installed on this machine
  *
- *   GET  /setup?token=…            → the setup wizard, with the setup code filled in
+ *   GET  /setup?token=…            → the setup wizard (the link in the welcome email; no setup code any more)
  *   GET  /api/setup/tools          → the tools Claude may use        (Bearer SETUP_TOKEN)
  *   POST /api/setup/actions        → run one tool { tool, args }     (Bearer SETUP_TOKEN)
  *   POST /admin/api/hemweb/chat    → the wizard's chat step: relayed to HemWeb, which has
@@ -378,14 +377,11 @@ module.exports = {
       next();
     };
 
-    // the link in the welcome email: open the wizard with the setup code filled in
+    // the link in the welcome email (and older ones with a token): straight to the wizard, there is no setup code
     app.get('/setup', (req, res) => {
       if (!managed()) return res.status(404).type('text').send('Not found');
-      const token = String(req.query.token || '');
-      if (!same(token, env().setupToken)) return res.status(403).type('text').send('This setup link is not valid.');
       res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
-      // the token travels in the fragment, so it never reaches logs or other sites
-      res.redirect(302, '/admin/#setup-code=' + encodeURIComponent(token));
+      res.redirect(302, '/admin/');
     });
 
     app.get('/api/setup/tools', toolsGuard, (req, res) => res.json({ tools: toolsFor(req.toolScope).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) }));

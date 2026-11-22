@@ -45,8 +45,7 @@ test('a Dutch install: Dutch example site, website texts, form errors, emails an
   const srv = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '' });
   try {
     const anon = client(srv.base);
-    const code = fs.readFileSync(path.join(srv.dataDir, 'setup-code.txt'), 'utf8').trim();
-    const done = await anon.post('/admin/api/setup/finish', { code, admin: { name: 'Eigenaar', email: 'eigenaar@example.com', hash: await anon.hash('Eigen-wachtwoord-77') },
+    const done = await anon.post('/admin/api/setup/finish', { admin: { name: 'Eigenaar', email: 'eigenaar@example.com', hash: await anon.hash('Eigen-wachtwoord-77') },
       site: { name: 'Bakkerij Bol', language: 'nl', email: 'hallo@bakkerijbol.nl', phone: '015 765 43 21', address: 'Oude Delft 10, 2611 BB Delft' },
       content: 'example', modules: {}, mail: { transport: 'log' }, shop: {}, analytics: {} });
     assert.equal(done.status, 200, done.text);

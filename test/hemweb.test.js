@@ -46,20 +46,18 @@ test('HemWeb install: welcome link, wizard, local mail, Claude tools, setup chat
   });
   try {
     const anon = client(srv.base);
-    // the welcome link
-    assert.equal((await anon.get('/setup?token=wrong')).status, 403);
-    const link = await anon.get('/setup?token=' + TOKEN);
-    assert.equal(link.status, 302);
-    assert.equal(link.headers.get('location'), '/admin/#setup-code=' + TOKEN);
-    assert.ok(!fs.existsSync(path.join(srv.dataDir, 'setup-code.txt')), 'no setup code file on HemWeb servers');
+    // the welcome link: straight to the wizard (no setup code), also an old link with a token
+    for (const u of ['/setup', '/setup?token=' + TOKEN, '/setup?token=wrong']) {
+      const link = await anon.get(u);
+      assert.equal(link.status, 302, u); assert.equal(link.headers.get('location'), '/admin/', u);
+    }
+    assert.ok(!fs.existsSync(path.join(srv.dataDir, 'setup-code.txt')), 'no setup code file');
     assert.doesNotMatch(srv.log(), new RegExp(TOKEN), 'the token is not printed in the log');
     // the wizard knows it's a HemWeb site
     const st = (await anon.get('/admin/api/setup/status')).json;
     assert.equal(st.hemweb.managed, true); assert.equal(st.hemweb.language, 'nl');
     assert.equal(st.hemweb.owner.email, 'jan@bakkerij.test'); assert.equal(st.hemweb.mail.host, '127.0.0.1');
     assert.ok(!JSON.stringify(st).includes('smtp-pass'), 'no secrets in the status');
-    assert.equal((await anon.post('/admin/api/setup/verify', { code: 'AAAAA-BBBBB' })).status, 403);
-    assert.equal((await anon.post('/admin/api/setup/verify', { code: TOKEN })).status, 200);
 
     // Claude's tools need the setup token
     assert.equal((await anon.get('/api/setup/tools')).status, 401);
@@ -70,7 +68,7 @@ test('HemWeb install: welcome link, wizard, local mail, Claude tools, setup chat
 
     // finish the wizard without entering mail settings → the local mail server is used
     const hash = await anon.hash('Owner-password-77');
-    const done = await anon.post('/admin/api/setup/finish', { code: TOKEN, admin: { name: 'Jan', email: 'jan@bakkerij.test', hash }, site: { name: 'Bakkerij Jan', language: 'nl' },
+    const done = await anon.post('/admin/api/setup/finish', { admin: { name: 'Jan', email: 'jan@bakkerij.test', hash }, site: { name: 'Bakkerij Jan', language: 'nl' },
       theme_preset: 'terminal', content: 'empty', modules: {}, mail: { transport: 'log' }, shop: {}, analytics: {} });
     assert.equal(done.status, 200, done.text);
     anon.csrf = done.json.csrf;
@@ -185,7 +183,7 @@ test('normal installs are unaffected: no HemWeb routes', async () => {
     assert.equal((await c.get('/api/setup/tools', { Authorization: 'Bearer x' })).status, 404);
     const st = (await c.get('/admin/api/setup/status')).json;
     assert.equal(st.hemweb, null);
-    assert.ok(fs.existsSync(path.join(srv.dataDir, 'setup-code.txt')), 'the normal setup code is still used');
+    assert.ok(!fs.existsSync(path.join(srv.dataDir, 'setup-code.txt')), 'no setup code on other sites either');
   } finally { await srv.stop(); }
 });
 
@@ -210,8 +208,7 @@ test('Claude builds features: admin API, uploaded files and custom modules', asy
   const srv = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '', SETUP_TOKEN: TOKEN, HEMWEB_URL: 'http://127.0.0.1:9', HEMWEB_SITE_TOKEN: 'site-' + 'z'.repeat(24), SITE_LANG: 'nl', HEMWEB_NO_SEED: '1' });
   try {
     const owner = client(srv.base);
-    await owner.post('/admin/api/setup/verify', { code: TOKEN });
-    const done = await owner.post('/admin/api/setup/finish', { code: TOKEN, admin: { name: 'Bakker', email: 'bakker@test.nl', hash: await owner.hash('Bakker-wachtwoord-1') }, site: { name: 'Bakkerij', language: 'nl' },
+    const done = await owner.post('/admin/api/setup/finish', { admin: { name: 'Bakker', email: 'bakker@test.nl', hash: await owner.hash('Bakker-wachtwoord-1') }, site: { name: 'Bakkerij', language: 'nl' },
       theme_preset: 'signal', content: 'empty', modules: {}, mail: { transport: 'log' }, shop: {}, analytics: {} });
     assert.equal(done.status, 200, done.text); owner.csrf = done.json.csrf;
     const B = { Authorization: 'Bearer ' + TOKEN };

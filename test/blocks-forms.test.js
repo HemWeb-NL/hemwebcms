@@ -176,8 +176,7 @@ test('setup wizard with an empty site: footer, contact page and map use the deta
   const s2 = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '' });
   try {
     const anon = client(s2.base);
-    const code = fs.readFileSync(path.join(s2.dataDir, 'setup-code.txt'), 'utf8').trim();
-    const body = { code, admin: { name: 'Owner', email: 'owner@example.com', hash: await anon.hash('Owner-password-77') },
+    const body = { admin: { name: 'Owner', email: 'owner@example.com', hash: await anon.hash('Owner-password-77') },
       site: { name: 'Bakkerij Bol', language: 'nl', email: 'hallo@bakkerijbol.nl', phone: '+31 15 765 43 21', address: 'Oude Delft 10, 2611 BB Delft', hours: 'Di–Za 7:00–17:00' },
       content: 'empty', modules: {}, mail: { transport: 'log' }, shop: {}, analytics: {} };
     assert.equal((await anon.post('/admin/api/setup/finish', body)).status, 200);

@@ -19,8 +19,7 @@ test('setup wizard on a HemWeb server: email addresses on the mail server, accou
     assert.deepEqual(st.hemweb.mailboxes && st.hemweb.mailboxes.domain, 'bakkerij.test', 'the wizard asks for addresses on the site’s domain');
     assert.equal((await owner.get('/admin/api/auth/params')).json.salt, 'hemweb-cms|' + 'ab12'.repeat(8), 'the salt HemWeb made for this site');
     assert.ok(st.hemweb.mailboxes.reserved.includes('noreply'));
-    await owner.post('/admin/api/setup/verify', { code: TOKEN });
-    const finish = async (mailboxes, email = 'info@bakkerij.test') => owner.post('/admin/api/setup/finish', { code: TOKEN, admin: { name: 'Jan Bakker', email, hash: await owner.hash('Bakker-wachtwoord-1') },
+    const finish = async (mailboxes, email = 'info@bakkerij.test') => owner.post('/admin/api/setup/finish', { admin: { name: 'Jan Bakker', email, hash: await owner.hash('Bakker-wachtwoord-1') },
       site: { name: 'Bakkerij Jan', language: 'nl' }, theme_preset: 'signal', content: 'empty', modules: {}, mail: { transport: 'log' }, shop: {}, analytics: {}, mailboxes });
 
     // mistakes are refused before anything is stored

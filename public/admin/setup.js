@@ -6,7 +6,7 @@
   'use strict';
   var App = window.App, $ = App.$, $$ = App.$$, esc = App.esc;
   var S = {
-    code: '', admin: { name: '', email: '', password: '', again: '' },
+    admin: { name: '', email: '', password: '', again: '' },
     site: { name: '', tagline: '', language: 'en', public_url: location.origin.indexOf('localhost') >= 0 ? '' : location.origin, email: '', phone: '', address: '', hours: '' },
     theme_preset: '', content: 'example', modules: {}, mail: { transport: 'log', host: '', port: 587, security: 'starttls', user: '', pass: '', from_email: '', from_name: '' },
     analytics: { builtin: true, ga_id: '' },
@@ -87,15 +87,8 @@
   }
 
   var STEPS = [
-    { id: 'code', title: 'Welcome', lead: function () { return 'HemWeb CMS ' + esc(info.version) + ' sets up your website in a few minutes. You can change everything later.'; }, body: function () {
-        return '<p class="muted small">To prove you own this server, enter the setup code from the server log (it is also saved in <span class="mono">data/setup-code.txt</span>).</p>' +
-          '<div class="form-grid">' + field('Setup code', 'code', S.code, { ph: 'XXXXX-XXXXX', req: true, auto: 'off' }) + '</div>';
-      },
-      check: function () { if (!managed() && !/^[0-9A-F]{5}-?[0-9A-F]{5}$/i.test(S.code.trim())) return Promise.reject(new Error('Enter the 10-character setup code')); return App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }); },
-      sum: function () { return 'Setup code accepted'; } },
-
-    { id: 'account', title: 'Your account', lead: function () { return 'The administrator of the CMS: you sign in with this email address and password.'; }, body: function () {
-        return '<div class="form-grid">' + field('Your name', 'admin.name', S.admin.name, { auto: 'name' }) + field('Email address', 'admin.email', S.admin.email, { type: 'email', req: true, auto: 'username' }) +
+    { id: 'account', title: 'Your account', lead: function () { return 'Welcome to <b>HemWeb CMS ' + esc(info.version) + '</b>. This wizard sets up your website in a few minutes. You can change everything later.'; }, body: function () {
+        return '<p class="muted small">The administrator of the CMS: you sign in with this email address and password.</p><div class="form-grid">' + field('Your name', 'admin.name', S.admin.name, { auto: 'name' }) + field('Email address', 'admin.email', S.admin.email, { type: 'email', req: true, auto: 'username' }) +
           field('Password', 'admin.password', S.admin.password, { type: 'password', req: true, auto: 'new-password' }) +
           field('Repeat password', 'admin.again', S.admin.again, { type: 'password', req: true, auto: 'new-password' }) +
           '<div class="full pw-meter"><div class="meter-bar"><i data-strength style="width:' + strength(S.admin.password) * 25 + '%"></i></div><small>At least 10 characters. Longer is stronger.</small></div></div>';
@@ -336,7 +329,7 @@
     return App.api('GET', '/auth/params', undefined, { quiet: true }).then(function (params) { return HemwebHash(S.admin.password, params); }).then(function (hash) {
       var mods = {}; info.modules.forEach(function (m) { mods[m.id] = S.modules[m.id] !== false; });
       var boxes = boxesOffered() ? S.boxes.filter(function (b) { return b.local.trim() || b.password; }).map(function (b) { return { local: b.local.trim().toLowerCase(), password: b.password }; }) : undefined;
-      return App.api('POST', '/setup/finish', { code: S.code, admin: { name: S.admin.name, email: S.admin.email, hash: hash }, site: S.site, theme_preset: S.theme_preset, content: S.content, modules: mods, mail: S.mail, analytics: S.analytics, mailboxes: boxes, plan: plan() }, { quiet: true });
+      return App.api('POST', '/setup/finish', { admin: { name: S.admin.name, email: S.admin.email, hash: hash }, site: S.site, theme_preset: S.theme_preset, content: S.content, modules: mods, mail: S.mail, analytics: S.analytics, mailboxes: boxes, plan: plan() }, { quiet: true });
     }).then(function (r) {
       S.admin.password = S.admin.again = S.mail.pass = '';
       S.boxes.forEach(function (b) { b.password = b.again = ''; });
@@ -494,8 +487,7 @@
   App.showSetup = function (status) {
     info = status;
     S.theme_preset = S.theme_preset || status.default_preset;
-    var fromLink = /(?:^|[#&])setup-code=([^&]+)/.exec(location.hash);
-    if (fromLink) { S.code = decodeURIComponent(fromLink[1]); history.replaceState(null, '', location.pathname); }
+    if (/(?:^|[#&])setup-code=/.test(location.hash)) history.replaceState(null, '', location.pathname);   // a welcome link from before
     if (managed()) {
       var h = info.hemweb;
       S.site.language = h.language || S.site.language;
@@ -540,7 +532,5 @@
     };
     app.onkeydown = function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'radio') { e.preventDefault(); next(false); } };
     draw();
-    // came in through the welcome link: check the code and go straight to the account step
-    if (fromLink && managed()) App.api('POST', '/setup/verify', { code: S.code }, { quiet: true }).then(function () { done.code = true; go(1); }).catch(function () {});
   };
 })();

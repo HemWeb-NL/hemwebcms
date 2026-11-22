@@ -14,8 +14,7 @@ test('a webshop from the wizard: payments, countries, places, opening hours; a w
   const srv = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '' });
   try {
     const anon = client(srv.base);
-    const code = fs.readFileSync(path.join(srv.dataDir, 'setup-code.txt'), 'utf8').trim();
-    const body = async (plan) => ({ code, admin: { name: 'Eigenaar', email: 'eigenaar@example.com', hash: await anon.hash('Eigen-wachtwoord-77') },
+    const body = async (plan) => ({ admin: { name: 'Eigenaar', email: 'eigenaar@example.com', hash: await anon.hash('Eigen-wachtwoord-77') },
       site: { name: 'Bakkerij Bol', language: 'nl', email: 'hallo@example.com', phone: '015 765 43 21', opening: week }, content: 'empty', modules: {}, mail: { transport: 'log' }, analytics: {}, plan });
     // a Mollie test key that is no test key: refused, nothing created
     let r = await anon.post('/admin/api/setup/finish', await body({ kind: 'shop', shop_kind: 'stock', payments: { mollie: { test_key: 'live_abcdefghijklmnopqrstuvwxyz' } } }));
@@ -48,8 +47,7 @@ test('a blog from the wizard switches the webshop off', async () => {
   const srv = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '' });
   try {
     const anon = client(srv.base);
-    const code = fs.readFileSync(path.join(srv.dataDir, 'setup-code.txt'), 'utf8').trim();
-    const r = await anon.post('/admin/api/setup/finish', { code, admin: { email: 'b@example.com', hash: await anon.hash('Blog-wachtwoord-77') }, site: { name: 'Mijn blog' }, content: 'empty', modules: {}, mail: {}, analytics: {}, plan: { kind: 'blog' } });
+    const r = await anon.post('/admin/api/setup/finish', { admin: { email: 'b@example.com', hash: await anon.hash('Blog-wachtwoord-77') }, site: { name: 'Mijn blog' }, content: 'empty', modules: {}, mail: {}, analytics: {}, plan: { kind: 'blog' } });
     assert.equal(r.status, 200, r.text);
     anon.csrf = r.json.csrf; const admin = anon;
     const mods = (await admin.get('/admin/api/settings')).json.modules;
