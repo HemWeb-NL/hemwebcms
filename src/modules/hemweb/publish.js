@@ -23,7 +23,8 @@ const config = () => require('../../core/config');
 const BASE = () => path.resolve(process.env.HEMWEB_PUBLISH_DIR || path.join(config().DATA_DIR, 'publish'));
 const PENDING = () => path.join(config().DATA_DIR, 'publish-pending.json');
 // settings that belong to this copy of the site, not to the content
-const KEEP_SETTINGS = ['cms_update', 'site_update', 'cms_installed_sha', 'cms_update_check', 'site_update_check', 'hemweb_landing'];
+// hemweb_link: this copy's own link with HemWeb (link.js), not the test site's
+const KEEP_SETTINGS = ['cms_update', 'site_update', 'cms_installed_sha', 'cms_update_check', 'site_update_check', 'hemweb_landing', 'hemweb_link'];
 const copy = (from, to) => { if (fs.existsSync(from)) fs.cpSync(from, to, { recursive: true, force: true }); };
 const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
@@ -180,6 +181,8 @@ function applyPending(log = console.log) {
         try { const o = JSON.parse(v); if (o && typeof o === 'object') { for (const f of ['token', 'key']) if (o[f]) o[f] = again(o[f]); v = JSON.stringify(o); } } catch {}
         set.run(k.key, v);
       }
+      // never the test site's link with HemWeb: a copy without a link of its own keeps none (its .env, if any, counts)
+      if (!keep.some((k) => k.key === 'hemweb_link')) db.prepare("DELETE FROM settings WHERE key = 'hemweb_link'").run();
       set.run('hemweb_landing', JSON.stringify({ on: false, at: new Date().toISOString(), published: p.id }));
       const row = db.prepare("SELECT value FROM settings WHERE key = 'site'").get();
       const site = row ? JSON.parse(row.value) : {};

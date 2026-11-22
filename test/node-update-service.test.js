@@ -82,3 +82,25 @@ test('after the restart the CMS says whether the new Node.js runs', async () => 
     assert.match(r.last.step, new RegExp(`Node\\.js ${process.version.replace(/\./g, '\\.')} runs`));
   } finally { await srv.stop(); }
 });
+
+// Linux servers HemWeb set up (bootstrap.sh): the CMS runs as a service user that may not write /usr/local, so npm and
+// Node.js updates go through the server's runtime tool (HEMWEB_RUNTIME_TOOL, root through sudo)
+test('Linux: the global npm is installed through the runtime tool', { skip: process.platform === 'win32' }, async () => {
+  const dir = tmpDir('runtime-tool');
+  const args = path.join(dir, 'args.txt'), tool = path.join(dir, 'runtime-run');
+  fs.writeFileSync(tool, `#!/bin/sh\necho "$@" >> '${args}'\necho installed\n`);
+  fs.chmodSync(tool, 0o755);
+  const before = process.env.HEMWEB_RUNTIME_TOOL;
+  process.env.HEMWEB_RUNTIME_TOOL = tool;
+  try {
+    const { installNpm } = require('../src/modules/security/maintenance');
+    let out = '';
+    const r = await installNpm('10.9.4', (s) => { out += s; });
+    assert.equal(r.code, 0);
+    assert.equal(fs.readFileSync(args, 'utf8').trim(), 'npm 10.9.4');
+    assert.match(out, /installed/);
+    // a tool that isn't there: npm itself, as before
+    process.env.HEMWEB_RUNTIME_TOOL = path.join(dir, 'missing');
+    assert.equal(fs.readFileSync(args, 'utf8').trim().split('\n').length, 1);
+  } finally { if (before === undefined) delete process.env.HEMWEB_RUNTIME_TOOL; else process.env.HEMWEB_RUNTIME_TOOL = before; }
+});

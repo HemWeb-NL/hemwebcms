@@ -36,9 +36,11 @@ const keys = require('./keys');
 // HemWeb's dashboard is in Dutch: the names of the suites and checks in Dutch (the CMS's own dictionary)
 const NL = (x) => { try { return require('../../core/ui-i18n').tr('nl', String(x || '')); } catch { return String(x || ''); } };
 
-const env = () => ({ url: String(process.env.HEMWEB_URL || '').replace(/\/$/, ''), token: process.env.HEMWEB_SITE_TOKEN || '' });
+// the link with HemWeb: set in the admin (HemWeb → Koppeling) or, on a server HemWeb installed, in .env (link.js)
+const link = require('./link');
+const env = () => link.get();
 const enabled = () => Boolean(env().url && env().token) && process.env.HEMWEB_DEMO !== '1' && process.env.HEMWEB_REPORTS !== 'off';
-const maintenanceAllowed = () => enabled() && process.env.HEMWEB_MAINTENANCE !== 'off';
+const maintenanceAllowed = () => enabled() && env().maintenance;
 const EVERY = () => Number(process.env.HEMWEB_REPORT_EVERY_MS) || 5 * 60e3;
 const POLL = () => Number(process.env.HEMWEB_COMMANDS_EVERY_MS) || 60e3;
 const FULL = 6 * 3600e3;
@@ -125,7 +127,7 @@ function build() {
     versions: { cms: config.CMS_VERSION, site: siteVersion, node: process.version, npm: npmVer(), platform: process.platform },
     tests: testsPart(), security: securityPart(), updates: updatesPart(), git: gitPart(), ci: ciPart(),
     maintenance: maintenanceAllowed(),
-    environment: ['test', 'develop'].includes(process.env.HEMWEB_ENV) ? process.env.HEMWEB_ENV : 'live',
+    environment: ['test', 'develop'].includes(env().env) ? env().env : 'live',
     landing: (() => { try { return require('./publish').landingOn(); } catch { return false; } })(),
     published: (() => { try { const l = require('./publish').last(); return l ? { id: l.id, applied_at: l.applied_at || null, failed_at: l.failed_at || null, error: l.error || null } : null; } catch { return null; } })(),
   };
@@ -200,7 +202,7 @@ const COMMANDS = {
     return { started: true, job: job && job.id };
   },
   'tool-key': async () => {
-    if (!maintenanceAllowed()) throw new Error('Maintenance by HemWeb is switched off on this site (HEMWEB_MAINTENANCE=off)');
+    if (!maintenanceAllowed()) throw new Error('Maintenance by HemWeb is switched off on this site (HemWeb → Koppeling)');
     const site = db.getSetting('site', {}) || {};
     return { key: keys.issue('maintenance', 60), minutes: 60, url: (site.public_url || config.SITE_URL || '').replace(/\/$/, '') };
   },
@@ -225,13 +227,20 @@ async function poll() {
   } catch (e) { if (e.status !== 404) state.error = e.message; } finally { polling = false; }
 }
 
-function start() {
+// the timers run once; they do nothing while there is no link, so a link made later in the admin starts the reports
+// (start({ now: true }) sends the first one right away)
+let timers = null;
+function start({ now = false } = {}) {
   npmVer();   // ask npm early, so the first reports already have its version
+  if (!timers) {
+    const a = setInterval(() => { if (enabled()) send().catch(() => {}); }, EVERY());
+    const b = setInterval(() => { if (enabled()) poll(); }, POLL());
+    timers = [a, b];
+    for (const t of timers) t.unref();
+  }
   if (!enabled()) return;
-  const first = setTimeout(() => { send(true).catch(() => {}); poll(); }, Number(process.env.HEMWEB_REPORT_FIRST_MS) || 20e3);
-  const a = setInterval(() => send().catch(() => {}), EVERY());
-  const b = setInterval(poll, POLL());
-  for (const t of [first, a, b]) t.unref();
+  const first = setTimeout(() => { send(true).catch(() => {}); poll(); }, now ? 500 : Number(process.env.HEMWEB_REPORT_FIRST_MS) || 20e3);
+  first.unref();
 }
 
 // ------------------------------------------------------------------ maintenance tools

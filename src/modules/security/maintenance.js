@@ -10,7 +10,10 @@
  *  node     Windows: downloads the newest Node.js LTS installer from nodejs.org, checks its SHA-256, and hands over to
  *           a one-time scheduled task (as SYSTEM) that stops the service, installs Node.js, rebuilds the packages of
  *           the site and the CMS for it (npm rebuild) and starts the service again, also when a step failed (see
- *           nodeScript). After the restart the CMS reports whether the new Node.js runs. Elsewhere: shows what to run.
+ *           nodeScript). Linux (a server HemWeb set up, HEMWEB_RUNTIME_TOOL): the server's runtime tool (root, through
+ *           sudo) downloads the official build, checks its SHA-256, installs it, rebuilds and restarts the services
+ *           (systemd). After the restart the CMS reports whether the new Node.js runs. Elsewhere: shows what to run.
+ *           npm likewise: Linux installs the global npm through the runtime tool (the service user may not).
  *  rebuild  npm rebuild (native packages such as the database driver) and the build step of every custom module.
  *  restart  Saves open documents and stops; the Windows service (or systemd, pm2, NSSM …) starts the CMS again.
  *           Without a service manager the CMS starts a new copy of itself first (HEMWEB_SELF_RESTART=1 or when
@@ -29,6 +32,26 @@ const MOD_DIR = () => path.join(config.ROOT, 'modules');
 const CODE_DIR = path.resolve(__dirname, '..', '..', '..');   // the CMS's own folder (next to the site's, or the same)
 const BACKUPS = () => path.join(config.DATA_DIR, 'package-backups');
 const WIN = process.platform === 'win32';
+// Linux, on a server HemWeb set up (bootstrap.sh): the runtime tool, a small wrapper that starts the root tool
+// /opt/hemweb/tools/runtime through sudo ("node <version>", "npm <version|latest>"); the CMS runs as a service user
+// that may not write /usr/local itself
+const runtimeTool = () => { const t = String(process.env.HEMWEB_RUNTIME_TOOL || '').trim(); return !WIN && t && fs.existsSync(t) ? t : null; };
+function runTool(args, log = () => {}, timeout = 15 * 60e3) {
+  return new Promise((resolve) => {
+    const child = spawn(runtimeTool(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const on = (b) => { out += b; log(String(b)); };
+    child.stdout.on('data', on); child.stderr.on('data', on);
+    const timer = setTimeout(() => child.kill(), timeout);
+    child.on('error', (e) => { clearTimeout(timer); resolve({ code: 1, out: out + e.message }); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
+  });
+}
+// the global npm of this version (or latest): Linux through the runtime tool, otherwise npm itself
+async function installNpm(version, log = () => {}) {
+  if (runtimeTool()) return runTool(['npm', String(version)], log, 10 * 60e3);
+  return npm(['install', '-g', `npm@${version}`, '--no-audit', '--no-fund'], config.ROOT, 10 * 60e3, log);
+}
 let job = null;
 
 function newJob(kind, by) {
@@ -67,7 +90,7 @@ async function versions() {
   return {
     node: { current: process.version, latest: latestCache.node && latestCache.node.version, latest_name: latestCache.node && latestCache.node.lts, update: !!(latestCache.node && newer(latestCache.node.version, process.version)) },
     npm: { current: npmVersion || null, latest: latestCache.npm, update: !!(latestCache.npm && npmVersion && newer(latestCache.npm, npmVersion)) },
-    platform: process.platform, can_update_node: WIN, service: supervised(),
+    platform: process.platform, can_update_node: WIN || Boolean(runtimeTool()), service: supervised(),
     last: checkNodeUpdate(), job: view(),
   };
 }
@@ -235,7 +258,7 @@ async function updateNpm({ by } = {}) {
   newJob('npm', by);
   (async () => {
     step('Installing the newest npm for this Node.js', 0.2);
-    const r = await npm(['install', '-g', 'npm@latest', '--no-audit', '--no-fund'], config.ROOT, 10 * 60e3, add);
+    const r = await installNpm('latest', add);
     if (r.code !== 0) {
       const why = /EBADENGINE|engine/i.test(r.out) ? 'The newest npm needs a newer Node.js: update Node.js first.' : /EACCES|EPERM/i.test(r.out) ? 'The service account may not change the global npm (no permission).' : 'npm could not be updated.';
       return finish('failed', null, why);
@@ -313,15 +336,25 @@ async function updateNode({ by } = {}) {
       step('Not installed in a test');
       return finish('failed', null, 'Node.js is not installed during tests (the Windows installer is skipped).');
     }
-    if (!WIN) {
+    if (!WIN && !runtimeTool()) {
       step('Node.js is updated outside the CMS on this server');
-      return finish('failed', null, 'Automatic Node.js updates are available on Windows servers. Here, update Node.js with the system\'s package manager (for example nvm install --lts, or apt), then use "Rebuild" in the CMS.');
+      return finish('failed', null, 'Automatic Node.js updates are available on Windows servers and on Linux servers HemWeb set up. Here, update Node.js with the system\'s package manager (for example nvm install --lts, or apt), then use "Rebuild" in the CMS.');
     }
     step('Looking up the newest Node.js LTS', 0.03);
     const list = await (await fetch('https://nodejs.org/dist/index.json', { signal: AbortSignal.timeout(15e3) })).json();
     const lts = list.find((r) => r.lts);
     if (!lts) throw new Error('nodejs.org did not answer');
     if (lts.version === process.version) { step('Node.js is up to date'); return finish('done', { node: process.version, unchanged: true }); }
+    if (!WIN) {
+      // Linux: the runtime tool checks the version, then a one-time systemd unit (outside this service) downloads the
+      // official build, checks its SHA-256, installs it, rebuilds the packages and restarts the site's services
+      step(`Handing Node.js ${lts.version} to the server (download → check → install → npm rebuild → restart)`, 0.5);
+      const r = await runTool(['node', lts.version], add, 60e3);
+      if (r.code !== 0) throw new Error('The server could not start the Node.js update: ' + r.out.trim().split('\n').pop());
+      finish('done', { node: lts.version, restarting: true, log: '/var/log/hemweb-runtime.log' });
+      job.restart = true;
+      return;
+    }
     const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'ia32' ? 'x86' : 'x64';
     const file = `node-${lts.version}-${arch}.msi`, base = `https://nodejs.org/dist/${lts.version}/`;
     step(`Downloading ${file}`, 0.1);
@@ -373,4 +406,4 @@ function restartServer(by) {
   return { restarting: true, by: supervised() || 'a new copy of the CMS' };
 }
 
-module.exports = { versions, fixPackages, rebuild, updateNpm, updateNode, restartServer, view, verifyCms, nodeScript, findService };
+module.exports = { versions, fixPackages, rebuild, updateNpm, updateNode, restartServer, view, verifyCms, nodeScript, findService, installNpm };

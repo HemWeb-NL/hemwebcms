@@ -121,7 +121,7 @@ async function updateNpm(latest, { by = 'CI', log = () => {} } = {}) {
   const lsAfter = (await npm(['ls', '--omit=dev', '--depth=0'], CODE_DIR, 2 * 60e3)).code;
   if (after !== latest || (lsAfter !== 0 && lsBefore === 0)) {
     log(`npm ${after} does not work here: npm ${before} is put back\n`);
-    await npm(['install', '-g', `npm@${before}`, '--no-audit', '--no-fund'], CODE_DIR, 10 * 60e3, log);
+    await m.installNpm(before, log);   // Linux servers: through the runtime tool (the service user may not)
     return { status: 'fail', error: after !== latest ? `npm ${latest} was not installed (npm says ${after})` : `npm ${after} cannot read the installed packages: npm ${before} is back`, before, after };
   }
   return { status: 'pass', before, after };

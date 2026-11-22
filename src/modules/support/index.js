@@ -122,7 +122,7 @@ ${digest}
 // HemWeb's own site gets HEMWEB_SUPPORT_URL/TOKEN from its front door; a customer's CMS uses its HemWeb site token
 const bridgeEnv = () => (process.env.HEMWEB_SUPPORT_URL && process.env.HEMWEB_SUPPORT_TOKEN
   ? { url: String(process.env.HEMWEB_SUPPORT_URL).replace(/\/$/, ''), token: process.env.HEMWEB_SUPPORT_TOKEN }
-  : { url: String(process.env.HEMWEB_URL || '').replace(/\/$/, ''), token: process.env.HEMWEB_SITE_TOKEN || '' });
+  : (() => { const l = require('../hemweb/link').get(); return { url: l.url, token: l.token }; })());
 function keyFor(provider, s = settings()) { try { return security.decrypt(s[provider + '_key'] || ''); } catch { return ''; } }
 function aiConfigured(s = settings()) {
   if (s.provider === 'anthropic') return !!keyFor('anthropic', s);

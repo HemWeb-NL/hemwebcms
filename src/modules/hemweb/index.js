@@ -4,8 +4,8 @@
  * into .env (see the HemWeb README, "HemWeb CMS"):
  *   SETUP_TOKEN        the link in the customer's welcome email (/setup?token=…), and the key
  *                      for Claude's setup tools below, until the setup is marked done
- *   HEMWEB_URL         HemWeb's site
- *   HEMWEB_SITE_TOKEN  this site's key for calling HemWeb
+ *   HEMWEB_URL         HemWeb's site       } or, on any site, the link code pasted in the admin
+ *   HEMWEB_SITE_TOKEN  this site's key     } (HemWeb → Koppeling, link.js), which wins
  *   SMTP_*             the mail server HemWeb installed on this machine
  *
  *   GET  /setup?token=…            → the setup wizard, with the setup code filled in
@@ -28,11 +28,9 @@ const chats = require('./chats');
 const langArg = { type: 'string', description: 'Language code (e.g. nl, en); default: the site language' };
 const langOk = (l) => (i18n.languages().includes(l) ? l : i18n.defaultLang());
 
-const env = () => ({
-  setupToken: process.env.SETUP_TOKEN || '',
-  url: String(process.env.HEMWEB_URL || '').replace(/\/$/, ''),
-  siteToken: process.env.HEMWEB_SITE_TOKEN || '',
-});
+// HemWeb's address and this site's key: the link set in the admin (HemWeb → Koppeling) or the installer's .env (link.js)
+const link = require('./link');
+const env = () => { const l = link.get(); return { setupToken: process.env.SETUP_TOKEN || '', url: l.url, siteToken: l.token, env: l.env }; };
 const managed = () => Boolean(env().setupToken && env().url && env().siteToken);
 const done = () => Boolean(db.getSetting('hemweb_setup_done', false));
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -256,7 +254,7 @@ ${!st ? `<p class="small"><strong>${e(T('HemWeb cannot be reached right now. Try
   : `<form method="post" action="/admin/screen/hemweb/publish"><button class="btn btn-red">${e(T('Publish to live'))}</button></form>`}
 </div>`, { title: T('Publish to live') });
   };
-  const testSite = (req, res, next) => (process.env.HEMWEB_ENV === 'test' && report.enabled() ? next() : res.screen('<div class="card"><p>Not available</p></div>', { status: 404 }));
+  const testSite = (req, res, next) => (env().env === 'test' && report.enabled() ? next() : res.screen('<div class="card"><p>Not available</p></div>', { status: 404 }));
   screens.use('/publish', testSite);
   screens.get('/publish', (req, res, next) => (rbac.can(req.user, 'settings.manage') ? page(req, res).catch(next) : res.screen('<div class="card"><p>Forbidden</p></div>', { status: 403 })));
   screens.post('/publish', async (req, res, next) => {
@@ -270,6 +268,77 @@ ${!st ? `<p class="small"><strong>${e(T('HemWeb cannot be reached right now. Try
   });
 }
 
+// HemWeb → Koppeling: the link with HemWeb, made by pasting the link code HemWeb shows for this site (link.js). Also
+// whether HemWeb's AI may do maintenance here.
+function linkScreen(screens) {
+  const ui = require('../../core/ui-i18n');
+  const ENV_NAMES = { live: 'live site', test: 'test site', develop: 'develop site' };
+  const page = (req, res, note = null) => {
+    const L = req.user.ui_lang || (db.getSetting('site', {}) || {}).language || 'en', T = (x, ...a) => ui.t(L, x, ...a), e = security.esc;
+    const l = link.get(), st = report.state;
+    const when = (x) => (x ? new Date(x).toLocaleString(L === 'nl' ? 'nl-NL' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: process.env.TZ || 'Europe/Amsterdam' }) : '');
+    const status = !l.source ? T('This site is not linked to HemWeb.')
+      : T('Linked to {} as the {}.', l.url, T(ENV_NAMES[l.env] || ENV_NAMES.live)) + (l.source === 'env' ? ' ' + T('The link was set when HemWeb installed this server.') : '');
+    const last = l.source ? (st.error ? T('The last report did not arrive: {}', st.error) : st.last ? T('Last report sent {}.', when(st.last)) : T('No report sent yet.')) : '';
+    res.screen(`<div class="card" style="max-width:44rem">
+<h2>${e(T('HemWeb link'))}</h2>
+<p>${e(T('Linked to HemWeb, this site sends its status (tests, security, updates) to HemWeb, HemWeb can update and publish it, and the AI help works through HemWeb.'))}</p>
+${note ? `<p class="small"><strong${note.err ? ' style="color:var(--danger,#c00)"' : ''}>${e(note.text)}</strong></p>` : ''}
+<p><strong>${e(status)}</strong>${last ? `<br><span class="muted small">${e(last)}</span>` : ''}</p>
+<form method="post" action="/admin/screen/hemweb/link">
+  <label for="hw-code">${e(T(l.source ? 'New link code' : 'Link code'))}</label>
+  <textarea id="hw-code" name="code" rows="3" autocomplete="off" spellcheck="false" style="width:100%;font-family:monospace" placeholder="hwc1.…"></textarea>
+  <p class="muted small">${e(T('HemWeb shows the code at Beheer → Sites → this site → Koppeling. It contains this site\'s key: don\'t share it.'))}</p>
+  <button class="btn btn-red">${e(T(l.source ? 'Replace link' : 'Link to HemWeb'))}</button>
+</form>
+${l.source ? `<hr>
+<form method="post" action="/admin/screen/hemweb/link/maintenance">
+  <label class="check"><input type="checkbox" name="maintenance" value="1"${l.maintenance ? ' checked' : ''}${l.source === 'env' ? ' disabled' : ''}> ${e(T('HemWeb\'s AI may do maintenance on this site (run the tests, check and update packages)'))}</label>
+  ${l.source === 'cms' ? `<p><button class="btn">${e(T('Save'))}</button></p>` : ''}
+</form>` : ''}
+${l.source === 'cms' ? `<form method="post" action="/admin/screen/hemweb/link/remove"><p><button class="btn btn-line">${e(T('Unlink'))}</button></p></form>` : ''}
+</div>`, { title: T('HemWeb link') });
+  };
+  const L = (req) => req.user.ui_lang || 'en';
+  const can = (req, res, next) => (rbac.can(req.user, 'settings.manage') ? next() : res.screen('<div class="card"><p>Forbidden</p></div>', { status: 403 }));
+  screens.use('/link', can, express.urlencoded({ extended: false, limit: '8kb' }));
+  screens.get('/link', (req, res) => page(req, res));
+  screens.post('/link', async (req, res, next) => {
+    try {
+      const t = (x, ...a) => ui.t(L(req), x, ...a);
+      const x = link.parse(req.body && req.body.code);
+      if (!x) return page(req, res, { err: true, text: t('That is not a link code from HemWeb. Copy the whole code, starting with hwc1.') });
+      const before = db.getSetting('hemweb_link', null);
+      link.save(x, req.user.email);
+      // the first report straight away: it tells whether HemWeb knows this key
+      try { await report.send(true); }
+      catch (e) {
+        if (e.status === 401 || e.status === 404) {
+          db.setSetting('hemweb_link', before);
+          return page(req, res, { err: true, text: t('HemWeb does not know this code (any more). Show the code again in HemWeb and paste the new one.') });
+        }
+        security.audit('hemweb_link', { userId: req.user.id, email: req.user.email, ip: req.ip, detail: `linked to ${x.url} (${x.env}), first report failed` });
+        report.start({ now: true });
+        return page(req, res, { err: true, text: t('Linked, but HemWeb cannot be reached right now ({}). The site tries again every few minutes.', e.message) });
+      }
+      security.audit('hemweb_link', { userId: req.user.id, email: req.user.email, ip: req.ip, detail: `linked to ${x.url} (${x.env})` });
+      report.start({ now: true });
+      page(req, res, { text: t('Linked. HemWeb has received the first report.') });
+    } catch (e) { next(e); }
+  });
+  screens.post('/link/maintenance', (req, res) => {
+    link.setMaintenance(req.body && req.body.maintenance === '1');
+    security.audit('hemweb_link', { userId: req.user.id, email: req.user.email, ip: req.ip, detail: `maintenance ${req.body && req.body.maintenance === '1' ? 'on' : 'off'}` });
+    report.send(true).catch(() => {});
+    page(req, res, { text: ui.t(L(req), 'Saved') });
+  });
+  screens.post('/link/remove', (req, res) => {
+    link.clear();
+    security.audit('hemweb_link', { userId: req.user.id, email: req.user.email, ip: req.ip, detail: 'unlinked' });
+    page(req, res, { text: ui.t(L(req), 'This site is no longer linked to HemWeb.') });
+  });
+}
+
 module.exports = {
   id: 'hemweb', name: 'HemWeb hosting', core: true,
   // the Claude chat for updates, on sites installed by HemWeb
@@ -277,7 +346,8 @@ module.exports = {
     return [
       ...(managed() && done() ? [{ id: 'assistant', label: 'Assistant', icon: 'chat', perm: 'settings.manage', order: 1 }] : []),
       // the test site of a site with test and live (publish.js): publishing it to the live site
-      ...(process.env.HEMWEB_ENV === 'test' && report.enabled() ? [{ id: 'publish', label: 'Publish to live', icon: 'send', perm: 'settings.manage', order: 2, screen: '/publish' }] : []),
+      { id: 'link', label: 'HemWeb link', icon: 'link', perm: 'settings.manage', order: 93, group: 'Admin', screen: '/link' },
+      ...(env().env === 'test' && report.enabled() ? [{ id: 'publish', label: 'Publish to live', icon: 'send', perm: 'settings.manage', order: 2, screen: '/publish' }] : []),
     ];
   },
   description: 'Setup link, setup chat with AI and the setup tools on sites installed by HemWeb; every AI chat is kept.',
@@ -290,7 +360,7 @@ module.exports = {
     report.start();   // status reports to HemWeb and its commands (report.js)
     // the live site of a site with test and live shows a landing page until the first publish (publish.js)
     app.use(require('./publish').middleware);
-    if (screens) publishScreen(screens);
+    if (screens) { publishScreen(screens); linkScreen(screens); }
     const bearer = (req) => String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const toolsGuard = (req, res, next) => {
       const b = bearer(req);
