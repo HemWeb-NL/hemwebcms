@@ -313,7 +313,7 @@ module.exports = {
   loadFixed, contactDetails,
   // maps load in an iframe from Google Maps or OpenStreetMap; YouTube videos from its privacy-enhanced address
   cspExtras: () => ({ frame: ['https://maps.google.com', 'https://www.google.com', 'https://www.openstreetmap.org', 'https://www.youtube-nocookie.com', 'https://www.youtube.com'] }),
-  pageFoot: (ctx) => `<script src="/site-assets/blocks.js?v=${encodeURIComponent(ctx.version)}" defer></script>`,
+  pageFoot: (ctx) => `<script src="${require('../../core/assets').siteAsset('blocks.js')}" defer></script>`,
 
   setup({ app, api, io, live, render }) {
     const d = () => db.get();

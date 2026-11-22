@@ -355,7 +355,7 @@ module.exports = {
     const cfg = { name: siteInfo().name, lang, greeting: greetingFor(lang), online: anyAgentOnline(), ai: s.ai_enabled && aiConfigured(s), collectEmail: s.collect_email };
     // (support.js loads support.css itself: the widget's styles never block the page)
     return `<script type="application/json" data-support-config>${JSON.stringify(cfg).replace(/</g, '\\u003c')}</script>` +
-      `<script src="/site-assets/support.js?v=${esc(config.CMS_VERSION)}" defer></script>`;
+      `<script src="${esc(require('../../core/assets').siteAsset('support.js', { with: ['support.css'] }))}" defer></script>`;
   },
 
   setup({ app, screens, io }) {

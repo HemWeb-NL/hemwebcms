@@ -440,7 +440,7 @@ module.exports = {
     let own = true;
     try { const t = require('../../core/themes').active(); own = !(t && t.blog && t.blog.styles === false); } catch {}
     const css = own ? inlineCss() : '';
-    return `${own ? (css ? `<style data-blog-css>${css}</style>` : `<link rel="stylesheet" href="/site-assets/blog.css?v=${esc(config.CMS_VERSION)}">`) : ''}${ctx.extra && ctx.extra.feed ? `<link rel="alternate" type="application/rss+xml" href="${esc(ctx.extra.feed)}">` : ''}`;
+    return `${own ? (css ? `<style data-blog-css>${css}</style>` : `<link rel="stylesheet" href="${esc(require('../../core/assets').siteAsset('blog.css'))}">`) : ''}${ctx.extra && ctx.extra.feed ? `<link rel="alternate" type="application/rss+xml" href="${esc(ctx.extra.feed)}">` : ''}`;
   },
   robots: () => ['Sitemap: ' + origin() + '/blog-sitemap.xml'],
 
