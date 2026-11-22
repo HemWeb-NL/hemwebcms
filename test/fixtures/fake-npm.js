@@ -4,6 +4,7 @@
 //   audit --json                  one vulnerability in the module "shopx" until "audit fix" ran there
 //   audit fix                     marks the folder as fixed
 //   -v, view npm version, rebuild, run build, install, ls   answer like npm
+//   install name@1.2.3 …          puts those packages in ./node_modules (each exports { name, version })
 const fs = require('fs');
 const path = require('path');
 const args = process.argv.slice(2), [cmd] = args;
@@ -19,6 +20,17 @@ if (cmd === 'run' && args[1] === 'build' && fs.existsSync(path.join(here, 'build
   process.exit(r.status);
 }
 if (cmd === 'rebuild' || cmd === 'run' || cmd === 'ci') { console.log(`${cmd} ok`); process.exit(0); }
+// install name@version …: a package of that name and version, which exports { name, version }
+if (cmd === 'install' && args.slice(1).some((a) => !a.startsWith('-'))) {
+  for (const spec of args.slice(1).filter((a) => !a.startsWith('-'))) {
+    const at = spec.lastIndexOf('@'), name = at > 0 ? spec.slice(0, at) : spec, version = at > 0 ? spec.slice(at + 1) : '1.0.0';
+    const d = path.join(here, 'node_modules', name);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ name, version, main: 'index.js' }));
+    fs.writeFileSync(path.join(d, 'index.js'), `module.exports = ${JSON.stringify({ name, version })};\n`);
+  }
+  process.exit(0);
+}
 if (cmd === 'install') { if (args.includes('--package-lock-only')) fs.writeFileSync(path.join(here, 'package-lock.json'), '{"lockfileVersion":3}'); process.exit(0); }
 if (cmd === 'audit' && args[1] === 'fix') { fs.writeFileSync(path.join(here, '.fixed'), '1'); console.log('fixed 1 package'); process.exit(0); }
 if (cmd === 'audit') {

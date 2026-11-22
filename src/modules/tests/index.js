@@ -44,8 +44,35 @@ const testEnv = (extra = {}) => {
   return env;
 };
 function runModuleTests(m, onProgress) { return runNodeTests({ ...m.tests, name: m.name }, onProgress); }
+
+// The packages for a folder's tests (its devDependencies: socket.io-client, esbuild …). A server installs only what runs
+// (npm ci --omit=dev), and a test run never changes the installed folder: the missing ones go in a folder of their own
+// in the CMS's data (test-packages/<package name>), at the versions of the folder's lock file, and the tests find them
+// through NODE_PATH. Installed once; again only when those versions change. → that node_modules folder, or null.
+// (Continuous integration tests copies that already have them: nothing is missing there.)
+async function devPackages(dir, log = () => {}) {
+  let pkg; try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch { return null; }
+  let lock = {}; try { lock = JSON.parse(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8')).packages || {}; } catch { /* no lock: the ranges */ }
+  const missing = Object.entries(pkg.devDependencies || {}).filter(([n]) => !fs.existsSync(path.join(dir, 'node_modules', n, 'package.json')));
+  if (!missing.length) return null;
+  const specs = missing.map(([n, range]) => `${n}@${(lock['node_modules/' + n] || {}).version || range}`).sort();
+  const home = path.join(require('../../core/config').DATA_DIR, 'test-packages', String(pkg.name || path.basename(dir)).replace(/[^a-z0-9._-]+/gi, '-') || 'site');
+  const mods = path.join(home, 'node_modules'), mark = path.join(home, '.packages'), want = JSON.stringify(specs);
+  const nameOf = (s) => s.slice(0, s.lastIndexOf('@'));
+  let have = ''; try { have = fs.readFileSync(mark, 'utf8'); } catch { /* first time */ }
+  if (have === want && specs.every((s) => fs.existsSync(path.join(mods, nameOf(s), 'package.json')))) return mods;
+  log(`The packages for the tests (devDependencies) are not installed in ${dir}: npm adds ${specs.join(', ')} in a folder of their own (${home}).\n`);
+  fs.rmSync(home, { recursive: true, force: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, 'package.json'), JSON.stringify({ name: 'hemweb-test-packages', private: true }));
+  const r = await require('../security/npm').npm(['install', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', ...specs], home, 25 * 60e3, log);
+  if (r.code !== 0) { log(`npm could not install them (exit code ${r.code}): the tests that need them will fail.\n`); return null; }
+  fs.writeFileSync(mark, want);
+  return mods;
+}
+
 // node --test in a separate process: { dir, files, env, concurrency, timeout, name } → { summary, results }
-function runNodeTests(t, onProgress = () => {}) {
+async function runNodeTests(t, onProgress = () => {}) {
   const m = { name: t.name || 'Tests' };
   const dir = path.resolve(t.dir);
   const files = [].concat(t.files || ['test']).flatMap((f) => {
@@ -55,6 +82,10 @@ function runNodeTests(t, onProgress = () => {}) {
   });
   if (!files.length) return Promise.resolve({ summary: { total: 0, passed: 0, failed: 0, warnings: 0, skipped: 0 }, results: [], error: 'No test files found' });
   const env = testEnv(t.env || {});
+  // the devDependencies a server did not install: from their own folder (devPackages above)
+  let extra = null;
+  try { extra = await devPackages(dir, t.log); } catch (e) { if (t.log) t.log(`The packages for the tests: ${e.message}\n`); }
+  if (extra) env.NODE_PATH = [extra, env.NODE_PATH].filter(Boolean).join(path.delimiter);
   const results = [];
   const groupOf = (file) => path.basename(file || '').replace(/(\.test)?\.[cm]?js$/, '').replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) || m.name;
   return new Promise((resolve) => {
@@ -243,7 +274,7 @@ module.exports = {
   permissions: { [PERM]: 'Run the automated tests and the website crawler' },
   // with the packages and security as a second tab (the security module's report)
   admin: [{ id: 'tests', label: 'Tests and security', icon: 'check', perm: [PERM, 'security.view'], order: 94, group: 'Admin' }],
-  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, testEnv, record, isRunning, allRunning, fraction, estimate,
+  SUITES, run, runAll, AFTER_UPDATE, runNodeTests, devPackages, testEnv, record, isRunning, allRunning, fraction, estimate,
   progress: () => running && { suite: running.suite, progress: running.progress },
   migrations: [{
     id: 'tests_001', version: '1.7.0', description: 'Tests in the CMS: results of unit tests, functional tests and the crawler',
