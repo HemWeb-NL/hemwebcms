@@ -64,8 +64,15 @@ test('module screens: in the admin app, forms with CSRF, downloads, errors, file
     assert.deepEqual(boot.sections.find((s) => s.id === 'demo-frame').perm, ['demo.nope', 'demo.view']);
     assert.equal(boot.home, '#/f/demo-pagina');
     const own = (l) => l.filter((x) => x.startsWith('/module-assets/demo/'));
-    assert.deepEqual({ scripts: own(boot.adminAssets.scripts), styles: own(boot.adminAssets.styles) }, { scripts: ['/module-assets/demo/admin.js?v=2.0.0'], styles: ['/module-assets/demo/admin.css?v=2.0.0'] });
+    // the address: the module's version and a fingerprint of the file, so a changed file is a new address (no stale copy
+    // in the browser, also when the module's version stays the same)
+    const js0 = own(boot.adminAssets.scripts), css0 = own(boot.adminAssets.styles);
+    assert.match(js0[0], /^\/module-assets\/demo\/admin\.js\?v=2\.0\.0-[0-9a-f]{10}$/);
+    assert.match(css0[0], /^\/module-assets\/demo\/admin\.css\?v=2\.0\.0-[0-9a-f]{10}$/);
     assert.match((await c.get('/module-assets/demo/admin.js')).text, /demoLoaded/);
+    fs.writeFileSync(path.join(root, 'modules', 'demo', 'assets', 'admin.js'), 'window.demoLoaded = true; /* changed */');
+    const js1 = own((await c.get('/admin/api/bootstrap')).json.adminAssets.scripts);
+    assert.notEqual(js1[0], js0[0], 'a changed admin script gets a new address');
 
     // the screen, with its title
     const s = await c.get('/admin/screen/demo/lijst', { 'X-Hemweb-Screen': '1', Accept: 'text/html' });

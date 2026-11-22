@@ -110,9 +110,21 @@ function createApp() {
 
   // ---------- static assets ----------
   const pub = config.PUBLIC_DIR;
-  // a file asked for with its version (?v=…) gets a new address whenever it changes: a year in the browser's cache
+  // a file whose address carries a fingerprint of its content (?v=…<8+ hex>, e.g. 1.12.0-fd24b7a3 or ccb38ef329) gets a
+  // new address whenever it changes: a year in the browser's cache. A version number alone (?v=1.12.0) can stay the same
+  // while the file changes (a fix within one version): those keep the week.
   const longCache = { maxAge: config.PRODUCTION ? '7d' : 0, index: false,
-    setHeaders: (res) => { if (config.PRODUCTION && /[?&]v=/.test(String(res.req?.originalUrl || ''))) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } };
+    setHeaders: (res) => { if (config.PRODUCTION && /[?&]v=[^&#]*[0-9a-f]{8,}/i.test(String(res.req?.originalUrl || ''))) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } };
+  // the version part of a module file's address: its version and a fingerprint of the file itself (size and time), so a
+  // changed file is a new address even when the module's version stays the same
+  const fileStamp = new Map();
+  const stampOf = (file) => {
+    try {
+      const st = fs.statSync(file), key = `${file}|${st.size}|${st.mtimeMs}`;
+      if (!fileStamp.has(key)) fileStamp.set(key, require('crypto').createHash('sha1').update(key).digest('hex').slice(0, 10));
+      return fileStamp.get(key);
+    } catch { return ''; }
+  };
   app.use('/fonts', express.static(path.join(pub, 'fonts'), { maxAge: '365d', immutable: true }));
   app.get('/admin/assets/ops.js', (_req, res) => {
     const src = path.join(__dirname, 'core', 'ops.js');   // source install; the built dist serves public/admin/ops.js
@@ -194,7 +206,7 @@ function createApp() {
     // scripts and styles of modules for their screens in the admin (module.adminAssets: { scripts, styles } in assetsDir)
     const adminAssets = { scripts: [], styles: [] };
     for (const m of modules.list().filter((x) => modules.isEnabled(x.id) && x.adminAssets)) {
-      for (const k of ['scripts', 'styles']) for (const f of m.adminAssets[k] || []) adminAssets[k].push(`/module-assets/${m.id}/${String(f).replace(/^\/+/, '')}?v=${encodeURIComponent(m.version || config.CMS_VERSION)}`);
+      for (const k of ['scripts', 'styles']) for (const f of m.adminAssets[k] || []) { const rel = String(f).replace(/^\/+/, ''), stamp = m.assetsDir ? stampOf(path.join(m.assetsDir, rel)) : ''; adminAssets[k].push(`/module-assets/${m.id}/${rel}?v=${encodeURIComponent(m.version || config.CMS_VERSION)}${stamp ? '-' + stamp : ''}`); }
     }
     res.json({ user: req.user, csrf: req.session.csrf, version: config.CMS_VERSION, sections, adminAssets, home, site: { name: site.name, home_page_id: site.home_page_id, language: site.language || 'en' },
       theme: { id: themes.active().id, templates: themes.active().templates, regions: themes.active().regions, menus: themes.active().menus },
