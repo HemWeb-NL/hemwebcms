@@ -304,7 +304,7 @@ async function start({ port = config.PORT, log = console.log, serve = null } = {
     if (status >= 500) console.error(e);
     // a request the body parser could not read: a plain answer, the parser's own words stay in the log
     const parser = typeof e.type === 'string' && /^(entity\.|encoding\.|charset\.|request\.)/.test(e.type);
-    const message = parser ? (status === 413 ? 'The request is too large' : 'Invalid request') : status >= 500 && config.PRODUCTION ? 'Something went wrong' : e.message;
+    const message = parser ? (status === 413 ? 'The request is too large' : 'Invalid request') : status >= 500 && config.PRODUCTION && !e.expose ? 'Something went wrong' : e.message;   // e.expose: a message written for the user (e.g. why the mail server refused)
     if (req.path.startsWith('/admin/api') || req.path.startsWith('/shop-api') || req.xhr) return res.status(status).json({ error: message, ...(e.current ? { current: e.current } : {}), ...(e.field ? { field: e.field } : {}) });
     try { render.custom(req, res, { title: 'Error', status, noindex: true, html: `<section class="page-head"><div class="wrap"><h1>Something went wrong</h1><p class="lead">${security.esc(message)}</p></div></section>` }); }
     catch { res.status(status).type('text').send(message); }

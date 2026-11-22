@@ -4,7 +4,8 @@
 const crypto = require('crypto');
 const security = require('../../core/security');
 
-const err = (status, message) => Object.assign(new Error(message), { status });
+// expose: the message is meant for the user, also on a 5xx in production ("the mail server did not accept the password")
+const err = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const IDLE_CLOSE = 5 * 60 * 1000;
 const pools = new Map();    // account id -> { client, connecting, queue, timer, key }
 const watchers = new Map(); // account id -> { client, key, retry }

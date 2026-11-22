@@ -21,7 +21,8 @@ const security = require('../../core/security');
 const imap = require('./imap');
 const M = require('./message');
 
-const err = (status, message) => Object.assign(new Error(message), { status });
+// expose: the message is meant for the user, also on a 5xx in production ("the mail server did not accept the password")
+const err = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const PAGE = 50;
 const MAX_FILE = 20 * 1024 * 1024, MAX_TOTAL = 25 * 1024 * 1024;
 const d = () => db.get();
