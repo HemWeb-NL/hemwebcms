@@ -1152,9 +1152,13 @@ module.exports = {
     shopApi.get('/account', needAccounts, (req, res) => res.json(meJson(req)));
     shopApi.post('/account/login', needAccounts, async (req, res, next) => {
       try {
-        const email = String(req.body.email || '').trim().toLowerCase();
-        const t = security.throttle('shoplogin:' + req.ip + ':' + email, 8), t2 = security.throttle('shoplogin-ip:' + req.ip, 30);
+        const login = String(req.body.email || '').trim();
+        const t = security.throttle('shoplogin:' + req.ip + ':' + login.toLowerCase(), 8), t2 = security.throttle('shoplogin-ip:' + req.ip, 30);
         if (t.blocked || t2.blocked) throw err(429, 'Too many attempts. Wait a few minutes or ask for a new password.');
+        // an email address, or a name a site module knows (customers.addLoginName)
+        const found = await customers.byLogin(login);
+        if (found && found.error) { t.hit(); t2.hit(); throw err(found.status || 401, found.error); }
+        const email = found ? found.email : login.toLowerCase();
         const c = d().prepare('SELECT * FROM customers WHERE email = ?').get(email);
         const ok = await customers.verify(req.body.password, c || {});
         if (!ok || !c || c.disabled) { t.hit(); t2.hit(); security.audit('shop_customer_login_failed', { ip: req.ip, ua: req.get('user-agent'), email }); throw err(401, c && c.disabled ? 'This account is disabled. Please contact us.' : 'The email address or password is not right'); }
@@ -1307,7 +1311,7 @@ module.exports = {
       if (!accountsOn(s)) return next();
       const c = customers.current(req);
       const data = c ? meJson(req) : null;
-      render.custom(req, res, { title: c ? T('My account') : T('Sign in'), html: c ? pages.account({ data, T, h, s, countries: countryList(s), lang: (db.getSetting('site', {}) || {}).language || 'en' }) : pages.signIn({ T, h, social: require('../auth').enabledProviders(), error: String(req.query.error || '').slice(0, 300), next: /^\/(?!\/)/.test(String(req.query.next || '')) ? String(req.query.next) : '/account' }), noindex: true });
+      render.custom(req, res, { title: c ? T('My account') : T('Sign in'), html: c ? pages.account({ data, T, h, s, countries: countryList(s), lang: (db.getSetting('site', {}) || {}).language || 'en' }) : pages.signIn({ T, h, names: customers.loginNamesOn(), social: require('../auth').enabledProviders(), error: String(req.query.error || '').slice(0, 300), next: /^\/(?!\/)/.test(String(req.query.next || '')) ? String(req.query.next) : '/account' }), noindex: true });
     });
     app.get('/account/auth/:provider', gate, (req, res) => {
       const nxt = /^\/(?!\/)[^\s]*$/.test(String(req.query.next || '')) ? String(req.query.next) : '/account';

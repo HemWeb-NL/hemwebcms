@@ -558,7 +558,7 @@
       });
     }
     var need = function (cond, msg) { if (!cond) throw new Error(msg); };
-    handle('login', function (v) { need(EMAIL.test(v.email), T('Enter a valid email address')); need(v.password, T('Enter your password')); return post('/shop-api/account/login', v).then(function () { location.href = nextUrl; }); });
+    handle('login', function (v, form) { need(EMAIL.test(v.email) || (form.hasAttribute('data-names') && v.email.length >= 2 && v.email.indexOf('@') < 0), form.hasAttribute('data-names') ? T('Enter your email address or name') : T('Enter a valid email address')); need(v.password, T('Enter your password')); return post('/shop-api/account/login', v).then(function () { location.href = nextUrl; }); });
     handle('register', function (v) { need(v.name, T('Enter your name')); need(EMAIL.test(v.email), T('Enter a valid email address')); need(v.password.length >= 8, T('Choose a password of at least 8 characters')); return post('/shop-api/account/register', v).then(function () { location.href = nextUrl; }); });
     handle('forgot', function (v) { need(EMAIL.test(v.email), T('Enter a valid email address')); return post('/shop-api/account/forgot', v).then(function () { return T('We sent you an email with a link, if there is an account for this address.'); }); });
     handle('reset', function (v) { need(v.password.length >= 8, T('Choose a password of at least 8 characters')); return post('/shop-api/account/reset', v).then(function () { location.href = '/account'; }); });

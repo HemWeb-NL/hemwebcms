@@ -112,6 +112,25 @@ async function create({ email, name, password, phone, verified, marketing }) {
   return c;
 }
 
+// ---------- signing in with a name ----------
+// A site module can let customers sign in with a name as well as their email address (a community name, a member
+// number): addLoginName(fn) with fn(name) → { email } for the account to sign in to, { error, status } to refuse with
+// a message of its own, or null when the name is unknown. With one registered, the sign-in form asks for an email
+// address or a name.
+const loginNames = [];
+function addLoginName(fn) { if (typeof fn === 'function') loginNames.push(fn); }
+const loginNamesOn = () => loginNames.length > 0;
+async function byLogin(input) {
+  const v = String(input || '').trim();
+  if (!v || v.includes('@')) return { email: v.toLowerCase() };
+  for (const fn of loginNames) {
+    let r = null;
+    try { r = await fn(v); } catch (e) { console.warn('[shop] sign-in name:', e.message); }
+    if (r && (r.email || r.error)) return r.email ? { email: String(r.email).toLowerCase() } : r;
+  }
+  return null;
+}
+
 // ---------- social sign-in (through the auth module) ----------
 function social({ provider, claims, email, verified, name }, currentId = null) {
   email = String(email || '').trim().toLowerCase();
@@ -152,4 +171,4 @@ function hop(res, to, message) {
   res.type('html').send(`<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0;url=${security.esc(to)}"><title>…</title><p style="font:16px system-ui">${security.esc(message || '')} <a href="${security.esc(to)}">Continue</a></p>`);
 }
 
-module.exports = { newsletter, COOKIE, current, signIn, signOut, create, social, hash, verify, token, useToken, linkGuestOrders, rememberAddress, cleanAddress, row, baseUrl, hop, EMAIL };
+module.exports = { newsletter, COOKIE, current, signIn, signOut, create, social, hash, verify, token, useToken, linkGuestOrders, rememberAddress, cleanAddress, row, baseUrl, hop, EMAIL, addLoginName, loginNamesOn, byLogin };

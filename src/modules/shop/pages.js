@@ -192,7 +192,7 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
 }
 
 // ---------- sign in / create an account ----------
-function signIn({ T, h, social, error, next }) {
+function signIn({ T, h, social, error, next, names }) {
   const f = (name, label, attrs) => `<label class="ck-field"><span>${label}</span><input name="${name}" ${attrs}></label>`;
   return `<section class="page-head"><div class="wrap"><h1>${T('Sign in')}</h1><p class="lead">${T('Follow your orders, save your addresses and check out faster.')}</p></div></section>
 <section class="sec"><div class="wrap acct" data-account-page data-next="${h.esc(next)}">
@@ -201,8 +201,8 @@ function signIn({ T, h, social, error, next }) {
     <div class="card acct-card">
       <h2>${T('Sign in')}</h2>
       ${socialButtons(social, T, h, next)}
-      <form data-account-form="login" novalidate>
-        ${f('email', T('Email'), 'type="email" autocomplete="email" required')}
+      <form data-account-form="login" novalidate${names ? ' data-names' : ''}>
+        ${names ? f('email', T('Email or name'), 'type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required') : f('email', T('Email'), 'type="email" autocomplete="email" required')}
         ${f('password', T('Password'), 'type="password" autocomplete="current-password" required')}
         <p class="form-error" data-error hidden></p>
         <div class="ck-row"><button class="btn btn-red">${T('Sign in')}</button><button type="button" class="linklike" data-show-forgot>${T('Forgot your password?')}</button></div>
