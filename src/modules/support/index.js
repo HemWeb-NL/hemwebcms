@@ -6,7 +6,7 @@
  *             A visitor opens a thread, the AI answers from THIS site's own content, and the
  *             visitor can ask for a person. Public endpoints under /support/*.
  *   AI        Per site: the owner's own Anthropic (Claude) key, their own OpenAI (ChatGPT) key,
- *             or the HemWeb bridge. The AI only ever gets a READ-ONLY text digest of the site
+ *             or HemWeb's AI (Ollama on HemWeb's PC, over the bridge). The AI only ever gets a READ-ONLY text digest of the site
  *             (its published pages and products) — never any tool that could change the CMS.
  *   Admin     "Chat" section: settings (provider, key, greeting) and the open conversations, where
  *             a person can read, take over and reply. (Presence, realtime takeover and AI-suggested
@@ -30,7 +30,7 @@ const PERM = 'support.handle';
 // ------------------------------------------------------------------ texts (English source, Dutch below)
 const NL = {
   Chat: 'Chat', 'Live chat': 'Live chat', Settings: 'Instellingen', Conversations: 'Gesprekken', Save: 'Opslaan', Saved: 'Opgeslagen',
-  'Turn the chat on': 'Zet de chat aan', 'AI provider': 'AI-aanbieder', 'The HemWeb bridge': 'De HemWeb-bridge',
+  'Turn the chat on': 'Zet de chat aan', 'AI provider': 'AI-aanbieder', 'HemWeb AI (no key needed)': 'HemWeb-AI (geen sleutel nodig)',
   'Your own Anthropic (Claude) key': 'Je eigen Anthropic (Claude)-sleutel', 'Your own OpenAI (ChatGPT) key': 'Je eigen OpenAI (ChatGPT)-sleutel',
   'API key': 'API-sleutel', 'Leave empty to keep the saved key': 'Laat leeg om de opgeslagen sleutel te houden', Model: 'Model',
   'Model (optional)': 'Model (optioneel)', Greeting: 'Begroeting', 'When no one is available': 'Als er niemand beschikbaar is',
@@ -281,7 +281,7 @@ ${note ? `<p class="blog-note">${esc(note)}</p>` : ''}
 <form class="card support-settings" method="post" action="/admin/screen/support/settings">
   <h2>${esc(T(L, 'Live chat'))}</h2>
   <label class="check"><input type="checkbox" name="enabled" value="1"${s.enabled ? ' checked' : ''}> ${esc(T(L, 'Turn the chat on'))}</label>
-  ${fld(T(L, 'AI provider'), `<select name="provider">${opt('bridge', T(L, 'The HemWeb bridge'), s.provider)}${opt('anthropic', T(L, 'Your own Anthropic (Claude) key'), s.provider)}${opt('openai', T(L, 'Your own OpenAI (ChatGPT) key'), s.provider)}</select>`)}
+  ${fld(T(L, 'AI provider'), `<select name="provider">${opt('bridge', T(L, 'HemWeb AI (no key needed)'), s.provider)}${opt('anthropic', T(L, 'Your own Anthropic (Claude) key'), s.provider)}${opt('openai', T(L, 'Your own OpenAI (ChatGPT) key'), s.provider)}</select>`)}
   ${fld(T(L, 'API key') + ' — Anthropic', `<input name="anthropic_key" type="password" autocomplete="off" placeholder="${has('anthropic') || 'sk-ant-…'}">`, T(L, 'Leave empty to keep the saved key'))}
   ${fld(T(L, 'API key') + ' — OpenAI', `<input name="openai_key" type="password" autocomplete="off" placeholder="${has('openai') || 'sk-…'}">`, T(L, 'Leave empty to keep the saved key'))}
   ${fld(T(L, 'Model (optional)'), `<input name="model" maxlength="80" value="${esc(s.model || '')}" placeholder="claude-3-5-haiku-latest / gpt-4o-mini">`)}
@@ -329,7 +329,7 @@ function threadScreen(req, res, note = '') {
 module.exports = {
   guessLang,
   id: 'support', name: 'Live chat',
-  description: 'A chat widget on every page: the AI answers from this site\u2019s own content (your own Anthropic or OpenAI key, or the HemWeb bridge) and a visitor can be handed to a person.',
+  description: 'A chat widget on every page: the AI answers from this site\u2019s own content (your own Anthropic or OpenAI key, or HemWeb\u2019s own AI) and a visitor can be handed to a person.',
   permissions: { [PERM]: 'Answer the live chat from visitors' },
   admin: [{ id: 'support', label: 'Chat', icon: 'chat', perm: PERM, order: 11, screen: '/' }],
   migrations: [{

@@ -10,7 +10,7 @@
     site: { name: '', tagline: '', language: 'en', public_url: location.origin.indexOf('localhost') >= 0 ? '' : location.origin, email: '', phone: '', address: '', hours: '' },
     theme_preset: '', content: 'example', modules: {}, mail: { transport: 'log', host: '', port: 587, security: 'starttls', user: '', pass: '', from_email: '', from_name: '' },
     analytics: { builtin: true, ga_id: '' },
-    mode: '',   // HemWeb sites: 'manual' (this wizard) or 'ai' (an account, then Claude builds the site)
+    mode: '',   // HemWeb sites: 'manual' (this wizard) or 'ai' (an account, then the AI builds the site)
     boxes: [{ local: 'info', password: '', again: '' }],   // HemWeb sites: the email addresses made on the server's mail server
     // what the site is for
     kind: '',                     // blog | info | shop
@@ -338,7 +338,7 @@
       S.pay = {}; S.suppliers = {}; S.delivery.carrierFields = {};
       App.csrf = r.csrf;
       if (ai()) return showChat();
-      // set up by hand: Claude's setup tools are locked
+      // set up by hand: the AI's setup tools are locked
       if (managed()) return App.api('POST', '/hemweb/done', {}, { quiet: true }).catch(function () {}).then(ready);
       ready();
     });
@@ -351,7 +351,7 @@
     $('#go-cms').addEventListener('click', function () { history.replaceState(null, '', '#/'); App.start(); });
   }
 
-  // ---- set up the site with Claude (HemWeb relays the chat to Claude)
+  // ---- set up the site with the AI (HemWeb relays the chat to the AI on its own PC)
   function md(t) {
     var h = esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
     return h.split(/\n{2,}/).map(function (p) {
@@ -360,39 +360,125 @@
       return '<p>' + lines.join('<br>') + '</p>';
     }).join('');
   }
-  // the setup chat (full screen) or, with a target, the CMS's Claude section for later updates
+  // The AI chat: the setup chat (full screen) or, with a target, the CMS's AI assistant for later updates. Next to the
+  // chat is a live preview of the site: while the AI works, every step it takes shows in the chat and the preview
+  // reloads (and goes to the page it changed) as soon as the site changes (GET /hemweb/activity).
+  ICON.reload = 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7';
+  ICON.open = 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6';
+  ICON.desktop = 'M3 5h18v11H3zM8 20h8M12 16v4';
+  ICON.mobile = 'M7 3h10v18H7zM11 18h2';
+  var AI_STEPS = {
+    nl: { find_images: 'Zoekt vrije foto’s', add_image: 'Zet een foto in de mediabibliotheek', create_page: 'Maakt een pagina', update_page: 'Werkt een pagina bij', view_page: 'Controleert een pagina', get_page: 'Leest een pagina', get_site: 'Bekijkt de site', cms_guide: 'Leest de handleiding van de CMS', api_reference: 'Bekijkt wat de CMS kan', list_block_types: 'Bekijkt de bloktypes', list_themes: 'Bekijkt de thema’s', set_theme: 'Past de huisstijl aan', create_logo: 'Ontwerpt het logo', set_menu: 'Vult het menu', set_footer: 'Past de footer aan', set_home_page: 'Kiest de homepage', update_site: 'Past de site-instellingen aan', write_module: 'Bouwt een module', read_module: 'Leest een module', remove_module: 'Verwijdert een module', build_status: 'Volgt de bouw', app_status: 'Controleert de app', list_modules: 'Bekijkt de modules', cms_api: 'Werkt de CMS bij', list_files: 'Bekijkt je bestanden', view_image: 'Bekijkt een afbeelding', read_document: 'Leest een document', dropship_suppliers: 'Bekijkt de leveranciers', dropship_search: 'Zoekt producten bij leveranciers', dropship_categories: 'Bekijkt categorieën', dropship_product: 'Bekijkt een product', dropship_import: 'Zet producten in de webshop', site_health: 'Controleert de site', run_tests: 'Draait de tests', test_results: 'Leest de testresultaten', fix_packages: 'Werkt pakketten bij', check_packages: 'Controleert pakketten', maintenance_job: 'Volgt het onderhoud' },
+    en: { find_images: 'Searching free photos', add_image: 'Adding a photo to the media library', create_page: 'Creating a page', update_page: 'Updating a page', view_page: 'Checking a page', get_page: 'Reading a page', get_site: 'Looking at the site', cms_guide: 'Reading the CMS guide', api_reference: 'Looking at what the CMS can do', list_block_types: 'Looking at the block types', list_themes: 'Looking at the themes', set_theme: 'Adjusting the branding', create_logo: 'Designing the logo', set_menu: 'Filling the menu', set_footer: 'Adjusting the footer', set_home_page: 'Choosing the home page', update_site: 'Adjusting the site settings', write_module: 'Building a module', read_module: 'Reading a module', remove_module: 'Removing a module', build_status: 'Following the build', app_status: 'Checking the app', list_modules: 'Looking at the modules', cms_api: 'Updating the CMS', list_files: 'Looking at your files', view_image: 'Looking at an image', read_document: 'Reading a document', dropship_suppliers: 'Looking at the suppliers', dropship_search: 'Searching supplier products', dropship_categories: 'Looking at categories', dropship_product: 'Looking at a product', dropship_import: 'Adding products to the shop', site_health: 'Checking the site', run_tests: 'Running the tests', test_results: 'Reading the test results', fix_packages: 'Updating packages', check_packages: 'Checking packages', maintenance_job: 'Following the maintenance' },
+  };
   function showChat(target, opts) {
     opts = opts || {};
     var nl = opts.lang ? opts.lang === 'nl' : S.site.language === 'nl';
-    var L = nl ? { title: 'Richt je site in met AI', lead: 'Vertel wat je wilt: je bedrijf, wat bezoekers moeten kunnen (bestellen, reserveren, bezorgen) en je huisstijl. De AI bouwt het: pagina’s, producten, formulieren en nieuwe functies. Stuur je logo, foto’s en documenten mee.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Klanten bestellen online en wij bezorgen in postcodes 2611 tot 2629, met live tracking. Mijn menukaart en logo stuur ik mee.', send: 'Versturen', view: 'Bekijk je website', finish: 'Klaar, naar de CMS', thinking: 'De AI is bezig…', building: 'De AI is aan het bouwen', attach: 'Bestanden toevoegen', files: 'Bijlagen', image: 'afbeelding', doc: 'document', uploading: 'Bestanden uploaden…', offline: 'De AI is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij', chats: 'Gesprekken', newChat: 'Nieuw gesprek', setup: 'Inrichting', untitled: 'Nieuw gesprek', empty: 'Nog geen gesprekken.', saved: 'Alle gesprekken worden bewaard en blijven hier zichtbaar, ook die van de inrichting.' }
-      : { title: 'Set up your site with AI', lead: 'Tell the AI what you want: your business, what visitors should be able to do (order, book, delivery) and your branding. The AI builds it: pages, products, forms and new features. Attach your logo, photos and documents.', ph: 'For example: I run a bakery in Delft. Customers order online and we deliver in postal codes 2611 to 2629, with live tracking. I’m attaching my menu and logo.', send: 'Send', view: 'View your website', finish: 'Done, open the CMS', thinking: 'The AI is working…', building: 'The AI is building', attach: 'Add files', files: 'Attachments', image: 'image', doc: 'document', uploading: 'Uploading files…', offline: 'The AI can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You', chats: 'Chats', newChat: 'New chat', setup: 'Setup', untitled: 'New chat', empty: 'No chats yet.', saved: 'Every chat is kept and stays visible here, the setup chat included.' };
-    var html = '<div class="setup hw-chat"><aside class="setup-side"><div class="setup-brand"><img src="/admin/assets/logo.svg" alt=""><div><b>' + esc(S.site.name) + '</b><small>HemWeb CMS</small></div></div>' +
-      '<h1>' + esc(L.title) + '</h1><p>' + esc(L.lead) + '</p><p><a class="btn" href="/" target="hw-preview" rel="noopener">' + esc(L.view) + '</a></p></aside>' +
-      '<main class="setup-main"><div class="hw-log" data-log aria-live="polite"></div>' +
+    var L = nl ? { title: 'Richt je site in met AI', lead: 'Vertel wat je wilt: je bedrijf, wat bezoekers moeten kunnen (bestellen, reserveren, bezorgen) en je huisstijl. De AI bouwt het: pagina’s, producten, formulieren, foto’s en nieuwe functies. Je ziet je site rechts meteen veranderen. Stuur je logo, foto’s en documenten mee.', ph: 'Bijvoorbeeld: ik heb een bakkerij in Delft. Klanten bestellen online en wij bezorgen in postcodes 2611 tot 2629, met live tracking. Mijn menukaart en logo stuur ik mee.', send: 'Versturen', finish: 'Klaar, naar de CMS', thinking: 'De AI is bezig…', building: 'De AI is aan het bouwen', attach: 'Bestanden toevoegen', files: 'Bijlagen', image: 'afbeelding', doc: 'document', uploading: 'Bestanden uploaden…', offline: 'De AI is nu niet bereikbaar. Je kunt verder in de CMS en dit later laten doen.', you: 'Jij', chats: 'Gesprek', newChat: 'Nieuw gesprek', setup: 'Inrichting', untitled: 'Nieuw gesprek', empty: 'Nog geen gesprekken', saved: 'Alle gesprekken worden bewaard, ook die van de inrichting.', chat: 'Chat', preview: 'Voorbeeld', address: 'Pagina', reload: 'Opnieuw laden', open: 'Openen in een nieuw tabblad', desktop: 'Computer', mobile: 'Telefoon', updated: 'Bijgewerkt', steps: function (n) { return n + (n === 1 ? ' stap' : ' stappen'); }, failed: 'mislukt' }
+      : { title: 'Set up your site with AI', lead: 'Tell the AI what you want: your business, what visitors should be able to do (order, book, delivery) and your branding. The AI builds it: pages, products, forms, photos and new features. You see your site change on the right straight away. Attach your logo, photos and documents.', ph: 'For example: I run a bakery in Delft. Customers order online and we deliver in postal codes 2611 to 2629, with live tracking. I’m attaching my menu and logo.', send: 'Send', finish: 'Done, open the CMS', thinking: 'The AI is working…', building: 'The AI is building', attach: 'Add files', files: 'Attachments', image: 'image', doc: 'document', uploading: 'Uploading files…', offline: 'The AI can’t be reached right now. You can carry on in the CMS and do this later.', you: 'You', chats: 'Chat', newChat: 'New chat', setup: 'Setup', untitled: 'New chat', empty: 'No chats yet', saved: 'Every chat is kept, the setup chat included.', chat: 'Chat', preview: 'Preview', address: 'Page', reload: 'Reload', open: 'Open in a new tab', desktop: 'Desktop', mobile: 'Phone', updated: 'Updated', steps: function (n) { return n + (n === 1 ? ' step' : ' steps'); }, failed: 'failed' };
+    var SL = AI_STEPS[nl ? 'nl' : 'en'];
+    var tabs = '<div class="hw-tabs" role="tablist"><button type="button" role="tab" class="on" data-tab-btn="chat" aria-selected="true">' + esc(L.chat) + '</button><button type="button" role="tab" data-tab-btn="preview" aria-selected="false">' + esc(L.preview) + '</button></div>';
+    var chatBody = '<div class="hw-log" data-log aria-live="polite"></div>' +
       '<form class="hw-form" data-form><label class="field"><span class="sr-only">' + esc(L.send) + '</span><textarea rows="3" maxlength="4000" data-msg placeholder="' + esc(L.ph) + '"></textarea></label>' +
       '<input type="file" multiple hidden data-files accept="image/*,.pdf,.docx,.xlsx,.txt,.md,.csv,.json,.html"><p class="hw-picked muted small" data-picked hidden></p>' +
-      '<div class="acc-actions"><button type="button" class="btn" data-finish>' + esc(L.finish) + '</button><span class="grow"></span><button type="button" class="btn" data-attach>' + esc(L.attach) + '</button><button type="submit" class="btn btn-red" data-send>' + esc(L.send) + '</button></div>' +
-      '<p class="form-error" data-err hidden></p></form></main></div>';
-    if (target) target.innerHTML = '<div class="hw-chats-wrap"><aside class="hw-chats card"><div class="row"><b>' + esc(L.chats) + '</b><button type="button" class="btn btn-sm right" data-new-chat>+ ' + esc(L.newChat) + '</button></div><ul data-chat-list></ul><p class="small muted">' + esc(L.saved) + '</p></aside>' +
-      '<div class="hw-chat hw-assistant"><p class="lead-sm">' + esc(opts.lead) + '</p>' + html.slice(html.indexOf('<div class="hw-log"'), html.indexOf('</main>')) + '</div></div>';
-    else $('#app').innerHTML = html;
-    if (target) { var fb = $('[data-finish]'); if (fb) fb.remove(); }
+      '<div class="acc-actions">' + (target ? '' : '<button type="button" class="btn" data-finish>' + esc(L.finish) + '</button>') + '<span class="grow"></span><button type="button" class="btn" data-attach>' + esc(L.attach) + '</button><button type="submit" class="btn btn-red" data-send>' + esc(L.send) + '</button></div>' +
+      '<p class="form-error" data-err hidden></p></form>';
+    var preview = '<section class="hw-preview" aria-label="' + esc(L.preview) + '"><div class="hw-pv-bar">' +
+      '<button type="button" class="hw-pv-btn" data-pv-reload title="' + esc(L.reload) + '" aria-label="' + esc(L.reload) + '">' + icon('reload') + '</button>' +
+      '<form class="hw-pv-addr" data-pv-go><label class="sr-only" for="hw-pv-path">' + esc(L.address) + '</label><input id="hw-pv-path" data-pv-path value="/" spellcheck="false" autocomplete="off"></form>' +
+      '<div class="hw-pv-size" role="group"><button type="button" class="hw-pv-btn on" data-pv-size="desktop" title="' + esc(L.desktop) + '" aria-label="' + esc(L.desktop) + '" aria-pressed="true">' + icon('desktop') + '</button><button type="button" class="hw-pv-btn" data-pv-size="mobile" title="' + esc(L.mobile) + '" aria-label="' + esc(L.mobile) + '" aria-pressed="false">' + icon('mobile') + '</button></div>' +
+      '<a class="hw-pv-btn" data-pv-open href="/" target="_blank" rel="noopener" title="' + esc(L.open) + '" aria-label="' + esc(L.open) + '">' + icon('open') + '</a></div>' +
+      '<div class="hw-pv-stage" data-pv-stage><iframe data-pv-frame title="' + esc(L.preview) + '" src="/"></iframe><span class="hw-pv-flash" data-pv-flash hidden>' + esc(L.updated) + '</span></div></section>';
+    if (target) target.innerHTML = '<div class="hw-canvas hw-in-cms" data-canvas data-tab="chat">' + tabs +
+      '<div class="hw-pane-chat"><div class="hw-chat-top"><label class="sr-only" for="hw-chat-pick">' + esc(L.chats) + '</label><select id="hw-chat-pick" data-chat-select title="' + esc(L.saved) + '"></select><button type="button" class="btn btn-sm" data-new-chat>+ ' + esc(L.newChat) + '</button></div>' +
+      '<p class="lead-sm">' + esc(opts.lead) + '</p>' + chatBody + '</div>' + preview + '</div>';
+    else $('#app').innerHTML = '<div class="hw-canvas hw-setup-canvas" data-canvas data-tab="chat">' + tabs +
+      '<div class="hw-pane-chat"><header class="hw-head"><img src="/admin/assets/logo.svg" alt=""><div><b>' + esc(S.site.name) + '</b><small>HemWeb CMS</small></div></header>' +
+      '<h1>' + esc(L.title) + '</h1><p class="lead-sm">' + esc(L.lead) + '</p>' + chatBody + '</div>' + preview + '</div>';
+    var root = $('[data-canvas]');
+    // chat or preview on a small screen
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-tab-btn]'); if (!b) return;
+      var tab = b.getAttribute('data-tab-btn'); root.setAttribute('data-tab', tab);
+      $$('[data-tab-btn]').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    });
+
+    // ---- the live preview
+    var frame = $('[data-pv-frame]'), pvPath = $('[data-pv-path]'), pvOpen = $('[data-pv-open]'), pvFlash = $('[data-pv-flash]'), flashNext = false, flashTimer = null;
+    var here = function () { try { var l = frame.contentWindow.location; return l.pathname + l.search; } catch (e) { return pvPath.value || '/'; } };
+    var pvGo = function (p) { p = String(p || '/'); if (p.charAt(0) !== '/') p = '/' + p; try { frame.contentWindow.location.replace(p); } catch (e) { frame.src = p; } };
+    var pvReload = function () { try { frame.contentWindow.location.reload(); } catch (e) { frame.src = here(); } };
+    frame.addEventListener('load', function () {
+      var p = here(); pvPath.value = p; pvOpen.href = p;
+      if (flashNext) { flashNext = false; pvFlash.hidden = false; clearTimeout(flashTimer); flashTimer = setTimeout(function () { pvFlash.hidden = true; }, 1800); }
+    });
+    $('[data-pv-reload]').addEventListener('click', pvReload);
+    $('[data-pv-go]').addEventListener('submit', function (e) { e.preventDefault(); pvGo(pvPath.value.trim()); });
+    $$('[data-pv-size]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $('[data-pv-stage]').classList.toggle('mobile', b.getAttribute('data-pv-size') === 'mobile');
+        $$('[data-pv-size]').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      });
+    });
+    // the AI changed something: reload (or go to the page it changed) once it pauses for a moment
+    var refreshTo = null, refreshTimer = null;
+    var refresh = function (page) {
+      if (page) refreshTo = page;
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(function () { flashNext = true; var p = refreshTo; refreshTo = null; if (p && p !== here().split('?')[0]) pvGo(p); else pvReload(); }, 700);
+    };
+
+    // ---- the AI's steps (its tool calls) while it works
+    var rev = 0;
+    var baseline = App.api('GET', '/hemweb/activity?since=999999999', undefined, { quiet: true }).then(function (r) { rev = r.rev || 0; }).catch(function () {});
+    var stepLine = function (s) {
+      var li = document.createElement('li'); li.className = s.ok ? '' : 'bad';
+      li.textContent = (SL[s.tool] || s.tool) + (s.what ? ': ' + s.what : '') + (s.page && !s.what ? ' · ' + s.page : '') + (s.ok ? '' : ' (' + L.failed + ')');
+      return li;
+    };
+    // follows the AI's steps into the list of a waiting message; returns stop(), which gives the steps seen
+    var watch = function (list) {
+      var seen = [], stopped = false, timer = null;
+      var tick = function () {
+        App.api('GET', '/hemweb/activity?since=' + rev, undefined, { quiet: true }).then(function (r) {
+          if (stopped) return;
+          (r.steps || []).forEach(function (s) {
+            seen.push(s);
+            if (list) { list.appendChild(stepLine(s)); list.hidden = false; list.scrollTop = list.scrollHeight; }
+            if (s.changed) refresh(s.page);
+            else if (s.page && s.tool === 'view_page' && s.page !== here().split('?')[0]) refresh(s.page);
+          });
+          rev = Math.max(rev, r.rev || 0);
+        }).catch(function () {}).then(function () { if (!stopped) timer = setTimeout(tick, 2000); });
+      };
+      baseline.then(tick);
+      return function () { stopped = true; clearTimeout(timer); return seen; };
+    };
+    var stepsSummary = function (el, seen) {
+      if (!seen.length || !el) return;
+      var d = document.createElement('details'); d.className = 'hw-steps-done';
+      d.innerHTML = '<summary>' + esc(L.steps(seen.length)) + '</summary>';
+      var ol = document.createElement('ol'); ol.className = 'hw-steps'; seen.forEach(function (s) { ol.appendChild(stepLine(s)); });
+      d.appendChild(ol); el.appendChild(d);
+    };
+    var waiting = function (text) { var w = add('AI', '<p class="muted">' + esc(text) + '</p><ol class="hw-steps" hidden></ol>', 'wait'); return w; };
+
     // every chat is kept by the CMS (src/modules/hemweb/chats.js): the page shows it from there
     var log = $('[data-log]'), msg = $('[data-msg]'), err = $('[data-err]'), send = $('[data-send]');
     var chatId = null, fresh = false, me = App.user || {};
-    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); return d; };
-    var saveLog = function () {};
+    var add = function (who, html, cls) { var d = document.createElement('div'); d.className = 'hw-msg ' + (cls || ''); d.innerHTML = '<b>' + esc(who) + '</b>' + html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
     var show = function (m) {
       if (m.role === 'user') return add(m.user_id && m.user_id !== me.id ? (m.user_name || L.you) : L.you, '<p>' + esc(m.text).replace(/\n/g, '<br>') + '</p>', 'me');
       if (m.role === 'ai') return add('AI', md(m.text));
       if (m.role === 'error') return add('', '<p class="muted small">' + esc(m.text) + '</p>', 'note');
     };
-    var listBox = $('[data-chat-list]');
+    var pick = $('[data-chat-select]');
     var drawList = function (list) {
-      if (!listBox) return;
-      listBox.innerHTML = list.length ? list.map(function (c) {
-        return '<li><button type="button" class="hw-chat-item' + (c.id === chatId ? ' on' : '') + '" data-chat="' + c.id + '"><b>' + esc(c.title || L.untitled) + '</b><small>' + (c.kind === 'setup' ? '<span class="chip">' + esc(L.setup) + '</span> ' : '') + esc(App.date ? App.date(c.updated_at) : c.updated_at) + ' · ' + c.count + (c.pending ? ' · …' : '') + '</small></button></li>';
-      }).join('') : '<li class="muted small">' + esc(L.empty) + '</li>';
+      if (!pick) return;
+      var opts2 = (fresh || !chatId ? '<option value="">' + esc(L.untitled) + '</option>' : '') + list.map(function (c) {
+        return '<option value="' + c.id + '"' + (c.id === chatId ? ' selected' : '') + '>' + esc((c.kind === 'setup' ? L.setup + ' · ' : '') + (c.title || L.untitled) + ' · ' + (App.date ? App.date(c.updated_at) : c.updated_at) + (c.pending ? ' · …' : '')) + '</option>';
+      }).join('');
+      pick.innerHTML = opts2 || '<option value="">' + esc(L.empty) + '</option>';
     };
     var loadList = function () { return App.api('GET', '/hemweb/chats' + (target ? '' : '?kind=setup'), undefined, { quiet: true }).then(function (r) { drawList(r.chats); return r; }); };
     var openChat = function (id) {
@@ -403,19 +489,20 @@
         var open = null;
         r.messages.forEach(function (m) { if (m.role === 'pending') open = m; else show(m); });
         loadList();
-        // a reply that was still being built when the page was left: wait for it here
+        // a reply that was still being built when the page was left: wait for it here, with its steps from now on
         if (open && open.job) {
-          var wait = add('AI', '<p class="muted">' + esc(L.building) + '…</p>', 'wait');
+          var wait = waiting(L.building + '…');
+          var stop = watch(wait.querySelector('.hw-steps'));
           send.disabled = true;
           waitFor(open.job, wait, Date.parse(String(open.created_at).replace(' ', 'T') + 'Z') || Date.now())
-            .then(function (x) { wait.remove(); if (x.reply != null) add('AI', md(x.reply || '')); else if (x.error) add('', '<p class="muted small">' + esc(x.error) + '</p>', 'note'); loadList(); })
-            .catch(function () { wait.remove(); }).finally(function () { send.disabled = false; });
+            .then(function (x) { var seen = stop(); wait.remove(); if (x.reply != null) stepsSummary(add('AI', md(x.reply || '')), seen); else if (x.error) add('', '<p class="muted small">' + esc(x.error) + '</p>', 'note'); loadList(); refresh(); })
+            .catch(function () { stop(); wait.remove(); }).finally(function () { send.disabled = false; });
         }
       });
     };
-    if (listBox) listBox.addEventListener('click', function (e) { var b = e.target.closest('[data-chat]'); if (b) openChat(+b.getAttribute('data-chat')); });
+    if (pick) pick.addEventListener('change', function () { if (pick.value) openChat(+pick.value); });
     var nb = $('[data-new-chat]');
-    if (nb) nb.addEventListener('click', function () { openChat(null).then(function () { fresh = true; drawList([]); loadList(); msg.focus(); }); });
+    if (nb) nb.addEventListener('click', function () { openChat(null).then(function () { fresh = true; loadList(); msg.focus(); }); });
     loadList().then(function (r) { if (r.current) openChat(r.current); }).catch(function () {});
     var input = $('[data-files]'), picked = $('[data-picked]');
     $('[data-attach]').addEventListener('click', function () { input.click(); });
@@ -423,7 +510,7 @@
       var names = Array.prototype.map.call(input.files, function (f) { return f.name; });
       picked.textContent = names.length ? L.files + ': ' + names.join(', ') : ''; picked.hidden = !names.length;
     });
-    // files go to the CMS first (images into the media library); the message tells Claude their ids
+    // files go to the CMS first (images into the media library); the message tells the AI their ids
     var uploadFiles = function () {
       if (!input.files.length) return Promise.resolve('');
       var fd = new FormData(); Array.prototype.forEach.call(input.files, function (f) { fd.append('files', f); });
@@ -435,7 +522,7 @@
           return ok.length ? '\n\n[' + L.files + ': ' + ok.map(function (f) { return f.name + ' (' + (f.kind === 'image' ? L.image : L.doc) + ' ' + f.id + ')'; }).join(', ') + ']' : '';
         });
     };
-    // a reply can take minutes when Claude builds a feature: the chat is a job we ask about
+    // a reply can take minutes when the AI builds a feature: the chat is a job we ask about
     var waitFor = function (job, wait, started) {
       return new Promise(function (resolve, reject) {
         var tick = function () {
@@ -453,20 +540,24 @@
       e.preventDefault();
       var text = msg.value.trim(); if (!text && !input.files.length) return;
       err.hidden = true; send.disabled = true;
-      var wait;
+      var wait, stop = function () { return []; };
       uploadFiles().then(function (attached) {
         var full = (text || L.files) + attached;
         msg.value = '';
         add(L.you, '<p>' + esc(full).replace(/\n/g, '<br>') + '</p>', 'me');
-        wait = add('AI', '<p class="muted">' + esc(L.thinking) + '</p>', 'wait');
+        wait = waiting(L.thinking);
+        stop = watch(wait.querySelector('.hw-steps'));
         var started = Date.now();
         return App.api('POST', '/hemweb/chat', { message: full, chat_id: chatId || undefined, new: fresh || undefined }, { quiet: true }).then(function (r) {
           if (r.chat_id) { chatId = r.chat_id; fresh = false; loadList(); }
           return r.pending ? waitFor(r.job, wait, started) : r;
         });
       }).then(function (r) {
-        wait.remove(); add('AI', md(r.reply || '')); loadList();
-      }).catch(function (x) { if (wait) wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; loadList(); })
+        // the last steps can come in just after the reply
+        return new Promise(function (ok) { setTimeout(ok, 1200); }).then(function () {
+          var seen = stop(); wait.remove(); stepsSummary(add('AI', md(r.reply || '')), seen); loadList(); refresh();
+        });
+      }).catch(function (x) { stop(); if (wait) wait.remove(); err.textContent = x.status === 503 ? L.offline : x.message; err.hidden = false; loadList(); })
         .finally(function () { send.disabled = false; msg.focus(); });
     });
     msg.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('[data-form]').requestSubmit(); } });
@@ -477,7 +568,7 @@
     msg.focus();
   }
 
-  // the Claude section in the CMS (HemWeb-hosted sites, after the setup)
+  // the AI assistant in the CMS (HemWeb-hosted sites, after the setup)
   App.views = App.views || {};
   App.views.assistant = { title: 'AI assistant', render: function (c) {
     var nl = /^nl/i.test(document.documentElement.lang || navigator.language || '');

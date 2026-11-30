@@ -8,10 +8,11 @@
  *   SMTP_*             the mail server HemWeb installed on this machine
  *
  *   GET  /setup?token=…            → the setup wizard (the link in the welcome email; no setup code any more)
- *   GET  /api/setup/tools          → the tools Claude may use        (Bearer SETUP_TOKEN)
+ *   GET  /api/setup/tools          → the tools the AI may use        (Bearer SETUP_TOKEN)
  *   POST /api/setup/actions        → run one tool { tool, args }     (Bearer SETUP_TOKEN)
  *   POST /admin/api/hemweb/chat    → the wizard's chat step: relayed to HemWeb, which has
- *                                    Claude answer it (HemWeb's own PC, see its claude-bridge)
+ *                                    the AI answer it (Ollama on HemWeb's own PC, its ai-bridge)
+ *   GET  /admin/api/hemweb/activity → the AI's steps (tool calls) since a rev: the chat's steps and live preview
  *   POST /admin/api/hemweb/done    → tells HemWeb the setup is finished; locks the tools
  */
 const crypto = require('crypto');
@@ -231,6 +232,22 @@ const report = require('./report');
 const issueToolKey = () => keys.issue('assistant', 30);
 const toolsFor = (scope) => T.filter((t) => !t.scope || t.scope === scope);
 
+// What the AI is doing right now: every tool call it makes, so the chat can show its steps and the live preview next
+// to the chat can reload (and go to the page it changed) as soon as something on the site changes. Kept in memory.
+const LOOKS = new Set(['get_site', 'list_modules', 'api_reference', 'cms_guide', 'find_images', 'view_page', 'view_image', 'read_document', 'read_module',
+  'list_files', 'list_block_types', 'list_themes', 'get_page', 'build_status', 'app_status', 'test_results', 'site_health', 'check_packages', 'maintenance_job',
+  'dropship_suppliers', 'dropship_search', 'dropship_categories', 'dropship_product']);
+const activity = { rev: 0, steps: [] };
+function noteStep(tool, args, result, ok) {
+  const a = args || {}, r = (result && typeof result === 'object') ? result : {};
+  const changed = ok && !LOOKS.has(tool) && !(tool === 'cms_api' && String(a.method || 'GET').toUpperCase() === 'GET');
+  let page = typeof r.path === 'string' ? r.path : typeof a.path === 'string' && /^(view_page|get_page)$/.test(tool) ? a.path : tool === 'set_home_page' ? '/' : null;
+  if (page && !page.startsWith('/')) page = null;
+  const what = tool === 'find_images' ? str(a.query, 60) : tool === 'create_page' || tool === 'update_page' ? str(a.title, 60) : tool === 'cms_api' ? `${String(a.method || 'GET').toUpperCase()} ${str(a.path, 60)}` : tool === 'write_module' ? str(a.id || a.name, 40) : '';
+  activity.steps.push({ rev: ++activity.rev, at: new Date().toISOString(), tool, ok, changed, page: page ? page.slice(0, 200) : null, what });
+  if (activity.steps.length > 300) activity.steps.splice(0, activity.steps.length - 300);
+}
+
 // "Publish to live" on the test site: asks HemWeb, which copies the test site to the live site (publish.js there and here)
 function publishScreen(screens) {
   const ui = require('../../core/ui-i18n');
@@ -391,8 +408,9 @@ module.exports = {
       try {
         const result = await t.run(req.body.args || {}, ctxFor(live, io), live);
         security.audit('hemweb_setup_tool', { ip: req.ip, ua: req.get('user-agent'), detail: (req.toolScope === 'maintenance' ? 'HemWeb maintenance: ' : '') + t.name });
+        noteStep(t.name, req.body.args, result, true);
         res.json({ ok: true, result });
-      } catch (e) { res.status(e.status && e.status < 500 ? 200 : 500).json({ ok: false, error: e.message }); }
+      } catch (e) { noteStep(t.name, req.body.args, null, false); res.status(e.status && e.status < 500 ? 200 : 500).json({ ok: false, error: e.message }); }
     });
 
     // the wizard's chat step (signed-in administrator) → HemWeb → Claude
@@ -444,6 +462,11 @@ module.exports = {
       const job = String(req.params.job).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
       try { const out = await poll(job); res.status(out.status || 200).json(out); }
       catch (e) { res.json({ pending: true, job }); }   // a hiccup: the page asks again
+    });
+    // the AI's steps after rev (for the steps in the chat and the live preview)
+    api.get('/hemweb/activity', rbac.requirePerm('settings.manage'), (req, res) => {
+      const since = Number(req.query.since) || 0;
+      res.set('Cache-Control', 'no-store').json({ rev: activity.rev, steps: activity.steps.filter((x) => x.rev > since).slice(-100) });
     });
     // the chats: a list, one chat with its messages (open jobs are asked about first), a new chat, a new title
     api.get('/hemweb/chats', rbac.requirePerm('settings.manage'), (req, res) => {

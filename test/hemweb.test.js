@@ -222,6 +222,17 @@ test('Claude builds features: admin API, uploaded files and custom modules', asy
     assert.equal(prod.status, 201, JSON.stringify(prod));
     assert.equal((await run('cms_api', { method: 'GET', path: '/users' })).ok, false, 'accounts are not available');
     assert.equal((await run('cms_api', { method: 'GET', path: '/shop/../users' })).ok, false);
+    // the AI's steps for the chat and its live preview: what it did, whether that changed the site, and which page
+    const steps = (await owner.get('/admin/api/hemweb/activity?since=0')).json;
+    const names = steps.steps.map((x) => x.tool);
+    assert.deepEqual(names.slice(0, 2), ['api_reference', 'cms_api']);
+    assert.equal(steps.steps[0].changed, false, 'reading changes nothing');
+    assert.equal(steps.steps[1].changed, true, 'a POST changes the site'); assert.match(steps.steps[1].what, /^POST \/shop\/products/);
+    assert.equal(steps.steps.at(-1).ok, false, 'a refused call is a failed step');
+    const pg = (await run('create_page', { title: 'Bezorging', blocks: [{ type: 'richtext', data: { html: '<p>Wij bezorgen.</p>' } }] })).result;
+    const after = (await owner.get('/admin/api/hemweb/activity?since=' + steps.rev)).json;
+    assert.deepEqual(after.steps.map((x) => [x.tool, x.changed, x.page]), [['create_page', true, pg.path]]);
+    assert.equal((await client(srv.base).get('/admin/api/hemweb/activity')).status, 401, 'only for the signed-in team');
 
     // files from the chat: an image goes to the media library, documents are read
     const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4b30000000049454e44ae426082', 'hex');

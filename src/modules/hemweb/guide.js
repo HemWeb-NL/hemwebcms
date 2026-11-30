@@ -18,7 +18,7 @@ const NOTES = {
   analytics: 'Cookieless built-in statistics, optional Google Analytics 4 with a consent banner.',
   auth: 'Sign in to the CMS with Google, Microsoft, Apple or Firebase (login providers).',
   users: 'Users and roles with permissions (not available to the AI tools).',
-  support: 'Live chat on every page: the AI answers visitors from the site content (Anthropic or OpenAI key of the owner, or the HemWeb bridge), visitors can ask for a person, the owner answers under Chat.',
+  support: 'Live chat on every page: the AI answers visitors from the site content (Anthropic or OpenAI key of the owner, or HemWeb's own AI), visitors can ask for a person, the owner answers under Chat.',
   webmail: 'Webmail in the CMS: mailboxes over IMAP/SMTP, folders, search, attachments, new-mail notifications.',
   notifications: 'Notifications at the top right of the CMS for orders, forms, AI builds, dropshipping and more.',
   tests: 'Tests: unit and functional tests and a crawler that checks every page for broken links, missing titles and alt texts; by hand or nightly.',
