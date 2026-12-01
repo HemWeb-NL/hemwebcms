@@ -14,5 +14,5 @@ test('production: why a mailbox can\'t connect is shown, not "Something went wro
   const port = await new Promise((resolve) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });   // nothing listens here
   const r = await admin.post('/admin/api/webmail/accounts/test', { name: 'Info', email: 'info@example.test', imap_host: '127.0.0.1', imap_port: port, imap_secure: false, imap_user: 'info@example.test', imap_pass: 'x', check_smtp: false });
   assert.equal(r.status, 502);
-  assert.match(r.json.error, /refused the connection/);
+  assert.match(r.json.error, /Could not sign in to the mail server \(127\.0\.0\.1:\d+, without encryption, as info@example\.test\): Nothing answers on 127\.0\.0\.1:\d+/);
 });
