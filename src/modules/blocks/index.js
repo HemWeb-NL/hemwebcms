@@ -113,6 +113,7 @@ const BLOCKS = {
       { name: 'title', type: 'text', label: 'Heading' },
       { name: 'lead', type: 'textarea', label: 'Intro' },
       { name: 'items', type: 'list', label: 'Cards', max: 12, fields: [
+        { name: 'image', type: 'image', label: 'Image (optional)' },
         { name: 'title', type: 'text', label: 'Title' },
         { name: 'text', type: 'textarea', label: 'Text' },
         { name: 'link', type: 'link', label: 'Link' },
@@ -122,7 +123,8 @@ const BLOCKS = {
     ],
     defaults: { title: 'What we do', items: [{ title: 'First', text: 'Short description.' }, { title: 'Second', text: 'Short description.' }, { title: 'Third', text: 'Short description.' }] },
     render(d, { f, h, t }) {
-      const items = (d.items || []).map((it, i) => `<article class="card">
+      const items = (d.items || []).map((it, i) => `<article class="card${it.image ? ' card--media' : ''}">
+      ${it.image ? `<figure class="card-media"${f(`items.${i}.image`, 'image')}>${h.img(it.image, '')}</figure>` : ''}
       <h3${f(`items.${i}.title`)}>${h.esc(it.title)}</h3>
       <p${f(`items.${i}.text`, 'textarea')}>${h.esc(it.text)}</p>
       ${link(it.link, 'card-link', f, `items.${i}.link`)}

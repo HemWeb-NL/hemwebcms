@@ -76,7 +76,19 @@ function register(tool, getApi) {
   tool('find_images', 'Searches free photos and illustrations (Openverse and Wikimedia Commons). licence "free" (default): public domain and CC0, no credit needed; "attribution": also CC BY / BY-SA (then show the credit on the site). Returns thumbnails with source, id, title, maker and licence; add one with add_image.', {
     query: { type: 'string', description: 'What the image should show, in English works best, e.g. "fresh bread bakery"' },
     licence: { type: 'string', enum: ['free', 'attribution'] }, source: { type: 'string', enum: ['all', 'openverse', 'wikimedia'] }, page: { type: 'number' },
-  }, ['query'], (a) => viaApi('GET', `/free-images/search?q=${encodeURIComponent(a.query || '')}&licence=${a.licence === 'attribution' ? 'attribution' : 'free'}&source=${encodeURIComponent(a.source || 'all')}&page=${+a.page || 1}`));
+  }, ['query'], async (a) => {
+    // a long search often finds nothing: then fewer words, so the AI gets photos instead of giving up
+    const search = (q) => viaApi('GET', `/free-images/search?q=${encodeURIComponent(q)}&licence=${a.licence === 'attribution' ? 'attribution' : 'free'}&source=${encodeURIComponent(a.source || 'all')}&page=${+a.page || 1}`);
+    const words = String(a.query || '').replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 8);
+    let r = await search(words.join(' '));
+    for (let n = Math.min(words.length - 1, 3); n >= 1 && !(r.items || []).length; n--) {
+      const q = words.slice(0, n).join(' ');
+      r = { ...(await search(q)), query_used: q };
+    }
+    if (!(r.items || []).length) r.hint = 'Nothing found: try one or two plain English words, e.g. "coffee" or "bakery".';
+    else r.next = 'Pick one or more, add each with add_image { source, id, alt }, and put the url it returns in a block.';
+    return r;
+  });
   tool('add_image', 'Puts an image in the media library and returns its url for blocks, products and the logo: a result of find_images ({ source, id }), or an image address you found on the web ({ url, credit, license }: only images the customer may use, e.g. free stock sites or their own). Always give a short alt text describing the image.', {
     source: { type: 'string', enum: ['openverse', 'wikimedia'] }, id: { type: 'string' }, url: { type: 'string', description: 'https address of the image itself' },
     alt: { type: 'string' }, credit: { type: 'string' }, license: { type: 'string' },
@@ -113,8 +125,11 @@ function register(tool, getApi) {
     const p = '/' + String(a.path || '/').replace(/^\/+/, '');
     const r = await internal.page(p);
     const main = (/<main[\s\S]*?<\/main>/.exec(r.html) || [r.html])[0];
+    // the images a visitor sees on the page, so the AI can check they are there
+    const images = [...main.matchAll(/<img\b[^>]*>/g)].map((m) => ({ src: (/\ssrc="([^"]*)"/.exec(m[0]) || [])[1] || '', alt: (/\salt="([^"]*)"/.exec(m[0]) || [])[1] || '' }))
+      .filter((x) => x.src && !/^data:/.test(x.src)).slice(0, 40);
     return { status: r.status, location: r.location || undefined,
-      title: (/<title>([^<]*)/.exec(r.html) || [])[1],
+      title: (/<title>([^<]*)/.exec(r.html) || [])[1], images,
       [a.html ? 'html' : 'text']: a.html ? main.slice(0, 40000) : main.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 12000) };
   });
 

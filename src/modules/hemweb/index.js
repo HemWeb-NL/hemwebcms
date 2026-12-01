@@ -90,7 +90,67 @@ function ctxFor(live, io) {
   return { d, site, writeDraft, pageOf, changed };
 }
 
-const blockHelp = 'blocks: an array of { type, data }. Call list_block_types for the types and their fields. Rich text fields take simple HTML (p, h2, h3, ul, li, a, strong, em).';
+const blockHelp = 'blocks: an array of { type, data }. Call list_block_types for the types and their fields. Rich text fields take simple HTML (p, h2, h3, ul, li, a, strong, em). Images: put the url that add_image returned (it starts with /uploads/) in an image field: hero.image, image.src, or cards items[].image. Links: { label, url }. The answer tells you how many images the page has and what could not be used.';
+
+// The AI's blocks, made to fit before they are saved. A local model often gets the details wrong: an image given as
+// its media-library id (5) becomes its address (/uploads/…), a link written as { text, href } or as a plain address
+// becomes { label, url }, fields put next to "type" instead of in "data" are moved there. What can't be used is
+// reported back in notes, so the model can correct it.
+function fitBlocks(list) {
+  const notes = [];
+  const fileOf = (id) => { try { const r = db.get().prepare('SELECT filename FROM media WHERE id = ?').get(id); return r ? '/uploads/' + r.filename : null; } catch { return null; } };
+  const known = (name) => { try { return Boolean(db.get().prepare('SELECT 1 FROM media WHERE filename = ?').get(name)); } catch { return false; } };
+  const image = (v, where) => {
+    if (v === undefined || v === null || v === '') return v;
+    if (typeof v === 'object') v = v.url || v.src || v.id || '';
+    const t = String(v).trim();
+    if (/^\d+$/.test(t)) { const u = fileOf(+t); if (u) return u; notes.push(`${where}: there is no image ${t} in the media library; use the url from add_image`); return ''; }
+    if (/^\/uploads\/[^\s"'<>]+$/.test(t) || /^https:\/\/[^\s"'<>]+$/.test(t)) return t;
+    const bare = t.replace(/^\/?(uploads\/)?/, '');
+    if (/^[\w.-]+\.(webp|jpe?g|png|gif|svg|avif)$/i.test(bare) && known(bare)) return '/uploads/' + bare;
+    notes.push(`${where}: "${t.slice(0, 60)}" is not an image address; use the url from add_image (it starts with /uploads/)`);
+    return '';
+  };
+  const link = (v) => {
+    if (typeof v === 'string') return v.trim() ? { label: '', url: v.trim() } : null;
+    if (v && typeof v === 'object') return { label: String(v.label ?? v.text ?? v.title ?? ''), url: String(v.url ?? v.href ?? v.link ?? '') };
+    return v;
+  };
+  const fitData = (fields, data, where) => {
+    if (!data || typeof data !== 'object') return data;
+    const out = { ...data };
+    for (const f of fields || []) {
+      if (!(f.name in out)) continue;
+      if (f.type === 'image') out[f.name] = image(out[f.name], `${where}.${f.name}`);
+      else if (f.type === 'link') out[f.name] = link(out[f.name]);
+      else if (f.type === 'list' && Array.isArray(out[f.name])) out[f.name] = out[f.name].map((it, i) => fitData(f.fields, it, `${where}.${f.name}[${i}]`));
+    }
+    return out;
+  };
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((b, i) => {
+    const def = b && blocks.get(b.type);
+    if (!def) { notes.push(`block ${i + 1}: unknown type "${b && b.type}" left out (see list_block_types)`); return; }
+    const data = b.data && typeof b.data === 'object' ? b.data : Object.fromEntries(Object.entries(b).filter(([k]) => !['type', 'id', 'hidden', 'data'].includes(k)));
+    const names = (def.fields || []).map((f) => f.name);
+    const unknown = Object.keys(data).filter((k) => !names.includes(k));
+    if (unknown.length) notes.push(`block ${i + 1} (${b.type}): field${unknown.length > 1 ? 's' : ''} ${unknown.join(', ')} ignored; its fields are ${names.join(', ')}`);
+    out.push({ ...b, data: fitData(def.fields, data, `block ${i + 1} (${b.type})`) });
+  });
+  return { list: out, notes };
+}
+// how many images a page's blocks show
+function imagesIn(list) {
+  let n = 0;
+  const walk = (fields, data) => { for (const f of fields || []) { const v = data && data[f.name]; if (f.type === 'image' && v) n++; else if (f.type === 'list' && Array.isArray(v)) v.forEach((it) => walk(f.fields, it)); } };
+  for (const b of blocks.normalize(list)) walk((blocks.get(b.type) || {}).fields, b.data);
+  return n;
+}
+const NO_IMAGES = 'This page has no images yet. find_images, add_image, then put its url in hero.image, an image block (src) or cards items[].image.';
+const saved = (base, fitted, list) => {
+  const images = imagesIn(list);
+  return { ...base, images, ...(fitted.notes.length ? { notes: fitted.notes } : {}), ...(images ? {} : { hint: NO_IMAGES }) };
+};
 
 tool('get_site', 'The website as it is now: name, tagline, contact details, languages, theme, pages (with id, language, path, status and translation group) and the main menu per language.', {}, null, (_a, c) => {
   const s = c.site();
@@ -119,11 +179,36 @@ tool('list_themes', 'The available looks (theme presets) with their style, and w
   return { active: c.site().theme_preset || t?.defaultPreset, presets: (t?.presets || []).map(p => ({ id: p.id, name: p.name, style: p.style, dark: !!p.dark })) };
 });
 
-tool('set_theme', 'Switch the look of the site to another theme preset (id from list_themes).', { id: { type: 'string' } }, ['id'], (a, c) => {
+const THEME_COLORS = { accent: 'buttons and highlights', accent2: 'second accent (gradients)', page: 'page background', card: 'cards', ink: 'text', dark: 'dark areas and footer', hero_bg: 'hero background', head_bg: 'header background', foot_bg: 'footer background' };
+tool('set_theme', `Change the look of the site: a theme preset (id from list_themes) and/or your own colours as hex codes, e.g. a brown look { accent: "#8B5A2B", page: "#F7F1EA", dark: "#3B2418" }. Colours: ${Object.entries(THEME_COLORS).map(([k, v]) => `${k} (${v})`).join(', ')}. With colours the site gets a custom theme based on the preset; text contrast is adjusted automatically.`, {
+  id: { type: 'string', description: 'Theme preset id (list_themes); default: the current one' },
+  colors: { type: 'object', properties: Object.fromEntries(Object.keys(THEME_COLORS).map((k) => [k, { type: 'string', description: 'hex, e.g. #8B5A2B' }])) },
+}, [], (a, c) => {
   const t = themes.load('hemweb');
-  if (!(t?.presets || []).some(p => p.id === a.id)) throw err(400, 'Unknown theme preset');
-  db.setSetting('site', { ...c.site(), theme_preset: a.id });
-  return { ok: true, active: a.id };
+  const site = c.site();
+  if (a.id && !(t?.presets || []).some(p => p.id === a.id)) throw err(400, 'Unknown theme preset (see list_themes)');
+  const hex = (v) => (typeof v === 'string' && /^#?[0-9a-f]{6}$/i.test(v.trim()) ? '#' + v.trim().replace('#', '').toUpperCase() : null);
+  const given = Object.entries(a.colors && typeof a.colors === 'object' ? a.colors : {}).filter(([k]) => THEME_COLORS[k]);
+  const bad = given.filter(([, v]) => !hex(v)).map(([k]) => k);
+  if (bad.length) throw err(400, `Not a hex colour: ${bad.join(', ')} (use e.g. "#8B5A2B")`);
+  const announce = () => { try { require('../../core/events').changed('theme', null, 'saved'); } catch {} };
+  if (!given.length) {
+    if (!a.id) throw err(400, 'Give a theme preset id and/or colours');
+    db.setSetting('site', { ...site, theme_preset: a.id });
+    announce();
+    return { ok: true, active: a.id };
+  }
+  const L = t && t.presetsLib;
+  if (!L || !L.custom) throw err(400, 'This theme has no own colours');
+  const cur = site.theme_custom && typeof site.theme_custom === 'object' ? site.theme_custom : null;
+  const base = a.id || (site.theme_preset === 'custom' ? cur?.base : site.theme_preset) || t.defaultPreset;
+  const spec = cur && cur.base === base ? { ...(cur.spec || {}), colors: { ...((cur.spec || {}).colors || {}) } } : { colors: {} };
+  for (const [k, v] of given) { if (k === 'accent' || k === 'accent2') spec[k] = hex(v); else spec.colors[k] = hex(v); }
+  const p = L.custom({ base, spec });
+  const clean = { ...p.spec }; delete clean.id; delete clean.name;
+  db.setSetting('site', { ...site, theme_custom: { base: p.base, spec: clean }, theme_preset: 'custom' });
+  announce();
+  return { ok: true, active: 'custom', based_on: p.base, colors: Object.fromEntries(given.map(([k, v]) => [k, hex(v)])) };
 });
 
 tool('list_block_types', 'The content blocks a page is built from, with their fields. Use these types in create_page and update_page.', {}, null, () =>
@@ -151,7 +236,8 @@ tool('create_page', `Create a new page and publish it. ${blockHelp} Set add_to_m
   let slug = pages.slugify(a.slug || title), n = 2;
   const base = slug;
   while (c.d().prepare("SELECT 1 FROM pages WHERE IFNULL(parent_id,0) = ? AND slug = ? AND (CASE lang WHEN '' THEN ? ELSE lang END) = ?").get(parentId || 0, slug, i18n.defaultLang(), lang) || (!parentId && !i18n.multi() && ['admin', 'theme', 'uploads', 'fonts', 'socket.io', 'shop-api', 'assets', 'setup', 'api'].includes(slug))) slug = `${base}-${n++}`;
-  const list = Array.isArray(a.blocks) && a.blocks.length ? a.blocks : [{ type: 'hero', data: { title, lead: '' } }];
+  const fitted = fitBlocks(Array.isArray(a.blocks) && a.blocks.length ? a.blocks : [{ type: 'hero', data: { title, lead: '' } }]);
+  const list = fitted.list.length ? fitted.list : [{ type: 'hero', data: { title, lead: '' } }];
   const sort = c.d().prepare('SELECT IFNULL(MAX(sort),0)+1 s FROM pages WHERE IFNULL(parent_id,0) = ?').get(parentId || 0).s;
   const r = c.d().prepare('INSERT INTO pages (parent_id, slug, title, status, sort, draft, meta_description, lang, translation_of) VALUES (?,?,?,?,?,?,?,?,?)')
     .run(parentId, slug, title, 'draft', sort, '[]', str(a.meta_description, 400), lang, source ? pages.groupOf(source) : null);
@@ -162,7 +248,7 @@ tool('create_page', `Create a new page and publish it. ${blockHelp} Set add_to_m
     c.d().prepare('INSERT INTO nav_items (menu, label, page_id, sort) VALUES (?, ?, ?, ?)').run(i18n.keyFor('main', lang), title.slice(0, 60), id, s2);
   }
   const p = pages.load(id);
-  return { ok: true, id, path: p.path, blocks: p.draft.length };
+  return saved({ ok: true, id, path: p.path, blocks: p.draft.length }, fitted, p.draft);
 });
 
 tool('update_page', `Change a page and publish it: title, meta description and/or its blocks (replaces all blocks; get_page first to keep what is there). ${blockHelp}`, {
@@ -173,8 +259,10 @@ tool('update_page', `Change a page and publish it: title, meta description and/o
     c.d().prepare(`UPDATE pages SET title = ?, meta_description = ?, updated_at = datetime('now') WHERE id = ?`)
       .run(str(a.title ?? p.title, 200) || p.title, str(a.meta_description ?? p.meta_description, 400), p.id);
   }
-  await c.writeDraft(p.id, Array.isArray(a.blocks) ? a.blocks : p.draft, true);
-  return { ok: true, id: p.id, path: pages.pathOf(p.id) };
+  const fitted = fitBlocks(Array.isArray(a.blocks) ? a.blocks : p.draft);
+  if (Array.isArray(a.blocks) && a.blocks.length && !fitted.list.length) throw err(400, 'None of the blocks could be used: ' + fitted.notes.join('; '));
+  await c.writeDraft(p.id, fitted.list, true);
+  return saved({ ok: true, id: p.id, path: pages.pathOf(p.id) }, fitted, fitted.list);
 });
 
 tool('set_home_page', 'Make a page the home page of its language (/ or /nl, /en).', { id: { type: 'number' } }, ['id'], (a, c) => {

@@ -203,6 +203,7 @@ function zipStored(entries) {   // a tiny .docx/.xlsx-style zip (stored entries)
   return Buffer.concat([...parts, cd, e]);
 }
 
+const anonPage = async (base, p) => (await fetch(base + p)).text();
 test('Claude builds features: admin API, uploaded files and custom modules', async () => {
   const TOKEN = 'Setup-Token_build-' + 'y'.repeat(24);
   const srv = await startServer({ ADMIN_EMAIL: '', ADMIN_PASSWORD: '', SETUP_TOKEN: TOKEN, HEMWEB_URL: 'http://127.0.0.1:9', HEMWEB_SITE_TOKEN: 'site-' + 'z'.repeat(24), SITE_LANG: 'nl', HEMWEB_NO_SEED: '1' });
@@ -252,6 +253,27 @@ test('Claude builds features: admin API, uploaded files and custom modules', asy
     assert.equal(list.images[0].name, 'logo.png'); assert.equal(list.documents.length, 2);
     assert.match((await run('read_document', { id: list.documents[0].id })).result.text, /Croissant € 1,80/);
     assert.match((await run('read_document', { id: list.documents[1].id })).result.text, /2611 tot 2629/);
+    // images the way a local model writes them: the media id instead of the url, a link as { text, href },
+    // a field that doesn't exist, an unknown block type; the page is saved with what works and the notes say the rest
+    const photo = list.images[0];
+    const shop = (await run('create_page', { title: 'Winkel', blocks: [
+      { type: 'hero', data: { title: 'Vers brood', image: photo.id, button: { text: 'Bestel', href: '/bestellen' }, colour: 'brown' } },
+      { type: 'cards', data: { items: [{ title: 'Desem', image: String(photo.id) }, { title: 'Croissant', image: 999 }] } },
+      { type: 'slideshow', data: {} },
+    ] })).result;
+    assert.equal(shop.images, 2, JSON.stringify(shop));
+    assert.ok(shop.notes.some((n) => /colour ignored/.test(n)) && shop.notes.some((n) => /no image 999/.test(n)) && shop.notes.some((n) => /unknown type "slideshow"/.test(n)), shop.notes.join(' | '));
+    const shopBlocks = (await run('get_page', { id: shop.id })).result.blocks;
+    assert.equal(shopBlocks[0].data.image, photo.url); assert.deepEqual(shopBlocks[0].data.button, { label: 'Bestel', url: '/bestellen' });
+    assert.equal(shopBlocks[1].data.items[0].image, photo.url);
+    const seen = (await run('view_page', { path: shop.path })).result;
+    assert.equal(seen.images.filter((x) => x.src === photo.url).length, 2, 'view_page lists the images on the page');
+    assert.match((await run('create_page', { title: 'Leeg', blocks: [{ type: 'richtext', data: { html: '<p>Tekst</p>' } }] })).result.hint, /no images yet/);
+    // own colours: a brown look on top of a preset
+    const brown = (await run('set_theme', { colors: { accent: '8b5a2b', page: '#F7F1EA', dark: '#3B2418' } })).result;
+    assert.equal(brown.active, 'custom'); assert.equal(brown.colors.accent, '#8B5A2B');
+    assert.match((await anonPage(srv.base, '/')), /8B5A2B|8b5a2b/i, 'the site uses the colour');
+    assert.equal((await run('set_theme', { colors: { accent: 'brown' } })).ok, false, 'only hex colours');
     const img = (await run('view_image', { id: list.images[0].id })).result;
     assert.equal(img.image.mime, 'image/webp', 'images from the chat are converted like every upload'); assert.ok(img.image.data.length > 20);
 
