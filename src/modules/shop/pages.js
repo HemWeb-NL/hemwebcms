@@ -20,7 +20,7 @@ const socialButtons = (social, T, h, next) => social.length ? `<div class="acct-
 const STEPS = [['cart', 'Cart'], ['details', 'Details'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['review', 'Check and pay']];
 
 // ---------- checkout ----------
-function checkout({ s, T, h, customer, providers, social, lang, points, ordering = { open: true, message: '' } }) {
+function checkout({ s, T, h, customer, providers, social, lang, points, ordering = { open: true, message: '' }, ahead = null }) {
   const countries = require('./index').countryList(s);
   const cfg = {
     currency: s.currency, mode: s.mode, open: !!s.checkout_enabled, terms: s.terms_url || '',
@@ -30,7 +30,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     customer: customer ? { name: customer.name, email: customer.email, phone: customer.phone || '', addresses: db.json.parse(customer.addresses, []) } : null,
     countries, points: points || null,
     // local selling (./local.js)
-    ordering, min_age: s.min_age || 0, phone_required: !!s.phone_required, lookup: !!s.address_lookup, areas_only: !!s.areas_only,
+    ordering, ahead, min_age: s.min_age || 0, phone_required: !!s.phone_required, lookup: !!s.address_lookup, areas_only: !!s.areas_only,
     // the address form per country (./address-formats.js) and the address suggestions (./address-lookup.js)
     address: { suggest: s.address_provider || '', by: s.address_provider ? (require('./address-lookup').get(s.address_provider) || {}).name || '' : '',
       formats: Object.fromEntries(Object.entries(require('./address-formats').formats(countries)).map(([cc, f]) => [cc, { ...f, labels: Object.fromEntries(Object.entries(f.labels).map(([k, v]) => [k, T(v)])) }])) },
@@ -109,6 +109,14 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
           <div class="ck-point-list" data-point-list aria-live="polite"></div>
         </div>` : ''}
         ${cfg.pickup && cfg.pickup.note ? `<p class="note" data-pickup-note hidden>${h.esc(cfg.pickup.note)}</p>` : ''}
+        ${ahead ? `<fieldset class="ck-when" data-when>
+          <legend>${T('When do you want your order?')}</legend>
+          <div class="ck-row ck-row--2">
+            <label class="ck-field"><span>${T('Day')}</span><select name="when_day"></select></label>
+            <label class="ck-field" data-when-time-wrap><span>${T('Time')}</span><select name="when_time"></select></label>
+          </div>
+          <small class="ck-err" data-err="when_day" role="alert"></small>
+        </fieldset>` : ''}
         <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red">${T('Continue')}</button></div>
       </form>
     </section>

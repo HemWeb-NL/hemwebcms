@@ -317,8 +317,51 @@ function mapGeoJSON(shapes, areas) {
 // the box around the areas' postal codes is not known before the shapes are; a site sets it once (Shop settings)
 const DEFAULT_BOX = '3.2,50.7,7.3,53.6'; // the Netherlands
 
+/**
+ * Ordering ahead: the times a customer can choose for pick-up or delivery, within the opening hours.
+ * slots(hours, now, { days, step, lead, last }) → [{ date: 'YYYY-MM-DD', day: 0 (today) | 1 | …, dow, times: ['12:00', …] }]
+ *   days: how many days ahead (1 = today only, default 3); step: minutes between times (default 15); lead: minutes the
+ *   kitchen needs at least (default 30); last: minutes before closing of the last time (default 0: up to closing time).
+ * A range that runs past midnight is cut at midnight here (its night part belongs to the next calendar day's list).
+ */
+function slots(h, now = new Date(), { days = 3, step = 15, lead = 30, last = 0 } = {}) {
+  if (!hasHours(h) && !(h && (h.exceptions || []).length)) return [];
+  step = Math.max(5, Math.min(120, Math.round(+step) || 15));
+  lead = Math.max(0, Math.min(24 * 60, Math.round(+lead) || 0));
+  last = Math.max(0, Math.min(240, Math.round(+last) || 0));
+  const L = localParts(now, h.tz);
+  const out = [];
+  for (let i = 0; i < Math.max(1, Math.min(14, +days || 3)); i++) {
+    const iso = addDays(L.date, i), times = [];
+    const earliest = i === 0 ? L.min + lead : (i === 1 ? Math.max(0, L.min + lead - 1440) : 0);
+    for (const [a, b] of rangesOn(h, iso).ranges) {
+      const start = toMin(a), endRaw = toMin(b), end = (endRaw <= start ? 1440 : endRaw) - last;
+      let t = Math.max(start, Math.ceil(earliest / step) * step);
+      if (t < start) t = start;
+      for (; t <= end && t < 1440; t += step) times.push(fmt(t));
+    }
+    if (times.length) out.push({ date: iso, day: i, dow: dowOf(iso), times: [...new Set(times)].sort() });
+  }
+  return out;
+}
+// is "YYYY-MM-DDTHH:MM" one of the slots? → { date, time } or null
+function slotOf(h, now, when, opts) {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})$/.exec(String(when || '').trim());
+  if (!m) return null;
+  const day = slots(h, now, opts).find((d) => d.date === m[1]);
+  return day && day.times.includes(m[2]) ? { date: m[1], time: m[2], day: day.day, dow: day.dow } : null;
+}
+// "vandaag 18:30", "morgen 12:15", "vrijdag 5-12 13:00" / "today 18:30", …
+function slotLabel(slot, lang) {
+  if (!slot) return '';
+  const l = lang2(lang), [, mo, d] = slot.date.split('-');
+  if (slot.day === 0) return `${l === 'nl' ? 'vandaag' : 'today'} ${slot.time}`;
+  if (slot.day === 1) return `${l === 'nl' ? 'morgen' : 'tomorrow'} ${slot.time}`;
+  return `${DAY_NAMES[l][slot.dow]} ${+d}-${+mo} ${slot.time}`;
+}
+
 module.exports = {
-  DAYS, DAY_NAMES, normalizeHours, hasHours, openState, nextLabel, weekLines, rangesOn,
+  DAYS, DAY_NAMES, normalizeHours, hasHours, openState, nextLabel, weekLines, rangesOn, slots, slotOf, slotLabel,
   normalizePostcode, formatPostcode, normalizeAreas, areaFor, areaNames,
   ageOn, splitStreet, lookupAddress, matchAddition, normAddition,
   shapesFor, waitForShapes, mapSvg, mapGeoJSON, DEFAULT_BOX, _cache: cache,

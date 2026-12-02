@@ -240,6 +240,12 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .ck-closed { margin: .8rem 0 0; padding: .75rem 1rem; border-radius: var(--radius); background: rgba(var(--red-rgb), .08); border: 1px solid rgba(var(--red-rgb), .35); color: var(--ink); font-weight: 600; }
+.ck-closed.is-later { background: rgba(var(--red-rgb), .04); font-weight: 500; }
+.ck-when { border: 0; padding: 0; margin: 1.4rem 0 0; min-width: 0; }
+.ck-when legend { font-weight: 700; margin-bottom: .5rem; padding: 0; }
+.ck-when[hidden] { display: none; }
+.ck-discount span:last-child { color: var(--red); font-weight: 600; }
+.ck-discount-next { margin: .2rem 0 .4rem; }
 .grid3 { display: grid; grid-template-columns: 1.3fr 1fr .8fr; gap: .9rem; }
 @media (max-width: 560px) { .grid3 { grid-template-columns: 1fr 1fr; } .grid3 > :first-child { grid-column: 1 / -1; } }
 .ck-lookup-msg { min-height: 1.3em; margin: .1rem 0 .6rem; font-size: .9rem; color: var(--muted); }
