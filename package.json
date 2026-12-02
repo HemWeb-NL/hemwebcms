@@ -5,7 +5,6 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "start:bierbaas": "node sites/bierbaasdelft/server.js",
     "build": "node build/build.js",
     "serve": "node dist/server.js",
     "migrate": "node scripts/migrate.js",

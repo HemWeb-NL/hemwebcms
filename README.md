@@ -134,10 +134,6 @@ For shops that deliver themselves, such as a drinks shop (`src/modules/shop/loca
 - Products get a **deposit** (charged on top, shown per product, in the cart, on the order, in e-mails and passed to Stripe and PayPal as a line of its own), the **number of items** in the package with **the name of one item** ("€ 1.87 per bottle") and a **brand** (shown above the name and given to search engines). Product pages carry schema.org product data and "You save …" for products on sale.
 - The **Products** block can let visitors **search, filter by category and sort** (popular, price, name, offers first), through the address (`?q=&cat=&sort=`), so it works without JavaScript and can be linked to.
 
-### A site on the CMS: Bier Baas Delft (`sites/bierbaasdelft`)
-
-`sites/bierbaasdelft` is a complete site that runs on this CMS: its own folder with `data/`, `.env` and a site module (`modules/bierbaas`). Start it with `npm run start:bierbaas` (port 3100 by default; see its README). On an empty site the module imports the old Bier Baas Delft shop once: 44 products with photos, deposit and price per bottle, 5 categories as pages, 31 delivery areas with the map, opening hours, 18+, address lookup, the Delft blue theme, menus and pages. It adds the photo header with the postal code check, category tiles, a page per place (`/bezorgen/delft`), a sitemap and permanent redirects from the old addresses (`/bier/…`, `/winkelmand`, `/afrekenen`, …). Tests: `test/site-bierbaasdelft.test.js`.
-
 ## Newsletter (Mail → Campaigns, Subscribers)
 
 `src/modules/newsletter`, screens in `public/admin/newsletter-admin.js`:
