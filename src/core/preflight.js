@@ -50,9 +50,27 @@ function missing(folder) {
 }
 
 /**
+ * The packages the site runs that node_modules lacks or has in another version than package-lock.json: missing() and
+ * also an update that changed only versions (a newer package, a new package under another one), which missing() does
+ * not see. Dev, optional and linked packages are left out. ['name', 'name 1.0.0 → 1.1.0', …]
+ */
+function stale(folder) {
+  const out = new Set(missing(folder));
+  let lock; try { lock = JSON.parse(fs.readFileSync(path.join(folder, 'package-lock.json'), 'utf8')); } catch { return [...out].sort(); }
+  for (const [key, p] of Object.entries(lock.packages || {})) {
+    if (!key.startsWith('node_modules/') || !p || p.dev || p.optional || p.devOptional || p.link || p.inBundle || !p.version) continue;
+    let v = null; try { v = JSON.parse(fs.readFileSync(path.join(folder, key, 'package.json'), 'utf8')).version; } catch { /* not installed */ }
+    const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    if (v !== p.version) { out.delete(name); out.add(v ? `${name} ${v} → ${p.version}` : name); }
+  }
+  return [...out].sort();
+}
+
+/**
  * At the very start: runs the queued installs (npm, or the script in HEMWEB_NPM in tests). With { root } (the CMS's
- * own folder) it also installs packages that package.json needs but node_modules lacks: after a git pull, a copy from
- * Sourcetree or an update by hand. Tried once per set of missing packages, so a failing install never blocks every start.
+ * own folder; or a list, such as the CMS's and a site's of its own) it also installs what package-lock.json wants but
+ * node_modules lacks or has in another version (stale()): after a git pull, a copy from Sourcetree or an update by hand.
+ * Tried once per set of differences a day, so a failing install never blocks every start.
  */
 function run(log = console.log, { root } = {}) {
   let list;
@@ -68,22 +86,29 @@ function run(log = console.log, { root } = {}) {
       log(r.code === 0 ? '[update] packages installed' : `[update] installing the packages failed (exit code ${r.code}):\n${r.out.slice(-2000)}`);
     }
   }
-  if (root && process.env.HEMWEB_NO_AUTO_INSTALL !== '1') {
-    const miss = missing(root);
-    const tried = read(file('auto.json'));
-    if (miss.length && !(tried && tried.missing && tried.missing.join() === miss.join() && Date.now() - Date.parse(tried.at) < 864e5)) {
-      write(file('auto.json'), { at: new Date().toISOString(), missing: miss });
-      log(`[packages] ${miss.join(', ')} ${miss.length === 1 ? 'is' : 'are'} missing (package.json changed without npm install): installing`);
+  const roots = (Array.isArray(root) ? root : [root]).filter(Boolean).map((r) => path.resolve(r));
+  if (roots.length && process.env.HEMWEB_NO_AUTO_INSTALL !== '1') {
+    const tried = read(file('auto.json')) || {};
+    const done = tried.dirs || (tried.missing ? { [roots[0]]: tried } : {});   // auto.json of an older version: one folder
+    for (const dir of [...new Set(roots)]) {
+      const miss = stale(dir);
+      if (!miss.length) continue;
+      const shown = `${miss.slice(0, 8).join(', ')}${miss.length > 8 ? `, … (${miss.length})` : ''}`;
+      const t = done[dir];
+      if (t && t.missing && t.missing.join() === miss.join() && Date.now() - Date.parse(t.at) < 864e5) { log(`[packages] still not as in package-lock.json: ${shown}: run npm install in ${dir}`); continue; }
+      done[dir] = { at: new Date().toISOString(), missing: miss };
+      write(file('auto.json'), { dirs: done });
+      log(`[packages] not as in package-lock.json (the code changed without npm install): ${shown}: installing in ${dir}`);
       const args = ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'];
-      const r = npm(root, args);
-      const still = missing(root);
-      results.push({ dir: root, args, by: 'start', reason: 'missing packages: ' + miss.join(', '), code: r.code, out: r.out.slice(-20000) });
-      log(r.code === 0 && !still.length ? '[packages] installed' : `[packages] could not install ${still.join(', ') || 'the packages'}: run npm install in ${root}\n${r.out.slice(-1500)}`);
-    } else if (miss.length) log(`[packages] ${miss.join(', ')} still missing: run npm install in ${root}`);
+      const r = npm(dir, args);
+      const still = stale(dir);
+      results.push({ dir, args, by: 'start', reason: 'packages not as in package-lock.json: ' + shown, code: r.code, out: r.out.slice(-20000) });
+      log(r.code === 0 && !still.length ? '[packages] installed' : `[packages] could not install ${still.slice(0, 8).join(', ') || 'the packages'}: run npm install in ${dir}\n${r.out.slice(-1500)}`);
+    }
   }
   if (!results.length) return null;
   write(file('last.json'), { at: new Date().toISOString(), results });
   return results;
 }
 
-module.exports = { queue, run, pending, last, missing };
+module.exports = { queue, run, pending, last, missing, stale };
