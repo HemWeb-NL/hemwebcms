@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="nl-NL" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Lcid" Value="1043" />
+  <String Id="SiteLang" Value="nl" />
+  <String Id="PackageDescription" Value="HemWeb CMS: website, webshop en mailserver" />
+  <String Id="Downgrade" Value="Er is al een nieuwere versie van HemWeb CMS geïnstalleerd." />
+  <String Id="NeedsWindows" Value="HemWeb CMS heeft 64-bit Windows Server 2016, Windows 10 of nieuwer nodig." />
+  <String Id="ServiceDescription" Value="HemWeb CMS: de website en het beheer" />
+  <String Id="LogShortcut" Value="Installatielog HemWeb CMS" />
+  <String Id="OpenAdmin" Value="HemWeb CMS openen om je account aan te maken" />
+  <String Id="ExitText" Value="HemWeb CMS draait als de Windows-service &quot;HemWeb CMS&quot;. De mailserver wordt, als je die koos, over een minuut of twee op de achtergrond geïnstalleerd. De DNS-records voor de mail staan in C:\ProgramData\HemWeb CMS\dns-records.txt." />
+
+  <String Id="SettingsDlg_Title" Value="Installatie van [ProductName]" />
+  <String Id="SettingsDlgTitle" Value="Instellingen van de website" />
+  <String Id="SettingsDlgDescription" Value="Waar je website bereikbaar wordt, en wat er mee geïnstalleerd wordt." />
+  <String Id="DomainLabel" Value="Domeinnaam van de website (niet verplicht):" />
+  <String Id="DomainHint" Value="Bijvoorbeeld www.voorbeeld.nl. Laat leeg om het op deze computer te proberen." />
+  <String Id="EmailLabel" Value="Je e-mailadres:" />
+  <String Id="EmailHint" Value="Voor Let's Encrypt en de mail aan postmaster@ van je domein." />
+  <String Id="PortLabel" Value="Poort zonder HTTPS:" />
+  <String Id="PortHint" Value="Hier luistert de CMS als HTTPS uit staat (standaard 3000)." />
+  <String Id="MailCheck" Value="Een mailserver voor het domein installeren (hMailServer, met DKIM)" />
+  <String Id="HttpsCheck" Value="HTTPS met Let's Encrypt op poort 80 en 443 (je gaat akkoord met de Let's Encrypt Subscriber Agreement)" />
+  <String Id="FirewallCheck" Value="De poorten openzetten in Windows Firewall" />
+  <String Id="NoDomainNote" Value="Zonder domeinnaam worden de mailserver en HTTPS overgeslagen." />
+  <String Id="ProgressDlgTextInstalling" Value="Even geduld, [ProductName] wordt geïnstalleerd. Windows controleert eerst het pakket, dat kan een minuut duren; daarna gaat het snel." />
+</WixLocalization>

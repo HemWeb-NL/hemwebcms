@@ -1,0 +1,3 @@
+#!/bin/sh
+# the CMS (user hemweb) runs the mailbox tool as root, only this one, through sudo
+exec sudo -n /usr/lib/hemweb-cms/mailbox

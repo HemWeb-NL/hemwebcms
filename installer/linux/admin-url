@@ -1,0 +1,3 @@
+#!/bin/sh
+# the address of HemWeb CMS's admin on this computer (written by hemweb-cms-setup; the site's .env is not readable)
+if [ -r /var/lib/hemweb-cms/admin-url ]; then cat /var/lib/hemweb-cms/admin-url; else echo "http://localhost:3000/admin/"; fi

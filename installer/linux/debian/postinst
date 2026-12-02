@@ -1,0 +1,22 @@
+#!/bin/sh
+# HemWeb CMS: set it up with the answers (hemweb-cms-setup). An existing site's .env is kept.
+set -e
+. /usr/share/debconf/confmodule
+case "$1" in
+  configure)
+    db_get hemweb-cms/domain; DOMAIN=$RET
+    db_get hemweb-cms/email; EMAIL=$RET
+    db_get hemweb-cms/https; HTTPS=$RET
+    db_get hemweb-cms/mail; MAIL=$RET
+    db_get hemweb-cms/port; PORT=$RET
+    db_get hemweb-cms/firewall; FIREWALL=$RET
+    db_get hemweb-cms/language; LANGS=$RET
+    db_stop
+    yn() { if [ "$1" = true ]; then echo yes; else echo no; fi; }
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
+    /usr/sbin/hemweb-cms-setup configure --yes --domain "$DOMAIN" --email "$EMAIL" --port "$PORT" \
+      --https "$(yn "$HTTPS")" --mail "$(yn "$MAIL")" --firewall "$(yn "$FIREWALL")" --lang "$LANGS" </dev/null || \
+      echo "HemWeb CMS: the setup did not finish; see /var/log/hemweb-cms/setup.log and run: sudo hemweb-cms-setup"
+    ;;
+esac
+exit 0

@@ -1,0 +1,20 @@
+Package: hemweb-cms
+Version: @VERSION@
+Section: web
+Priority: optional
+Architecture: amd64
+Maintainer: HemWeb <info@hemweb.nl>
+Homepage: https://hemweb.nl
+Depends: adduser, ca-certificates, curl, sudo, python3, openssl, psmisc, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.31), libstdc++6
+Recommends: ufw, whiptail
+Suggests: postfix, dovecot-imapd, opendkim
+Installed-Size: @SIZE@
+Description: HemWeb CMS: website, webshop and mail server
+ HemWeb CMS is a modular website and webshop system with a visual editor, a
+ shop with payments and shipping, email templates, webmail, a newsletter and
+ an AI assistant. This package brings its own Node.js and runs the CMS as the
+ systemd service hemweb-cms, with HTTPS from Let's Encrypt on request. It can
+ install a mail server for the domain (Postfix, Dovecot, OpenDKIM).
+ .
+ After installing, open /admin to create your account. Change the settings
+ later in /var/lib/hemweb-cms/site/.env or with hemweb-cms-setup.

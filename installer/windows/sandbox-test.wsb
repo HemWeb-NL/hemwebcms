@@ -1,0 +1,11 @@
+<!-- Windows Sandbox: tests the MSIs in installer\out (see sandbox-test.ps1). Start: WindowsSandbox.exe sandbox-test.wsb
+     The paths are filled in by whoever starts it (the copy in installer\out\sandbox). -->
+<Configuration>
+  <Networking>Enable</Networking>
+  <MemoryInMB>6144</MemoryInMB>
+  <MappedFolders>
+    <MappedFolder><HostFolder>__OUT__</HostFolder><SandboxFolder>C:\out</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
+    <MappedFolder><HostFolder>__TEST__</HostFolder><SandboxFolder>C:\test</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
+  </MappedFolders>
+  <LogonCommand><Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\test\sandbox-test.ps1</Command></LogonCommand>
+</Configuration>

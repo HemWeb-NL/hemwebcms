@@ -1,0 +1,22 @@
+#!/bin/sh
+# HemWeb CMS: the questions (debconf). Preseed them for an unattended install, e.g.
+#   echo "hemweb-cms hemweb-cms/domain string www.example.com" | debconf-set-selections
+set -e
+. /usr/share/debconf/confmodule
+db_fget hemweb-cms/language seen || true
+if [ "$RET" = false ]; then case "${LANG:-}" in nl*) db_set hemweb-cms/language nl ;; esac; fi
+db_input high hemweb-cms/domain || true
+db_input high hemweb-cms/email || true
+db_go || true
+db_get hemweb-cms/domain
+if [ -n "$RET" ]; then
+  db_input high hemweb-cms/https || true
+  db_input high hemweb-cms/mail || true
+  db_go || true
+fi
+db_get hemweb-cms/https; https=$RET
+db_get hemweb-cms/domain
+if [ -z "$RET" ] || [ "$https" != true ]; then db_input high hemweb-cms/port || true; fi
+db_input high hemweb-cms/firewall || true
+db_input medium hemweb-cms/language || true
+db_go || true

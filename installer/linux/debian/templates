@@ -1,0 +1,71 @@
+Template: hemweb-cms/domain
+Type: string
+Default:
+Description: Domain name of the website:
+ For example www.example.com, pointing to this server's IP address. Leave it
+ empty to try HemWeb CMS on this computer (http://localhost:3000). Without a
+ domain name the mail server and HTTPS are skipped.
+Description-nl.UTF-8: Domeinnaam van de website:
+ Bijvoorbeeld www.voorbeeld.nl, die naar het IP-adres van deze server wijst.
+ Laat leeg om HemWeb CMS op deze computer te proberen (http://localhost:3000).
+ Zonder domeinnaam worden de mailserver en HTTPS overgeslagen.
+
+Template: hemweb-cms/email
+Type: string
+Default:
+Description: Your email address:
+ Used for Let's Encrypt (expiry notices) and to forward mail sent to
+ postmaster@ of your domain.
+Description-nl.UTF-8: Je e-mailadres:
+ Voor Let's Encrypt (meldingen over verlopen certificaten) en om de mail aan
+ postmaster@ van je domein door te sturen.
+
+Template: hemweb-cms/https
+Type: boolean
+Default: true
+Description: Use HTTPS with Let's Encrypt?
+ The CMS answers on ports 80 and 443 and gets a free certificate from Let's
+ Encrypt once the domain points to this server. By choosing this you accept the
+ Let's Encrypt Subscriber Agreement (https://letsencrypt.org/repository/).
+Description-nl.UTF-8: HTTPS met Let's Encrypt gebruiken?
+ De CMS luistert op poort 80 en 443 en krijgt een gratis certificaat van Let's
+ Encrypt zodra het domein naar deze server wijst. Hiermee ga je akkoord met de
+ Let's Encrypt Subscriber Agreement (https://letsencrypt.org/repository/).
+
+Template: hemweb-cms/mail
+Type: boolean
+Default: true
+Description: Install a mail server for the domain?
+ Postfix, Dovecot and OpenDKIM, with noreply@ for the CMS and postmaster@
+ forwarded to you. It is installed in the background right after this package;
+ the DNS records to make are then in /var/lib/hemweb-cms/dns-records.txt.
+Description-nl.UTF-8: Een mailserver voor het domein installeren?
+ Postfix, Dovecot en OpenDKIM, met noreply@ voor de CMS en postmaster@
+ doorgestuurd naar jou. Hij wordt direct na dit pakket op de achtergrond
+ geïnstalleerd; de DNS-records staan dan in /var/lib/hemweb-cms/dns-records.txt.
+
+Template: hemweb-cms/port
+Type: string
+Default: 3000
+Description: Port of the CMS:
+ Without HTTPS the CMS listens on this port (http://<server>:<port>).
+Description-nl.UTF-8: Poort van de CMS:
+ Zonder HTTPS luistert de CMS op deze poort (http://<server>:<poort>).
+
+Template: hemweb-cms/firewall
+Type: boolean
+Default: true
+Description: Open the ports in the firewall (ufw)?
+ Opens the web ports (and the mail ports with the mail server) in ufw and
+ switches ufw on. SSH stays open.
+Description-nl.UTF-8: De poorten openzetten in de firewall (ufw)?
+ Zet de webpoorten (en met de mailserver de mailpoorten) open in ufw en zet ufw
+ aan. SSH blijft open.
+
+Template: hemweb-cms/language
+Type: select
+Choices-C: en, nl
+Choices: English, Nederlands
+Default: en
+Description: Language of the website:
+Description-nl.UTF-8: Taal van de website:

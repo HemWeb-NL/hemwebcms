@@ -25,7 +25,8 @@ const { esc } = security;
 const common = require('./providers/common');
 
 const PERM = 'dropship.manage';
-const PROVIDERS = ['cj', 'bigbuy', 'printful', 'printify', 'aliexpress'].map((id) => require('./providers/' + id));
+// written out one by one: the release build (dist) bundles only requires it can read, not require('./providers/' + id)
+const PROVIDERS = [require('./providers/cj'), require('./providers/bigbuy'), require('./providers/printful'), require('./providers/printify'), require('./providers/aliexpress')];
 const byId = (id) => PROVIDERS.find((p) => p.id === id);
 const d = () => db.get();
 const err = (status, message) => Object.assign(new Error(message), { status });

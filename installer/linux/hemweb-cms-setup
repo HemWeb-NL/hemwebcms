@@ -1,0 +1,395 @@
+#!/bin/bash
+# HemWeb CMS for Ubuntu: configuration (installed as /usr/sbin/hemweb-cms-setup by the hemweb-cms package).
+#
+#   hemweb-cms-setup [configure] [--domain www.example.com] [--email you@example.com] [--port 3000]
+#                    [--mail yes|no] [--https yes|no] [--firewall yes|no] [--lang en|nl] [--yes]
+#       the site's settings (.env, kept when it is there), the service, the firewall, and with --mail the mail server
+#       in the background (hemweb-cms-mail-setup.service, as soon as apt has finished). Without settings on a terminal
+#       it asks the questions; --yes never asks. The package runs this with the answers from its own questions.
+#   hemweb-cms-setup mail      the mail server: Postfix, Dovecot, OpenDKIM, noreply@ and postmaster@, IMAP for webmail
+#   hemweb-cms-setup status    what is installed and where the CMS answers
+#   hemweb-cms-setup remove    firewall rules and timers (the package runs this on removal)
+#
+# Program: /opt/hemweb-cms (app = the CMS, node = Node.js). The site: /var/lib/hemweb-cms/site (.env, data/).
+# The service hemweb-cms runs as the user hemweb. Log: /var/log/hemweb-cms/setup.log
+set -uo pipefail
+
+PREFIX=/opt/hemweb-cms
+LIB=/usr/lib/hemweb-cms
+STATE=/var/lib/hemweb-cms
+SITE=$STATE/site
+ENVF=$SITE/.env
+LOGDIR=/var/log/hemweb-cms
+MAILCONF=/etc/hemweb-cms/mail
+STATUS=$STATE/setup-status
+SVC_USER=hemweb
+NODE=$PREFIX/node/bin/node
+
+CMD=configure
+DOMAIN='' EMAIL='' PORT='' MAIL='' HTTPS='' FIREWALL='' LANG_SITE='' YES=0 GIVEN=0
+case "${1:-}" in configure|mail|mail-cert|status|remove) CMD=$1; shift ;; esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --domain) DOMAIN=${2:-}; GIVEN=1; shift ;;
+    --email) EMAIL=${2:-}; GIVEN=1; shift ;;
+    --port) PORT=${2:-}; GIVEN=1; shift ;;
+    --mail) MAIL=${2:-}; GIVEN=1; shift ;;
+    --https) HTTPS=${2:-}; GIVEN=1; shift ;;
+    --firewall) FIREWALL=${2:-}; GIVEN=1; shift ;;
+    --lang) LANG_SITE=${2:-}; GIVEN=1; shift ;;
+    --yes|-y) YES=1 ;;
+    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+[ "$(id -u)" -eq 0 ] || { echo "Run this as root: sudo hemweb-cms-setup $CMD" >&2; exit 1; }
+mkdir -p "$LOGDIR" "$STATE"
+exec > >(tee -a "$LOGDIR/setup.log") 2>&1
+echo "== HemWeb CMS setup: $CMD, $(date -Is)"
+
+nl() { case "${LANG_SITE:-${LANG:-}}" in nl*) return 0 ;; *) return 1 ;; esac; }
+say() { if nl; then echo "$2"; else echo "$1"; fi; }
+yes_() { case "${1,,}" in 1|y|yes|true|on|j|ja) return 0 ;; *) return 1 ;; esac; }
+status() { mkdir -p "$STATE"; touch "$STATUS"; sed -i "/^$1=/d" "$STATUS"; echo "$1=$2" >> "$STATUS"; }
+envget() { [ -f "$ENVF" ] && sed -n "s/^$1=//p" "$ENVF" | tail -n 1; }
+secret() { head -c "${1:-32}" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+password() { head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 30; }
+have_systemd() { [ -d /run/systemd/system ]; }
+
+# ---------------------------------------------------------------- questions (terminal)
+ask() {   # ask <variable> <question> <default>
+  local v=$1 q=$2 d=$3 a
+  if command -v whiptail >/dev/null && [ -t 0 ] && [ -t 1 ]; then
+    a=$(whiptail --title "HemWeb CMS" --inputbox "$q" 10 72 "$d" 3>&1 1>&2 2>&3) || exit 1
+  else
+    read -r -p "$q [$d]: " a || exit 1; a=${a:-$d}
+  fi
+  printf -v "$v" '%s' "$a"
+}
+askyn() { # askyn <variable> <question> <default yes|no>
+  local v=$1 q=$2 d=$3 a
+  if command -v whiptail >/dev/null && [ -t 0 ] && [ -t 1 ]; then
+    if [ "$d" = yes ]; then whiptail --title "HemWeb CMS" --yesno "$q" 10 72 && a=yes || a=no
+    else whiptail --title "HemWeb CMS" --defaultno --yesno "$q" 10 72 && a=yes || a=no; fi
+  else
+    read -r -p "$q (yes/no) [$d]: " a || exit 1; a=${a:-$d}; yes_ "$a" && a=yes || a=no
+  fi
+  printf -v "$v" '%s' "$a"
+}
+questions() {
+  [ -n "$LANG_SITE" ] || { case "${LANG:-}" in nl*) LANG_SITE=nl ;; *) LANG_SITE=en ;; esac; }
+  ask DOMAIN "$(say 'Domain name of the website (empty: try it on this computer), e.g. www.example.com' 'Domeinnaam van de website (leeg: probeer het op deze computer), bv. www.voorbeeld.nl')" "$DOMAIN"
+  ask EMAIL "$(say 'Your email address (Let'"'"'s Encrypt, mail to postmaster@)' 'Je e-mailadres (Let'"'"'s Encrypt, mail aan postmaster@)')" "$EMAIL"
+  if [ -n "$DOMAIN" ]; then
+    askyn HTTPS "$(say "HTTPS with Let's Encrypt on ports 80 and 443? (you accept the Let's Encrypt Subscriber Agreement)" "HTTPS met Let's Encrypt op poort 80 en 443? (je gaat akkoord met de Let's Encrypt Subscriber Agreement)")" "${HTTPS:-yes}"
+    askyn MAIL "$(say 'Install a mail server for the domain (Postfix, Dovecot, DKIM)?' 'Een mailserver voor het domein installeren (Postfix, Dovecot, DKIM)?')" "${MAIL:-yes}"
+  fi
+  yes_ "${HTTPS:-no}" && [ -n "$DOMAIN" ] || ask PORT "$(say 'Port of the CMS' 'Poort van de CMS')" "${PORT:-3000}"
+  askyn FIREWALL "$(say 'Open the ports in the firewall (ufw; SSH stays open)?' 'De poorten openzetten in de firewall (ufw; SSH blijft open)?')" "${FIREWALL:-yes}"
+}
+
+# ---------------------------------------------------------------- configure
+configure() {
+  if [ "$GIVEN" -eq 0 ] && [ "$YES" -eq 0 ] && [ ! -f "$ENVF" ] && [ -t 0 ]; then questions; fi
+  DOMAIN=$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z' | sed -E 's#^https?://##; s#[/:].*$##')
+  if [ -n "$DOMAIN" ] && ! printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'; then
+    echo "Not a domain name, ignored: $DOMAIN"; DOMAIN=''
+  fi
+  if [ -n "$EMAIL" ] && ! printf '%s' "$EMAIL" | grep -Eq '^[^@ ]+@[^@ ]+\.[^@ ]+$'; then echo "Not an email address, ignored: $EMAIL"; EMAIL=''; fi
+  case "$PORT" in ''|*[!0-9]*) PORT=3000 ;; esac
+  [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || PORT=3000
+  local base=${DOMAIN#www.} use_https=0 use_mail=0
+  [ -n "$DOMAIN" ] && yes_ "${HTTPS:-no}" && use_https=1
+  [ -n "$DOMAIN" ] && yes_ "${MAIL:-no}" && use_mail=1
+  case "${LANG_SITE:-}" in nl*) LANG_SITE=nl ;; en*) LANG_SITE=en ;; *) case "${LANG:-}" in nl*) LANG_SITE=nl ;; *) LANG_SITE=en ;; esac ;; esac
+
+  id "$SVC_USER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$STATE" --shell /usr/sbin/nologin "$SVC_USER"
+  install -d -o "$SVC_USER" -g "$SVC_USER" -m 750 "$SITE"
+  if [ -f "$ENVF" ]; then
+    echo ".env is there already: kept (change settings in $ENVF, then: systemctl restart hemweb-cms)"
+    # what the rest of this run goes by: the site as it is set up
+    DOMAIN=$(envget SITE_DOMAIN); [ "$(envget HTTPS)" = on ] && use_https=1 || use_https=0
+    [ -n "$(envget MAILBOX_TOOL)" ] && use_mail=1 || use_mail=0
+    base=$DOMAIN; PORT=$(envget PORT); PORT=${PORT:-3000}
+    local hd; hd=$(envget HTTPS_DOMAINS); [ -n "$hd" ] && DOMAIN=${hd%%,*}
+  else
+    local url
+    if [ "$use_https" = 1 ]; then url="https://$DOMAIN"; elif [ -n "$DOMAIN" ]; then url="http://$DOMAIN:$PORT"; else url="http://localhost:$PORT"; fi
+    {
+      echo "# HemWeb CMS, written by hemweb-cms-setup on $(date '+%Y-%m-%d %H:%M')."
+      echo "# Change a setting here, then: systemctl restart hemweb-cms"
+      echo "NODE_ENV=production"
+      echo "SITE_URL=$url"
+      echo "SITE_LANG=$LANG_SITE"
+      echo "PORT=$PORT"
+      echo "HEMWEB_CMS_EXTERNAL=1"          # the CMS is updated by a new package, not by itself
+      echo "HEMWEB_SERVICE_NAME=hemweb-cms"
+      echo "HEMWEB_SUPERVISED=1"
+      echo "HEMWEB_RESTART_EXIT_CODE=75"    # a restart from the admin: exit 75, systemd starts it again
+      echo "PASSWORD_PEPPER=$(secret 32)"
+      echo "PASSWORD_SALT=$(secret 16)"
+      echo "APP_SECRET=$(secret 32)"
+      [ -n "$EMAIL" ] && echo "OWNER_EMAIL=$EMAIL"
+      [ -n "$DOMAIN" ] && echo "SITE_DOMAIN=$base"
+      if [ "$use_https" = 1 ]; then
+        # the CMS's own HTTPS: Let's Encrypt for the domain, and www. or the bare domain when it points here too (a name
+        # Let's Encrypt can't reach would stop the whole certificate)
+        local names=$DOMAIN other a b
+        if [ "${DOMAIN#www.}" != "$DOMAIN" ]; then other=$base; else other="www.$DOMAIN"; fi
+        a=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | head -n 1)
+        b=$(getent ahostsv4 "$other" 2>/dev/null | awk '{print $1}' | sort -u | head -n 1)
+        [ -n "$a" ] && [ "$a" = "$b" ] && names="$names,$other"
+        echo "HTTPS=on"; echo "HTTPS_PORT=443"; echo "HTTP_PORT=80"; echo "HTTPS_DOMAINS=$names"; echo "ACME_AGREE=1"
+        [ -n "$EMAIL" ] && echo "ACME_EMAIL=$EMAIL"
+      fi
+      if [ "$use_mail" = 1 ]; then
+        # Postfix takes mail from this server on 127.0.0.1:25 without a login
+        echo "SMTP_HOST=127.0.0.1"; echo "SMTP_PORT=25"; echo "SMTP_SECURITY=none"
+        echo "SMTP_USER=noreply@$base"; echo "SMTP_PASS=$(password)"; echo "MAIL_FROM=noreply@$base"
+        echo "IMAP_HOST=127.0.0.1"; echo "IMAP_PORT=143"; echo "MAILBOX_TOOL=$LIB/mailbox-run"
+      fi
+    } > "$ENVF"
+    echo ".env written for $url"
+  fi
+  chown "$SVC_USER:$SVC_USER" "$ENVF"; chmod 600 "$ENVF"
+  [ -n "$EMAIL" ] && echo "$EMAIL" > "$STATE/admin-email"
+
+  # firewall (ufw): SSH stays reachable
+  if yes_ "${FIREWALL:-no}" && command -v ufw >/dev/null; then
+    ufw allow OpenSSH >/dev/null 2>&1 || ufw allow 22/tcp >/dev/null
+    if [ "$use_https" = 1 ]; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; else ufw allow "$PORT/tcp" >/dev/null; fi
+    if [ "$use_mail" = 1 ]; then for p in 25 465 587 993; do ufw allow "$p/tcp" >/dev/null; done; fi
+    ufw --force enable >/dev/null && echo "Firewall: $(ufw status | grep -c ALLOW) rules"
+  fi
+
+  # the service
+  if have_systemd; then
+    systemctl daemon-reload
+    systemctl enable hemweb-cms >/dev/null 2>&1
+    systemctl restart hemweb-cms
+    local u i=0
+    if [ "$(envget HTTPS)" = on ]; then u="http://127.0.0.1:$(envget HTTP_PORT | sed 's/^$/80/')/"; else u="http://127.0.0.1:${PORT}/"; fi
+    until curl -s -o /dev/null --max-time 5 "$u"; do
+      i=$((i + 1)); [ $i -ge 60 ] && break; sleep 3
+    done
+    if curl -s -o /dev/null --max-time 5 "$u"; then status cms ok; echo "The CMS answers on $u"
+    else status cms failed; echo "The CMS does not answer on $u: journalctl -u hemweb-cms"; fi
+  else
+    status cms 'not started (no systemd)'; echo "No systemd here: start the CMS with: sudo -u $SVC_USER env HEMWEB_ROOT=$SITE $NODE $PREFIX/app/server.js"
+  fi
+
+  if [ "$use_mail" = 1 ]; then
+    status mail pending
+    if have_systemd; then systemctl start --no-block hemweb-cms-mail-setup.service; echo "Mail server: installing in the background (journalctl -u hemweb-cms-mail-setup)"
+    else echo "Mail server: run sudo hemweb-cms-setup mail"; fi
+  fi
+  local adm
+  if [ "$use_https" = 1 ]; then adm="http://localhost/admin/ (https://$DOMAIN/admin/ once DNS points here)"; else adm="http://localhost:$PORT/admin/"; fi
+  # the admin's address on this computer, readable for everyone (the .env is not): the menu entry and the installer use it
+  if [ "$use_https" = 1 ]; then echo "http://localhost/admin/"; else echo "http://localhost:$PORT/admin/"; fi > "$STATE/admin-url"
+  chmod 644 "$STATE/admin-url"
+  say "HemWeb CMS is installed. Open $adm to create your account." "HemWeb CMS is geïnstalleerd. Open $adm om je account aan te maken."
+}
+
+# ---------------------------------------------------------------- mail
+mail() {
+  [ -f "$ENVF" ] || { echo "Not configured yet: run hemweb-cms-setup first"; exit 1; }
+  local D smtp_user smtp_pass admin
+  D=$(envget SITE_DOMAIN); smtp_user=$(envget SMTP_USER); smtp_pass=$(envget SMTP_PASS); admin=$(cat "$STATE/admin-email" 2>/dev/null || envget OWNER_EMAIL)
+  [ -n "$D" ] || { echo "No domain in $ENVF: no mail server"; exit 1; }
+  local host; host=$(envget HTTPS_DOMAINS); host=${host%%,*}; host=${host:-$D}
+  status mail running
+  # apt is busy while the package that started this is still being installed: wait for its lock
+  local i=0
+  while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1; do i=$((i + 1)); [ $i -gt 360 ] && break; sleep 5; done
+  echo "postfix postfix/main_mailer_type select Internet Site" | debconf-set-selections
+  echo "postfix postfix/mailname string $host" | debconf-set-selections
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -q || true
+  apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+    postfix dovecot-core dovecot-imapd dovecot-lmtpd opendkim opendkim-tools ssl-cert sudo openssl python3 || { status mail failed; exit 1; }
+  echo "$host" > /etc/mailname
+  id vmail >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/mail/vhosts --shell /usr/sbin/nologin vmail
+  mkdir -p "/var/mail/vhosts/$D"; chown -R vmail:vmail /var/mail/vhosts; chmod 770 /var/mail/vhosts
+  mkdir -p "$MAILCONF"
+  [ -f "$MAILCONF/mail.crt" ] || { cp /etc/ssl/certs/ssl-cert-snakeoil.pem "$MAILCONF/mail.crt"; cp /etc/ssl/private/ssl-cert-snakeoil.key "$MAILCONF/mail.key"; }
+  chmod 600 "$MAILCONF/mail.key"
+
+  # DKIM: a key of this server's own (selector hemweb); the public half goes in DNS
+  mkdir -p "/etc/opendkim/keys/$D"
+  [ -f "/etc/opendkim/keys/$D/hemweb.private" ] || opendkim-genkey -b 2048 -d "$D" -s hemweb -D "/etc/opendkim/keys/$D"
+  chown -R opendkim:opendkim /etc/opendkim; chmod 700 "/etc/opendkim/keys/$D"; chmod 600 "/etc/opendkim/keys/$D/hemweb.private"
+  cat > /etc/opendkim.conf <<EOF
+Syslog                  yes
+UMask                   007
+Mode                    sv
+Domain                  $D
+Selector                hemweb
+KeyFile                 /etc/opendkim/keys/$D/hemweb.private
+Canonicalization        relaxed/simple
+SignatureAlgorithm      rsa-sha256
+OversignHeaders         From
+InternalHosts           127.0.0.1, ::1, localhost
+Socket                  inet:8891@127.0.0.1
+PidFile                 /run/opendkim/opendkim.pid
+UserID                  opendkim
+EOF
+  if [ -f /etc/default/opendkim ]; then
+    sed -i '/^SOCKET=/d' /etc/default/opendkim; echo 'SOCKET=inet:8891@127.0.0.1' >> /etc/default/opendkim
+    [ -x /lib/opendkim/opendkim.service.generate ] && /lib/opendkim/opendkim.service.generate || true
+  fi
+
+  # Dovecot: virtual mailboxes, accounts in /etc/dovecot/users (the mailbox tool adds to it)
+  touch /etc/dovecot/users; chown root:dovecot /etc/dovecot/users; chmod 640 /etc/dovecot/users
+  sed -i 's/^!include auth-system.conf.ext/#!include auth-system.conf.ext/' /etc/dovecot/conf.d/10-auth.conf
+  cat > /etc/dovecot/conf.d/99-hemweb-cms.conf <<EOF
+# HemWeb CMS (hemweb-cms-setup): mail for $D
+protocols = imap lmtp
+listen = *
+mail_location = maildir:/var/mail/vhosts/%d/%n/Maildir
+mail_privileged_group = vmail
+first_valid_uid = 100
+auth_mechanisms = plain login
+passdb {
+  driver = passwd-file
+  args = scheme=SHA512-CRYPT username_format=%u /etc/dovecot/users
+}
+userdb {
+  driver = static
+  args = uid=vmail gid=vmail home=/var/mail/vhosts/%d/%n
+}
+ssl = yes
+ssl_cert = <$MAILCONF/mail.crt
+ssl_key = <$MAILCONF/mail.key
+ssl_min_protocol = TLSv1.2
+service imap-login {
+  inet_listener imap {
+    address = 127.0.0.1
+    port = 143
+  }
+  inet_listener imaps {
+    port = 993
+    ssl = yes
+  }
+}
+service lmtp {
+  unix_listener /var/spool/postfix/private/dovecot-lmtp {
+    mode = 0600
+    user = postfix
+    group = postfix
+  }
+}
+service auth {
+  unix_listener /var/spool/postfix/private/auth {
+    mode = 0660
+    user = postfix
+    group = postfix
+  }
+}
+EOF
+
+  # Postfix: the domain's mail to Dovecot; mail apps send on 587 (STARTTLS) and 465 (TLS) with their login; this server
+  # itself (the CMS) through 127.0.0.1:25 without one; everything signed by OpenDKIM
+  touch /etc/postfix/vmailbox /etc/postfix/virtual
+  postconf -e \
+    "myhostname = $host" "mydomain = $D" "myorigin = $D" "mydestination = localhost" \
+    "inet_interfaces = all" "inet_protocols = ipv4" "mynetworks = 127.0.0.0/8" \
+    "virtual_mailbox_domains = $D" "virtual_mailbox_maps = hash:/etc/postfix/vmailbox" \
+    "virtual_alias_maps = hash:/etc/postfix/virtual" "virtual_transport = lmtp:unix:private/dovecot-lmtp" \
+    "smtpd_tls_cert_file = $MAILCONF/mail.crt" "smtpd_tls_key_file = $MAILCONF/mail.key" \
+    "smtpd_tls_security_level = may" "smtp_tls_security_level = may" "smtpd_tls_auth_only = yes" \
+    "smtpd_tls_mandatory_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1" "smtpd_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1" \
+    "smtpd_sasl_type = dovecot" "smtpd_sasl_path = private/auth" "smtpd_sasl_auth_enable = no" \
+    "smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination" \
+    "smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination" \
+    "smtpd_helo_required = yes" "disable_vrfy_command = yes" "message_size_limit = 52428800" \
+    "smtpd_milters = inet:127.0.0.1:8891" "non_smtpd_milters = inet:127.0.0.1:8891" "milter_default_action = accept"
+  postconf -M "submission/inet=submission inet n - y - - smtpd"
+  postconf -P "submission/inet/syslog_name=postfix/submission" "submission/inet/smtpd_tls_security_level=encrypt" \
+    "submission/inet/smtpd_sasl_auth_enable=yes" "submission/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject"
+  postconf -M "smtps/inet=smtps inet n - y - - smtpd"
+  postconf -P "smtps/inet/syslog_name=postfix/smtps" "smtps/inet/smtpd_tls_wrappermode=yes" \
+    "smtps/inet/smtpd_sasl_auth_enable=yes" "smtps/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject"
+
+  # the mailbox tool for the CMS (as root through sudo, only this tool, only addresses on the domain)
+  sed "s/__DOMAIN__/$D/" "$LIB/mailbox.in" > "$LIB/mailbox"
+  chown root:root "$LIB/mailbox"; chmod 700 "$LIB/mailbox"
+  echo "$SVC_USER ALL=(root) NOPASSWD: $LIB/mailbox" > /etc/sudoers.d/hemweb-cms-mailbox
+  chmod 440 /etc/sudoers.d/hemweb-cms-mailbox
+  visudo -cf /etc/sudoers.d/hemweb-cms-mailbox >/dev/null || { rm -f /etc/sudoers.d/hemweb-cms-mailbox; echo 'sudoers rule refused'; }
+
+  printf '{"action":"add","address":"%s","password":"%s"}' "$smtp_user" "$smtp_pass" | "$LIB/mailbox" >/dev/null
+  printf '{"action":"add","address":"postmaster@%s","password":"%s"}' "$D" "$(password)" | "$LIB/mailbox" >/dev/null
+  grep -q "^postmaster@$D " /etc/postfix/virtual || echo "postmaster@$D postmaster@$D${admin:+, $admin}" >> /etc/postfix/virtual
+  grep -q "^abuse@$D " /etc/postfix/virtual || echo "abuse@$D postmaster@$D" >> /etc/postfix/virtual
+  postmap /etc/postfix/virtual; postmap /etc/postfix/vmailbox
+
+  if have_systemd; then
+    install -d -o opendkim -g opendkim /run/opendkim
+    systemctl daemon-reload
+    systemctl enable --now opendkim dovecot postfix >/dev/null 2>&1
+    systemctl restart opendkim dovecot postfix
+    [ "$(envget HTTPS)" = on ] && systemctl enable --now hemweb-cms-mail-cert.timer >/dev/null 2>&1
+  fi
+
+  # the DNS records to make at the domain's provider
+  local ip pub
+  ip=$(curl -s --max-time 10 https://api.ipify.org || true)
+  pub=$(tr -d '\n\t' < "/etc/opendkim/keys/$D/hemweb.txt" | sed -E 's/.*\( *"//; s/" *\).*//; s/" *"//g')
+  cat > "$STATE/dns-records.txt" <<EOF
+DNS records for mail on $D (HemWeb CMS, $(date +%F)):
+
+A     $host                ${ip:-<the public IPv4 address of this server>}
+MX    $D                   10 $host
+TXT   $D                   v=spf1 a mx ~all
+TXT   hemweb._domainkey.$D   $pub
+TXT   _dmarc.$D            v=DMARC1; p=quarantine; rua=mailto:postmaster@$D
+
+Mail apps: IMAP and SMTP server $host (IMAP 993 TLS, SMTP 465 TLS or 587 STARTTLS).
+Ask your hosting provider to set the reverse DNS (PTR) of the IP address to $host.
+EOF
+  status mail ok
+  echo "Mail server ready. DNS records: $STATE/dns-records.txt"
+}
+
+# the CMS's Let's Encrypt certificate for Postfix and Dovecot, when it is new (hemweb-cms-mail-cert.timer)
+mail_cert() {
+  local live crt key
+  live=$(ls -d "$SITE/data/https/acme/live/"*/ 2>/dev/null | head -n 1)
+  crt="${live}fullchain.pem"; key="${live}privkey.pem"
+  [ -n "$live" ] && [ -f "$crt" ] || { echo 'no certificate yet'; return 0; }
+  cmp -s "$crt" "$MAILCONF/mail.crt" && { echo 'up to date'; return 0; }
+  install -m 644 "$crt" "$MAILCONF/mail.crt"; install -m 600 "$key" "$MAILCONF/mail.key"
+  systemctl reload postfix dovecot 2>/dev/null || true
+  echo installed
+}
+
+show_status() {
+  local url
+  if [ "$(envget HTTPS)" = on ]; then url="https://$(envget HTTPS_DOMAINS | cut -d, -f1)/admin/"; else url="http://localhost:$(envget PORT)/admin/"; fi
+  echo "HemWeb CMS $(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PREFIX/app/package.json" | head -n 1), Node.js $("$NODE" --version)"
+  have_systemd && echo "Service: $(systemctl is-active hemweb-cms)"
+  [ -f "$STATUS" ] && sed 's/^/  /' "$STATUS"
+  echo "Admin: $url"
+  [ -f "$STATE/dns-records.txt" ] && echo "DNS records for mail: $STATE/dns-records.txt"
+}
+
+remove() {
+  if command -v ufw >/dev/null; then
+    for r in 80/tcp 443/tcp 25/tcp 465/tcp 587/tcp 993/tcp; do ufw delete allow "$r" >/dev/null 2>&1 || true; done
+    p=$(envget PORT); [ -n "$p" ] && ufw delete allow "$p/tcp" >/dev/null 2>&1 || true
+  fi
+  have_systemd && systemctl disable --now hemweb-cms-mail-cert.timer >/dev/null 2>&1 || true
+  rm -f /etc/sudoers.d/hemweb-cms-mailbox
+  echo "Firewall rules removed. The site's data stays in $STATE."
+}
+
+case "$CMD" in
+  configure) configure ;;
+  mail) mail ;;
+  mail-cert) mail_cert ;;
+  status) show_status ;;
+  remove) remove ;;
+esac

@@ -1,0 +1,6 @@
+[Unit]
+Description=HemWeb CMS: the website's Let's Encrypt certificate for Postfix and Dovecot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/hemweb-cms-setup mail-cert

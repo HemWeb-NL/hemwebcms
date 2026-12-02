@@ -2,3 +2,8 @@
 *.woff2 binary
 *.png binary
 *.sqlite binary
+# the Ubuntu installer: shell scripts keep LF line endings
+installer/linux/** text eol=lf
+installer/linux/*.png binary
+installer/windows/*.bmp binary
+installer/windows/*.ico binary

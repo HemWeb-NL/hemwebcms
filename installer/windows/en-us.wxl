@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="en-US" Codepage="1252" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Lcid" Value="1033" />
+  <String Id="SiteLang" Value="en" />
+  <String Id="PackageDescription" Value="HemWeb CMS: website, webshop and mail server" />
+  <String Id="Downgrade" Value="A newer version of HemWeb CMS is already installed." />
+  <String Id="NeedsWindows" Value="HemWeb CMS needs 64-bit Windows Server 2016, Windows 10 or newer." />
+  <String Id="ServiceDescription" Value="HemWeb CMS: the website and its admin" />
+  <String Id="LogShortcut" Value="HemWeb CMS setup log" />
+  <String Id="OpenAdmin" Value="Open HemWeb CMS to create your account" />
+  <String Id="ExitText" Value="HemWeb CMS runs as the Windows service &quot;HemWeb CMS&quot;. The mail server, if chosen, is installed in the background in a minute or two. The DNS records for mail are in C:\ProgramData\HemWeb CMS\dns-records.txt." />
+
+  <String Id="SettingsDlg_Title" Value="[ProductName] Setup" />
+  <String Id="SettingsDlgTitle" Value="Website settings" />
+  <String Id="SettingsDlgDescription" Value="Where your website will be reachable, and what to install with it." />
+  <String Id="DomainLabel" Value="Domain name of the website (optional):" />
+  <String Id="DomainHint" Value="For example www.example.com. Leave empty to try it on this computer." />
+  <String Id="EmailLabel" Value="Your email address:" />
+  <String Id="EmailHint" Value="For Let's Encrypt and mail to postmaster@ of your domain." />
+  <String Id="PortLabel" Value="Port without HTTPS:" />
+  <String Id="PortHint" Value="The CMS listens here when HTTPS is off (default 3000)." />
+  <String Id="MailCheck" Value="Install a mail server for the domain (hMailServer, with DKIM)" />
+  <String Id="HttpsCheck" Value="HTTPS with Let's Encrypt on ports 80 and 443 (you accept the Let's Encrypt Subscriber Agreement)" />
+  <String Id="FirewallCheck" Value="Open the ports in Windows Firewall" />
+  <String Id="NoDomainNote" Value="Without a domain name the mail server and HTTPS are skipped." />
+  <String Id="ProgressDlgTextInstalling" Value="Please wait while [ProductName] is installed. Windows first checks the package, which can take a minute; after that it goes quickly." />
+</WixLocalization>

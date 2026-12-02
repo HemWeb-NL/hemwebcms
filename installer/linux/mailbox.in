@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+import json, os, re, subprocess, sys, fcntl
+DOMAIN = '__DOMAIN__'
+USERS, VMAILBOX, VIRTUAL = '/etc/dovecot/users', '/etc/postfix/vmailbox', '/etc/postfix/virtual'
+def answer(o): print(json.dumps(o)); sys.exit(0)
+def read(path):
+    try:
+        with open(path) as f: return [l.rstrip('\n') for l in f if l.strip()]
+    except FileNotFoundError: return []
+def write(path, lines, mode):
+    tmp = path + '.tmp'
+    with open(tmp, 'w') as f: f.write('\n'.join(lines) + ('\n' if lines else ''))
+    os.chmod(tmp, mode); os.replace(tmp, path)
+def hashed(pw):
+    r = subprocess.run(['openssl', 'passwd', '-6', '-stdin'], input=pw, capture_output=True, text=True, check=True)
+    return '{SHA512-CRYPT}' + r.stdout.strip()
+try:
+    req = json.loads(sys.stdin.read() or '{}')
+    lock = open('/run/hemweb-cms-mailbox.lock', 'w'); fcntl.flock(lock, fcntl.LOCK_EX)
+    users = read(USERS)
+    if req.get('action') == 'list':
+        answer({'ok': True, 'list': [l.split(':', 1)[0] for l in users]})
+    if req.get('action') != 'add': answer({'ok': False, 'error': 'unknown action'})
+    address = str(req.get('address', '')).lower().strip()
+    if not re.match(r'^[a-z0-9._-]+@', address) or not address.endswith('@' + DOMAIN): answer({'ok': False, 'error': 'not an address on ' + DOMAIN})
+    password = str(req.get('password', ''))
+    if len(password) < 10: answer({'ok': False, 'error': 'the password is too short'})
+    if '\n' in password or ':' in address: answer({'ok': False, 'error': 'invalid input'})
+    line = address + ':' + hashed(password) + '::::::'
+    created = not any(l.split(':', 1)[0] == address for l in users)
+    users = [l for l in users if l.split(':', 1)[0] != address] + [line]
+    write(USERS, users, 0o640)
+    subprocess.run(['chown', 'root:dovecot', USERS], check=True)
+    boxes = [l for l in read(VMAILBOX) if l.split()[0] != address] + [address + ' OK']
+    write(VMAILBOX, boxes, 0o644)
+    subprocess.run(['postmap', VMAILBOX], check=True)
+    answer({'ok': True, 'created': created})
+except SystemExit: raise
+except Exception as e: answer({'ok': False, 'error': str(e)})

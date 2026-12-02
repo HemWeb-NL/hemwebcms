@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HemWeb CMS for Windows (WiX Toolset 5). Built by build.ps1, once per language (en-US, nl-NL):
+    the CMS (app), Node.js (node), the service wrapper and the configuration script (tools),
+    hMailServer and the Visual C++ runtime (redist, installed after the MSI by the mail task).
+  The wizard: welcome, licence, install folder, website settings (SettingsDlg.wxs), install, finish (open the CMS).
+  The site's data lives in %ProgramData%\HemWeb CMS and is kept on uninstall and upgrade.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="HemWeb CMS" Manufacturer="HemWeb" Version="$(Version)" Language="!(loc.Lcid)" Codepage="1252"
+           UpgradeCode="6E1B7C2A-4F0D-4C8E-9B5A-3D2C1E0F7A91" Scope="perMachine" Compressed="yes">
+    <SummaryInformation Description="!(loc.PackageDescription)" Manufacturer="HemWeb" />
+    <MajorUpgrade DowngradeErrorMessage="!(loc.Downgrade)" Schedule="afterInstallInitialize" />
+    <!-- mszip: a little larger than "high", but Windows checks it much faster before installing -->
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip" />
+
+    <Icon Id="hemweb.ico" SourceFile="hemweb.ico" />
+    <Property Id="ARPPRODUCTICON" Value="hemweb.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://hemweb.nl" />
+    <Property Id="ARPHELPLINK" Value="https://hemweb.nl" />
+
+    <!-- Windows Server 2016 / Windows 10 or newer, 64-bit -->
+    <Launch Condition="VersionNT64 AND VersionNT &gt;= 603" Message="!(loc.NeedsWindows)" />
+
+    <!-- the website settings (SettingsDlg), remembered for upgrades and repairs -->
+    <Property Id="DOMAIN" Secure="yes">
+      <RegistrySearch Id="FindDomain" Root="HKLM" Key="SOFTWARE\HemWeb\HemWeb CMS" Name="Domain" Type="raw" />
+    </Property>
+    <Property Id="ADMINEMAIL" Secure="yes">
+      <RegistrySearch Id="FindEmail" Root="HKLM" Key="SOFTWARE\HemWeb\HemWeb CMS" Name="AdminEmail" Type="raw" />
+    </Property>
+    <Property Id="PORT" Value="3000" Secure="yes">
+      <RegistrySearch Id="FindPort" Root="HKLM" Key="SOFTWARE\HemWeb\HemWeb CMS" Name="Port" Type="raw" />
+    </Property>
+    <Property Id="INSTALLMAIL" Value="1" Secure="yes" />
+    <Property Id="USEHTTPS" Value="1" Secure="yes" />
+    <Property Id="OPENFIREWALL" Value="1" Secure="yes" />
+    <Property Id="SITELANG" Value="!(loc.SiteLang)" />
+
+    <!-- where the admin opens on this machine: plain HTTP on 80 next to HTTPS, or the chosen port -->
+    <SetProperty Action="SetAdminUrl" Id="ADMINURL" Value="http://localhost:[PORT]/admin/" Before="CostFinalize" Sequence="both" />
+    <SetProperty Action="SetAdminUrlHttps" Id="ADMINURL" Value="http://localhost/admin/" After="SetAdminUrl" Sequence="both"
+                 Condition="USEHTTPS = &quot;1&quot; AND DOMAIN" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="HemWeb CMS">
+        <Directory Id="APPDIR" Name="app" />
+        <Directory Id="NODEDIR" Name="node" />
+        <Directory Id="TOOLSDIR" Name="tools" />
+        <Directory Id="REDISTDIR" Name="redist" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MENUDIR" Name="HemWeb CMS" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="HemWeb CMS" Level="1" AllowAbsent="no">
+      <ComponentGroupRef Id="App" />
+      <ComponentGroupRef Id="NodeRuntime" />
+      <ComponentGroupRef Id="Tools" />
+      <ComponentGroupRef Id="Redist" />
+      <ComponentRef Id="Service" />
+      <ComponentRef Id="Settings" />
+      <ComponentRef Id="Shortcuts" />
+    </Feature>
+
+    <ComponentGroup Id="App" Directory="APPDIR">
+      <Files Include="!(bindpath.app)\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="NodeRuntime" Directory="NODEDIR">
+      <Files Include="!(bindpath.node)\**" />
+    </ComponentGroup>
+    <ComponentGroup Id="Tools" Directory="TOOLSDIR">
+      <Component Id="SetupScript"><File Id="SetupPs1" Source="setup.ps1" KeyPath="yes" /></Component>
+      <Component Id="MailboxTool"><File Id="MailboxPs1" Source="mailbox.ps1" KeyPath="yes" /></Component>
+      <Component Id="DkimTool"><File Id="DkimJs" Source="dkim.js" KeyPath="yes" /></Component>
+    </ComponentGroup>
+    <ComponentGroup Id="Redist" Directory="REDISTDIR">
+      <Files Include="!(bindpath.redist)\*" />
+    </ComponentGroup>
+
+    <!-- the CMS as a Windows service: WinSW (hemweb-cms.exe) with its settings next to it; the configuration step
+         starts it once the site's .env is there -->
+    <Component Id="Service" Directory="TOOLSDIR">
+      <File Id="ServiceExe" Source="!(bindpath.tools)\hemweb-cms.exe" KeyPath="yes" />
+      <File Id="ServiceXml" Source="hemweb-cms.xml" />
+      <ServiceInstall Id="CmsService" Name="hemweb-cms" DisplayName="HemWeb CMS" Description="!(loc.ServiceDescription)"
+                      Type="ownProcess" Start="auto" Account="LocalSystem" ErrorControl="normal" Vital="yes" />
+      <ServiceControl Id="CmsServiceControl" Name="hemweb-cms" Stop="both" Remove="uninstall" Wait="yes" />
+    </Component>
+
+    <Component Id="Settings" Directory="INSTALLFOLDER">
+      <RegistryKey Root="HKLM" Key="SOFTWARE\HemWeb\HemWeb CMS">
+        <RegistryValue Name="Domain" Type="string" Value="[DOMAIN]" />
+        <RegistryValue Name="AdminEmail" Type="string" Value="[ADMINEMAIL]" />
+        <RegistryValue Name="Port" Type="string" Value="[PORT]" />
+        <RegistryValue Name="Version" Type="string" Value="$(Version)" KeyPath="yes" />
+      </RegistryKey>
+    </Component>
+
+    <Component Id="Shortcuts" Directory="MENUDIR">
+      <util:InternetShortcut Id="AdminShortcut" Name="HemWeb CMS" Target="[ADMINURL]" Type="url" />
+      <Shortcut Id="LogShortcut" Name="!(loc.LogShortcut)" Target="[WindowsFolder]notepad.exe"
+                Arguments="&quot;[CommonAppDataFolder]HemWeb CMS\logs\setup.log&quot;" />
+      <RemoveFolder Id="RemoveMenu" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="SOFTWARE\HemWeb\HemWeb CMS" Name="Shortcuts" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- configuration (setup.ps1) as SYSTEM: after the files and the service are in place, and on removal -->
+    <SetProperty Id="Configure" Sequence="execute" Before="Configure"
+      Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[TOOLSDIR]setup.ps1&quot; -Phase install -InstallDir &quot;[INSTALLFOLDER].&quot; -Port &quot;[PORT]&quot; -Domain &quot;[DOMAIN]&quot; -AdminEmail &quot;[ADMINEMAIL]&quot; -Mail &quot;[INSTALLMAIL]&quot; -Https &quot;[USEHTTPS]&quot; -Firewall &quot;[OPENFIREWALL]&quot; -Lang &quot;[SITELANG]&quot;" />
+    <CustomAction Id="Configure" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <SetProperty Id="Unconfigure" Sequence="execute" Before="Unconfigure"
+      Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[TOOLSDIR]setup.ps1&quot; -Phase uninstall -InstallDir &quot;[INSTALLFOLDER].&quot;" />
+    <CustomAction Id="Unconfigure" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="Configure" After="StartServices" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="Unconfigure" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- the wizard: WixUI_InstallDir with the website settings after the folder; the finish page can open the CMS -->
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(LicenseRtf)" />
+    <WixVariable Id="WixUIBannerBmp" Value="banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="dialog.bmp" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.OpenAdmin)" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="!(loc.ExitText)" />
+    <CustomAction Id="OpenAdmin" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+    <UI>
+      <DialogRef Id="SettingsDlg" />
+      <!-- a later NewDialog wins: the folder page goes on to the settings, the summary goes back to them -->
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="SettingsDlg" Order="10"
+               Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="SettingsDlg" Order="10" Condition="NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenAdmin" Order="998"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
+    </UI>
+  </Package>
+</Wix>

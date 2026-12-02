@@ -1,0 +1,26 @@
+[Unit]
+Description=HemWeb CMS: the website and its admin
+Documentation=https://hemweb.nl
+After=network-online.target postfix.service dovecot.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hemweb
+Group=hemweb
+WorkingDirectory=/var/lib/hemweb-cms/site
+Environment=NODE_ENV=production
+Environment=HEMWEB_ROOT=/var/lib/hemweb-cms/site
+Environment=HEMWEB_CODE_DIR=/opt/hemweb-cms/app
+Environment=PATH=/opt/hemweb-cms/node/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/hemweb-cms/node/bin/node /opt/hemweb-cms/app/server.js
+Restart=always
+RestartSec=5
+# ports 80 and 443 for its own HTTPS, without running as root
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+# sudo for the mailbox tool
+NoNewPrivileges=false
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

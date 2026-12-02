@@ -1,0 +1,9 @@
+[Unit]
+Description=HemWeb CMS: install and set up the mail server (after the package installation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/hemweb-cms-setup mail
+TimeoutStartSec=45min

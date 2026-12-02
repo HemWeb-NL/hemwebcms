@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=HemWeb CMS
+GenericName=Website admin
+GenericName[nl]=Websitebeheer
+Comment=Open the admin of HemWeb CMS on this computer
+Comment[nl]=Open het beheer van HemWeb CMS op deze computer
+Exec=sh -c 'xdg-open "$(/usr/lib/hemweb-cms/admin-url)"'
+Icon=hemweb-cms
+Terminal=false
+Categories=Network;WebDevelopment;

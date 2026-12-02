@@ -1,0 +1,24 @@
+<!-- HemWeb CMS as a Windows service (WinSW 2, next to hemweb-cms.exe). The MSI installs and removes the service;
+     %BASE% is this folder (<install folder>\tools). The site's settings are in %ProgramData%\HemWeb CMS\site\.env. -->
+<service>
+  <id>hemweb-cms</id>
+  <name>HemWeb CMS</name>
+  <description>HemWeb CMS: the website and its admin (https://hemweb.nl)</description>
+  <executable>%BASE%\..\node\node.exe</executable>
+  <arguments>"%BASE%\..\app\server.js"</arguments>
+  <workingdirectory>%ProgramData%\HemWeb CMS\site</workingdirectory>
+  <env name="NODE_ENV" value="production"/>
+  <env name="HEMWEB_ROOT" value="%ProgramData%\HemWeb CMS\site"/>
+  <env name="HEMWEB_CODE_DIR" value="%BASE%\..\app"/>
+  <env name="PATH" value="%BASE%\..\node;%PATH%"/>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>false</delayedAutoStart>
+  <onfailure action="restart" delay="5 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>20 sec</stoptimeout>
+  <logpath>%ProgramData%\HemWeb CMS\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+</service>

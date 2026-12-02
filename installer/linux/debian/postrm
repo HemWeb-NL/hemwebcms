@@ -1,0 +1,10 @@
+#!/bin/sh
+# The site's data (/var/lib/hemweb-cms: database, uploads, .env) is never removed: delete it yourself when you are sure.
+set -e
+if [ "$1" = purge ]; then
+  rm -rf /etc/hemweb-cms /var/log/hemweb-cms
+  if [ -e /usr/share/debconf/confmodule ]; then . /usr/share/debconf/confmodule; db_purge || true; fi
+  echo "HemWeb CMS removed. The site's data stays in /var/lib/hemweb-cms."
+fi
+[ -d /run/systemd/system ] && systemctl daemon-reload >/dev/null 2>&1 || true
+exit 0

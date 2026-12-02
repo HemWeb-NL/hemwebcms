@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The wizard page "Website settings": domain, email, port, mail server, HTTPS, firewall (texts in *.wxl). -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <UI>
+      <Dialog Id="SettingsDlg" Width="370" Height="270" Title="!(loc.SettingsDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}!(loc.SettingsDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="290" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.SettingsDlgDescription)" />
+
+        <Control Id="DomainLabel" Type="Text" X="20" Y="51" Width="330" Height="10" NoPrefix="yes" Text="!(loc.DomainLabel)" />
+        <Control Id="DomainEdit" Type="Edit" X="20" Y="62" Width="180" Height="17" Property="DOMAIN" Text="{253}" />
+        <Control Id="DomainHint" Type="Text" X="206" Y="61" Width="150" Height="20" NoPrefix="yes" Text="!(loc.DomainHint)" />
+
+        <Control Id="EmailLabel" Type="Text" X="20" Y="85" Width="330" Height="10" NoPrefix="yes" Text="!(loc.EmailLabel)" />
+        <Control Id="EmailEdit" Type="Edit" X="20" Y="96" Width="180" Height="17" Property="ADMINEMAIL" Text="{254}" />
+        <Control Id="EmailHint" Type="Text" X="206" Y="95" Width="150" Height="20" NoPrefix="yes" Text="!(loc.EmailHint)" />
+
+        <Control Id="PortLabel" Type="Text" X="20" Y="119" Width="330" Height="10" NoPrefix="yes" Text="!(loc.PortLabel)" />
+        <Control Id="PortEdit" Type="Edit" X="20" Y="130" Width="50" Height="17" Property="PORT" Text="{5}" />
+        <Control Id="PortHint" Type="Text" X="76" Y="132" Width="280" Height="14" NoPrefix="yes" Text="!(loc.PortHint)" />
+
+        <Control Id="MailCheck" Type="CheckBox" X="20" Y="155" Width="335" Height="17" Property="INSTALLMAIL" CheckBoxValue="1" Text="!(loc.MailCheck)" />
+        <Control Id="HttpsCheck" Type="CheckBox" X="20" Y="173" Width="335" Height="24" Property="USEHTTPS" CheckBoxValue="1" Text="!(loc.HttpsCheck)" />
+        <Control Id="FirewallCheck" Type="CheckBox" X="20" Y="199" Width="335" Height="17" Property="OPENFIREWALL" CheckBoxValue="1" Text="!(loc.FirewallCheck)" />
+        <Control Id="NoDomainNote" Type="Text" X="20" Y="218" Width="335" Height="12" NoPrefix="yes" Text="!(loc.NoDomainNote)" />
+
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Property="ADMINURL" Value="http://localhost:[PORT]/admin/" Order="1" />
+          <Publish Property="ADMINURL" Value="http://localhost/admin/" Order="2" Condition="USEHTTPS = &quot;1&quot; AND DOMAIN" />
+          <Publish Property="WixShellExecTarget" Value="[ADMINURL]" Order="3" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="4" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+    </UI>
+  </Fragment>
+</Wix>
