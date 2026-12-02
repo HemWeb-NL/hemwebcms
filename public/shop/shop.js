@@ -29,6 +29,8 @@
     'Choose an addition: {}': 'Kies een toevoeging: {}', 'We deliver to {}': 'We bezorgen in {}', 'We do not deliver to postal code {} yet.': 'We bezorgen nog niet op postcode {}.',
     'Fill in your street and city yourself.': 'Vul je straat en plaats zelf in.', 'Enter your street': 'Vul je straat in',
     'bottle': 'fles', 'can': 'blik', 'item': 'stuk',
+    'As soon as possible': 'Zo snel mogelijk', 'Today': 'Vandaag', 'Tomorrow': 'Morgen', 'Choose a day and time': 'Kies een dag en tijd',
+    'When': 'Wanneer', 'Discount': 'Korting', 'Add {} more for {}% off': 'Nog {} erbij voor {}% korting',
   };
   var T = function (x) { var s = (NL && D[x]) || x; for (var i = 1; i < arguments.length; i++) s = s.replace('{}', arguments[i]); return s; };
 
@@ -75,7 +77,7 @@
     var SK = 'hw_checkout', st = {};
     try { st = JSON.parse(sessionStorage.getItem(SK)) || {}; } catch (e) {}
     st.details = st.details || {}; st.address = st.address || {}; st.delivery = st.delivery || 'ship';
-    var save = function () { try { sessionStorage.setItem(SK, JSON.stringify({ details: st.details, address: st.address, delivery: st.delivery, point: st.point, provider: st.provider, note: st.note, reached: st.reached })); } catch (e) {} };
+    var save = function () { try { sessionStorage.setItem(SK, JSON.stringify({ details: st.details, address: st.address, delivery: st.delivery, point: st.point, provider: st.provider, note: st.note, when: st.when, reached: st.reached })); } catch (e) {} };
     var me = cfg.customer, priced = null, step = 'cart';
     st.reached = Math.min(st.reached || 0, STEPS.length - 1);
 
@@ -118,6 +120,8 @@
     // ---------- the cart, the summary and the totals ----------
     function totalsHtml(c) {
       return '<div class="line"><span>' + T('Subtotal') + '</span><span>' + money(c.subtotal_cents) + '</span></div>' +
+        (c.discount_cents ? '<div class="line ck-discount"><span>' + esc(c.discount_label || T('Discount')) + '</span><span>−' + money(c.discount_cents) + '</span></div>' : '') +
+        (!c.discount_cents && c.discount_next && c.discount_next.missing <= 10 ? '<p class="note ck-discount-next">' + T('Add {} more for {}% off', c.discount_next.missing, String(c.discount_next.percent).replace('.', ',')) + '</p>' : '') +
         (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + money(c.deposit_cents) + '</span></div>' : '') +
         '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? money(c.shipping_cents) : T('Free')) + '</span></div>' +
         (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + money(c.payment_fee_cents) + '</span></div>' : '') +
@@ -151,7 +155,7 @@
         $('[data-cart-lines]', app).innerHTML = c.lines.map(function (l) {
           var max = l.stock == null ? 99 : Math.min(99, l.stock);
           return '<div class="ck-line">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') +
-            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + '">' + esc(l.name) + '</a><small>' + money(l.unit_cents) + ' ' + T('each') + (l.compare_cents ? ' <s>' + money(l.compare_cents) + '</s>' : '') +
+            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + '">' + esc(l.name) + '</a><small>' + money(l.unit_cents) + ' ' + T('each') + (l.list_cents && l.list_cents !== l.unit_cents ? ' <s>' + money(l.list_cents) + '</s>' : l.compare_cents ? ' <s>' + money(l.compare_cents) + '</s>' : '') +
               (l.units > 1 ? ' · ' + T('{} per {}', money(Math.round(l.unit_cents / l.units)), esc(T(l.unit_label || 'item'))) : '') + (l.deposit_cents ? ' · ' + T('+ {} deposit', money(l.deposit_cents)) : '') + '</small></div>' +
             '<div class="ck-qty"><button type="button" data-dec="' + l.id + '" aria-label="' + T('Less') + '"' + (l.qty <= 1 ? ' disabled' : '') + '>−</button><input type="number" min="1" max="' + max + '" value="' + l.qty + '" data-qty="' + l.id + '" aria-label="' + T('Quantity') + '"><button type="button" data-inc="' + l.id + '" aria-label="' + T('More') + '"' + (l.qty >= max ? ' disabled' : '') + '>+</button></div>' +
             '<b class="ck-line__total">' + money(l.total_cents) + '</b><button type="button" class="ck-remove" data-remove="' + l.id + '" aria-label="' + T('Remove') + ': ' + esc(l.name) + '">×</button></div>';
@@ -169,7 +173,9 @@
         } else free.hidden = true;
         cfg.ordering = c.ordering || cfg.ordering;
         var closed = cfg.ordering && cfg.ordering.open === false, cm = $('[data-closed]', app);
-        if (cm) { cm.hidden = !closed; if (closed) cm.textContent = cfg.ordering.message; }
+        var later = !!(cfg.ordering && cfg.ordering.later);
+        if (cm) { cm.hidden = !(closed || later); cm.classList.toggle('is-later', later); if (closed || later) cm.textContent = cfg.ordering.message; }
+        if (c.ahead) { cfg.ahead = c.ahead; drawWhen(); }
         $('[data-next]', app).disabled = !cfg.open || closed;
         var pb = $('[data-pay]', app); if (pb) pb.disabled = closed;
         var sp = $('[data-ship-price]', app); if (sp) { var full = cfg.free_from_cents && c.subtotal_cents >= cfg.free_from_cents ? 0 : cfg.shipping_cents; sp.textContent = full ? money(full) : T('Free'); }
@@ -253,6 +259,43 @@
         }
       }
     }
+    // ---------- ordering ahead: a day and a time from the opening hours ----------
+    var wbox = $('[data-when]', dform);
+    function dayLabel(d) {
+      if (d.day === 0) return T('Today');
+      if (d.day === 1) return T('Tomorrow');
+      var x = new Date(d.date + 'T12:00:00');
+      return x.toLocaleDateString(NL ? 'nl-NL' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    }
+    function drawWhen() {
+      if (!wbox || !cfg.ahead) return;
+      var sl = cfg.ahead.slots || [], req = cfg.ahead.required, ds = $('[name=when_day]', wbox), ts = $('[name=when_time]', wbox);
+      var cur = st.when && st.when !== 'asap' ? st.when.split('T') : null;
+      if (cur && !sl.some(function (d) { return d.date === cur[0] && d.times.indexOf(cur[1]) >= 0; })) { cur = null; st.when = null; }
+      if (!cur && !req) st.when = 'asap';
+      ds.innerHTML = (req ? '<option value="">' + T('Choose') + '</option>' : '<option value="asap">' + T('As soon as possible') + '</option>') +
+        sl.map(function (d) { return '<option value="' + d.date + '">' + esc(dayLabel(d)) + '</option>'; }).join('');
+      ds.value = cur ? cur[0] : req ? '' : 'asap';
+      drawTimes(cur && cur[1]);
+      wbox.hidden = !sl.length;
+    }
+    function drawTimes(keep) {
+      var ds = $('[name=when_day]', wbox), ts = $('[name=when_time]', wbox), d = (cfg.ahead.slots || []).filter(function (x) { return x.date === ds.value; })[0];
+      $('[data-when-time-wrap]', wbox).hidden = !d;
+      ts.innerHTML = d ? d.times.map(function (t) { return '<option>' + t + '</option>'; }).join('') : '';
+      if (d) ts.value = keep && d.times.indexOf(keep) >= 0 ? keep : d.times[0];
+      st.when = d ? d.date + 'T' + ts.value : ds.value === 'asap' ? 'asap' : null;
+    }
+    if (wbox) {
+      $('[name=when_day]', wbox).addEventListener('change', function () { drawTimes(); fieldError(dform, 'when_day', ''); save(); });
+      $('[name=when_time]', wbox).addEventListener('change', function () { drawTimes($('[name=when_time]', wbox).value); save(); });
+    }
+    function whenText() {
+      if (!st.when || st.when === 'asap') return T('As soon as possible');
+      var p = st.when.split('T'), d = ((cfg.ahead && cfg.ahead.slots) || []).filter(function (x) { return x.date === p[0]; })[0];
+      return (d ? dayLabel(d) : p[0]) + ' ' + p[1];
+    }
+
     // ---------- pick-up points ----------
     var DAY = NL ? ['', 'ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'] : ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     var found = [];
@@ -455,6 +498,7 @@
         sel.value = match >= 0 ? String(match) : 'new';
       }
       syncDelivery();
+      drawWhen();
     }
     $('[data-saved]', dform).addEventListener('change', function (e) {
       var x = me && me.addresses[+e.target.value];
@@ -465,6 +509,7 @@
     dform.addEventListener('submit', function (e) {
       e.preventDefault();
       st.delivery = ($('[name=delivery]:checked', dform) || {}).value || 'ship';
+      if (wbox && !wbox.hidden && cfg.ahead && cfg.ahead.required && !(st.when && st.when !== 'asap')) { fieldError(dform, 'when_day', T('Choose a day and time')); return firstError(dform); }
       if (st.delivery === 'point' && !fieldError(dform, 'point', st.point ? '' : T('Choose a pick-up point'))) return firstError(dform);
       if (st.delivery === 'ship') {
         if (!checkAddr()) return firstError(dform);
@@ -499,6 +544,7 @@
       $('[data-review]', app).innerHTML =
         '<div class="ck-rev"><div><h3>' + T('Contact') + '</h3><p>' + esc(d.name) + '<br>' + esc(d.email) + (d.phone ? '<br>' + esc(d.phone) : '') + '</p></div><button type="button" class="linklike" data-goto-step="details">' + T('Edit') + '</button></div>' +
         '<div class="ck-rev"><div><h3>' + T('Delivery') + '</h3><p>' + (st.delivery === 'point' && st.point ? esc(cfg.points.label) + ':<br><b>' + esc(st.point.name) + '</b><br>' + esc(st.point.street + ' ' + st.point.number) + '<br>' + esc(st.point.postal_code + ' ' + st.point.city) : pick ? esc(cfg.pickup.label) + (cfg.pickup.address ? '<br>' + esc(cfg.pickup.address) : '') : addrLines(a).map(esc).join('<br>')) + '</p></div><button type="button" class="linklike" data-goto-step="delivery">' + T('Edit') + '</button></div>' +
+        (wbox && cfg.ahead && (cfg.ahead.slots || []).length ? '<div class="ck-rev"><div><h3>' + T('When') + '</h3><p>' + esc(whenText()) + '</p></div><button type="button" class="linklike" data-goto-step="delivery">' + T('Edit') + '</button></div>' : '') +
         '<div class="ck-rev"><div><h3>' + T('Payment') + '</h3><p>' + esc(p ? p.name : '') + '</p></div><button type="button" class="linklike" data-goto-step="payment">' + T('Edit') + '</button></div>';
       $('[name=note]', rform).value = st.note || '';
       var pay = $('[data-pay]', rform);
@@ -521,7 +567,7 @@
       var b = $('[data-pay]', rform), label = b.textContent; b.disabled = true; b.textContent = T('Please wait…');
       var customer = Object.assign({}, st.details, st.delivery === 'ship' ? st.address : {});
       var pt = st.delivery === 'point' && st.point ? { id: st.point.id, postal_code: st.point.postal_code, number: st.point.number, country: st.point.country } : undefined;
-      post('/shop-api/checkout', { items: read(), customer: customer, delivery: st.delivery, point: pt, provider: (provider() || {}).id, note: st.note || '', terms: terms ? terms.checked : undefined,
+      post('/shop-api/checkout', { items: read(), customer: customer, delivery: st.delivery, point: pt, provider: (provider() || {}).id, note: st.note || '', when: wbox && st.when ? st.when : undefined, terms: terms ? terms.checked : undefined,
         create_account: create, password: pw || undefined, marketing: create && $('[name=marketing]', rform).checked, id_check: idc ? idc.checked : undefined })
         .then(function (r) { location.href = r.redirect || r.checkoutUrl || r.orderUrl; })
         .catch(function (err) {

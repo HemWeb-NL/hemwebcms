@@ -35,6 +35,12 @@ const DEFAULTS = {
   address_lookup: false, phone_required: false,
   // address suggestions worldwide at checkout (./address-lookup.js): '' | photon | geoapify | google | mapbox
   address_provider: '', address_key: '',
+  // ordering ahead (./local.js slots): customers choose a pick-up or delivery time within the opening hours; while the
+  // shop is closed they can still order, for a later time
+  order_ahead: false, ahead_days: 3, ahead_step: 15, ahead_lead: 30, ahead_last: 0,
+  // discount for large orders: [{ min: quantity, percent }]; counted over the products of discount_categories
+  // (comma separated; empty: all products), taken off the unit prices so every payment provider gets the same total
+  volume_discounts: [], discount_categories: '', discount_label: '',
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
 const countryList = (s) => String(s.countries || 'NL').split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
@@ -46,10 +52,17 @@ const hoursOf = (s) => (s.hours && (local.hasHours(s.hours) || (s.hours.exceptio
 const hoursState = (s = settings()) => local.openState(hoursOf(s), now());
 const siteLang = () => (db.getSetting('site', {}) || {}).language || 'en';
 // may customers order right now? → { open, message, next }
+const aheadOpts = (s) => ({ days: s.ahead_days, step: s.ahead_step, lead: s.ahead_lead, last: s.ahead_last });
+const slotsOf = (s) => (s.order_ahead ? local.slots(hoursOf(s), now(), aheadOpts(s)) : []);
 function orderWindow(s = settings(), lang = siteLang()) {
   const st = hoursState(s);
-  if (!s.order_hours_only || !st.configured || st.open) return { open: true, message: '', state: st };
   const T = (x, ...a) => ui.t(lang, x, ...a);
+  // closed, but customers may order for later: they have to choose a time
+  if (s.order_ahead && st.configured && !st.open && slotsOf(s).length) {
+    const when = local.nextLabel(st.next, lang);
+    return { open: true, later: true, message: when ? T('We are closed right now. Choose a time from {} to pick up or have your order delivered.', when) : T('We are closed right now. Choose a time to pick up or have your order delivered.'), next: st.next, state: st };
+  }
+  if (!s.order_hours_only || !st.configured || st.open) return { open: true, message: '', state: st };
   const when = local.nextLabel(st.next, lang);
   const message = s.closed_message || (when ? T('We are closed right now. You can order again {}.', when) : T('We are closed right now.'));
   return { open: false, message, next: st.next, state: st };
@@ -80,8 +93,16 @@ function priceCart(items, s = settings(), { delivery = 'ship', method } = {}) {
     const dep = (p.deposit_cents || 0) * qty;
     const vat = Math.round(p.price_cents * qty + dep - (p.price_cents * qty + dep) / (1 + p.vat_rate / 100));
     lines.push({ id: p.id, name: p.name, slug: p.slug, image: p.image, qty, unit_cents: p.price_cents, total_cents: p.price_cents * qty, vat_rate: p.vat_rate, vat_cents: vat, stock: p.stock,
-      deposit_cents: p.deposit_cents || 0, deposit_total_cents: dep, units: p.units || null, unit_label: p.unit_label || '', compare_cents: p.compare_cents > p.price_cents ? p.compare_cents : null });
+      deposit_cents: p.deposit_cents || 0, deposit_total_cents: dep, units: p.units || null, unit_label: p.unit_label || '', compare_cents: p.compare_cents > p.price_cents ? p.compare_cents : null, category: p.category || '' });
   }
+  // a discount for large orders, taken off every unit price (so lines, totals and the payment providers agree)
+  const vd = volumeDiscount(lines, s);
+  if (vd.percent) for (const l of lines) {
+    const unit = Math.round(l.unit_cents * (100 - vd.percent) / 100);
+    l.list_cents = l.unit_cents; l.unit_cents = unit; l.total_cents = unit * l.qty;
+    l.vat_cents = Math.round(l.total_cents + l.deposit_total_cents - (l.total_cents + l.deposit_total_cents) / (1 + l.vat_rate / 100));
+  }
+  for (const l of lines) delete l.category;
   const subtotal = lines.reduce((a, l) => a + l.total_cents, 0);
   const deposit = lines.reduce((a, l) => a + l.deposit_total_cents, 0);
   const pickup = delivery === 'pickup' && s.pickup;
@@ -96,10 +117,24 @@ function priceCart(items, s = settings(), { delivery = 'ship', method } = {}) {
   // payment costs follow the standard VAT rate, like shipping
   const vat = lines.reduce((a, l) => a + l.vat_cents, 0) + Math.round(shipping - shipping / 1.21) + Math.round(f.fee_cents - f.fee_cents / 1.21);
   return { lines, subtotal_cents: subtotal, deposit_cents: deposit, shipping_cents: shipping, vat_cents: vat, total_cents: base + f.fee_cents, currency: s.currency,
+    discount_cents: vd.percent ? lines.reduce((a, l) => a + (l.list_cents - l.unit_cents) * l.qty, 0) : 0, discount_percent: vd.percent, discount_label: vd.percent ? vd.label : '', discount_next: vd.next,
     payment_fee_cents: f.fee_cents, payment_cost_cents: f.cost_cents, payment_method: chosen ? chosen.id : null,
     method_fees: Object.fromEntries(offered.map((o) => [o.id, pay.feeFor(s, o.id, base).fee_cents])), methods_offered: offered.map((o) => o.id),
     delivery: pickup ? 'pickup' : point ? 'point' : 'ship', free_shipping_from_cents: s.free_shipping_from_cents || 0,
     to_free_cents: !pickup && s.free_shipping_from_cents && !free ? s.free_shipping_from_cents - subtotal : 0 };
+}
+
+// the tier of the volume discount for these lines -> { percent, label, count, next: { min, percent, missing } | null }
+function volumeDiscount(lines, s = settings()) {
+  const tiers = (Array.isArray(s.volume_discounts) ? s.volume_discounts : []).map((t) => ({ min: Math.max(1, parseInt(t.min, 10) || 0), percent: Math.max(0, Math.min(90, +t.percent || 0)) }))
+    .filter((t) => t.min > 1 && t.percent > 0).sort((a, b) => a.min - b.min);
+  if (!tiers.length) return { percent: 0, label: '', count: 0, next: null };
+  const cats = String(s.discount_categories || '').split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
+  const count = lines.filter((l) => !cats.length || cats.includes(String(l.category || '').toLowerCase())).reduce((a, l) => a + l.qty, 0);
+  const hit = tiers.filter((t) => count >= t.min).pop();
+  const up = tiers.find((t) => count < t.min);
+  const percent = hit ? hit.percent : 0;
+  return { percent, count, label: percent ? String(s.discount_label || 'Discount {}%').replace('{}', String(percent).replace('.', ',')) : '', next: up ? { min: up.min, percent: up.percent, missing: up.min - count } : null };
 }
 
 function baseUrl(req) {
@@ -357,6 +392,14 @@ module.exports = {
         CREATE INDEX order_refunds_order ON order_refunds(order_id);
       `);
     },
+  }, {
+    id: 'shop_007_order_ahead', version: '1.12.0', order: 14, description: 'Webshop: a chosen pick-up or delivery time on orders, and the volume discount',
+    up(d) {
+      d.exec(`
+        ALTER TABLE orders ADD COLUMN wanted_at TEXT;
+        ALTER TABLE orders ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
   }],
 
   blocks: {
@@ -574,6 +617,21 @@ module.exports = {
         if (b.areas !== undefined) next_.areas = local.normalizeAreas(b.areas);
         for (const k of ['order_hours_only', 'areas_only', 'age_gate', 'address_lookup', 'phone_required']) if (b[k] !== undefined) next_[k] = !!b[k];
         if (b.min_age !== undefined) next_.min_age = Math.max(0, Math.min(25, parseInt(b.min_age, 10) || 0));
+        // ordering ahead and the volume discount
+        if (b.order_ahead !== undefined) next_.order_ahead = !!b.order_ahead;
+        const int = (v, lo, hi, dflt) => Math.max(lo, Math.min(hi, Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : dflt));
+        if (b.ahead_days !== undefined) next_.ahead_days = int(b.ahead_days, 1, 14, 3);
+        if (b.ahead_step !== undefined) next_.ahead_step = int(b.ahead_step, 5, 120, 15);
+        if (b.ahead_lead !== undefined) next_.ahead_lead = int(b.ahead_lead, 0, 24 * 60, 30);
+        if (b.ahead_last !== undefined) next_.ahead_last = int(b.ahead_last, 0, 240, 0);
+        if (b.volume_discounts !== undefined) {
+          next_.volume_discounts = (Array.isArray(b.volume_discounts) ? b.volume_discounts : [])
+            .map((t) => ({ min: parseInt(t && t.min, 10) || 0, percent: Math.round((parseFloat(String((t && t.percent) || 0).replace(',', '.')) || 0) * 100) / 100 }))
+            .filter((t) => t.min > 1 || t.percent > 0);
+          if (next_.volume_discounts.some((t) => t.min < 2 || t.percent <= 0 || t.percent > 90)) throw err(400, 'Discount: a quantity of at least 2 and a percentage between 0 and 90 on every row');
+          next_.volume_discounts.sort((a, c) => a.min - c.min);
+        }
+        for (const k of ['discount_categories', 'discount_label']) if (b[k] !== undefined) next_[k] = String(b[k]).trim().slice(0, 200);
         for (const k of ['closed_message', 'age_text']) if (b[k] !== undefined) next_[k] = String(b[k]).trim().slice(0, 500);
         if (b.map_box !== undefined) {
           const box = String(b.map_box || '').replace(/\s+/g, '');
@@ -915,7 +973,8 @@ module.exports = {
     shopApi.post('/cart', (req, res, next) => {
       try {
         const s = settings(), w = orderWindow(s);
-        res.json({ ...priceCart(req.body.items, s, { delivery: req.body.delivery, method: req.body.method }), ordering: { open: w.open, message: w.message } });
+        res.json({ ...priceCart(req.body.items, s, { delivery: req.body.delivery, method: req.body.method }), ordering: { open: w.open, message: w.message, ...(w.later ? { later: true } : {}) },
+          ahead: s.order_ahead ? { required: !!w.later, slots: slotsOf(s) } : null });
       } catch (e) { next(e); }
     });
 
@@ -923,7 +982,7 @@ module.exports = {
     shopApi.get('/hours', (req, res) => {
       const s = settings(), w = orderWindow(s), st = w.state, lang = siteLang();
       res.set('Cache-Control', 'no-store').json({ configured: st.configured, open: st.open, until: st.until, next: st.next, next_label: local.nextLabel(st.next, lang), today: st.today,
-        ordering: { open: w.open, message: w.message }, week: local.weekLines(hoursOf(s), lang) });
+        ordering: { open: w.open, message: w.message, ...(w.later ? { later: true } : {}) }, slots: slotsOf(s), week: local.weekLines(hoursOf(s), lang) });
     });
     // the delivery area for the interactive map (the postal code areas themselves are public data from CBS)
     shopApi.get('/delivery-map.geojson', (req, res) => {
@@ -1054,6 +1113,13 @@ module.exports = {
         if (s.terms_url && !req.body.terms) throw err(400, 'Please accept the terms and conditions');
         // the payment method: a key from the checkout (provider or provider:method); the first one when none is given
         const wanted = String(req.body.method || req.body.provider || '');
+        // ordering ahead: a time within the opening hours; required while the shop is closed
+        let slot = null;
+        if (s.order_ahead && req.body.when && req.body.when !== 'asap') {
+          slot = local.slotOf(hoursOf(s), now(), req.body.when, aheadOpts(s));
+          if (!slot) throw err(400, T('This time is not available any more. Choose another time.'));
+        }
+        if (win.later && !slot) throw err(400, T('We are closed right now. Choose a time to pick up or have your order delivered.'));
         let cart = priceCart(req.body.items, s, { delivery });
         if (!cart.lines.length) throw err(400, 'Your cart is empty');
         const option = pay.choose(s, wanted || cart.methods_offered[0], cart.total_cents);
@@ -1072,6 +1138,9 @@ module.exports = {
           String(req.body.note || '').slice(0, 1000), cart.subtotal_cents, cart.shipping_cents, cart.vat_cents, cart.total_cents, cart.currency, s.mode, provider.id, delivery, me ? me.id : null, cart.deposit_cents || 0,
           option.id, cart.payment_fee_cents, cart.payment_cost_cents);
         const orderId = r.lastInsertRowid;
+        if (slot || cart.discount_cents) d().prepare('UPDATE orders SET wanted_at = ?, discount_cents = ? WHERE id = ?').run(slot ? `${slot.date} ${slot.time}` : null, cart.discount_cents || 0, orderId);
+        if (slot) event(orderId, 'created', `${delivery === 'pickup' ? 'Pick-up' : 'Delivery'} wanted at ${slot.date} ${slot.time}`);
+        if (cart.discount_cents) event(orderId, 'created', `Volume discount ${cart.discount_percent}%: ${h.money(cart.discount_cents, cart.currency)}`);
         if (point) d().prepare('UPDATE orders SET pickup_point = ? WHERE id = ?').run(JSON.stringify(point), orderId);
         event(orderId, 'created', `Order placed by ${customer.email}${me ? ' (account)' : ''} · ${pay.label(option.id, provider.id)}${cart.payment_fee_cents ? ' (payment costs ' + h.money(cart.payment_fee_cents, cart.currency) + ')' : ''} · ${delivery === 'pickup' ? 'pick-up' : point ? 'pick-up point ' + point.name + ' (' + point.carrier + ')' : 'delivery'}`);
         if (me && delivery === 'ship' && req.body.save_address !== false) customers.rememberAddress(me.id, customer);
@@ -1290,7 +1359,7 @@ module.exports = {
     app.get('/cart', gate, (req, res) => {
       const s = settings();
       const w = orderWindow(s);
-      render.custom(req, res, { title: T('Cart'), html: pages.checkout({ s, T, h, ordering: { open: w.open, message: w.message }, customer: accountsOn(s) ? customers.current(req) : null, providers: pay.available(s), social: accountsOn(s) ? require('../auth').enabledProviders() : [], lang: (db.getSetting('site', {}) || {}).language || 'en',
+      render.custom(req, res, { title: T('Cart'), html: pages.checkout({ s, T, h, ordering: { open: w.open, message: w.message, ...(w.later ? { later: true } : {}) }, ahead: s.order_ahead ? { required: !!w.later, slots: slotsOf(s) } : null, customer: accountsOn(s) ? customers.current(req) : null, providers: pay.available(s), social: accountsOn(s) ? require('../auth').enabledProviders() : [], lang: (db.getSetting('site', {}) || {}).language || 'en',
         points: ship.pointsProvider(s) ? { label: ship.conf(s).points_label || T('Pick-up point'), cents: shipments.pointCents(s), carriers: ship.pointCarriers(s) } : null }), noindex: true });
     });
 

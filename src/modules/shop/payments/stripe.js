@@ -61,12 +61,13 @@ function verify(raw, header, secret, now = Date.now()) {
 module.exports = {
   id: 'stripe', name: 'Stripe', checkoutName: 'Card, iDEAL, Apple Pay or Google Pay (Stripe)',
   about: 'Cards, iDEAL, Bancontact, Apple Pay, Google Pay, Klarna and more on Stripe’s payment page.',
-  methods: 'Credit card, iDEAL, Apple Pay, Google Pay and more',
+  methods: 'Credit card, iDEAL, Apple Pay, Google Pay, Alipay and more',
   methodList: [
     { id: 'page', name: 'All methods on the Stripe page', desc: 'Credit card, iDEAL, Apple Pay, Google Pay and more' },
     { id: 'card', name: 'Credit card', param: 'card', desc: 'Visa, Mastercard, American Express, Apple Pay, Google Pay' },
     { id: 'ideal', name: 'iDEAL', param: 'ideal' }, { id: 'bancontact', name: 'Bancontact', param: 'bancontact' },
     { id: 'klarna', name: 'Klarna', param: 'klarna', desc: 'Pay later' }, { id: 'sepa_debit', name: 'SEPA Direct Debit', param: 'sepa_debit' },
+    { id: 'alipay', name: 'Alipay', param: 'alipay', desc: 'Alipay (支付宝): switch it on in Stripe under Settings → Payment methods' },
   ],
   fields: [
     { name: 'secret_key', label: 'Secret key', secret: true, mode: true, placeholder: 'sk_test_… / sk_live_…', hint: 'Dashboard → Developers → API keys. A restricted key (rk_…) with Checkout Sessions and Refunds write access works too.',
