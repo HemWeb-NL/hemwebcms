@@ -33,6 +33,16 @@ test('the task finds the service through the parent processes and always starts 
   assert.ok(fin > ps.indexOf('msiexec.exe'));
   assert.match(ps.slice(fin), /for \(\$i = 1; \$i -le 5[\s\S]*Start-Service[\s\S]*WaitForStatus\('Running'[\s\S]*Status -eq 'Running'/);
   assert.match(ps.slice(fin), /schtasks \/Delete \/TN HemwebNodeUpdate/);
+  // Windows Installer: switched back on when disabled, started, tried again when it could not be reached (1601) or
+  // another installation runs (1618); its own log next to the task's; rebuilt only when Node.js was installed
+  const mi = ps.slice(ps.indexOf("Get-Service -Name msiserver"), ps.indexOf('} finally {'));
+  assert.match(mi, /StartType -eq 'Disabled'[^\n]*Set-Service -Name msiserver -StartupType Manual/);
+  assert.match(mi, /for \(\$a = 1; \$a -le 5; \$a\+\+\) \{\s+try \{ Start-Service -Name msiserver/);
+  assert.match(mi, /'\/l\*v', 'C:\\x\\msiexec\.log'/);
+  assert.match(mi, /@\(0, 1641, 3010\) -contains \$p\.ExitCode\) \{ \$installed = \$true; break \}/);
+  assert.match(mi, /@\(1601, 1618\) -notcontains \$p\.ExitCode\) \{ break \}/);
+  assert.ok(mi.indexOf('if ($installed) {') < mi.indexOf('rebuild'), 'no rebuild when nothing was installed');
+  assert.match(ps, /rebuild 2>&1 \| ForEach-Object \{ "\$_" \}/, 'npm warnings as plain lines');
   // the same CMS folder twice is rebuilt once
   const one = nodeScript({ pid: 1, root: 'C:\\s', code: 'C:\\s\\', msi: 'a', version: 'v1', npmCmd: 'npm.cmd', modDir: 'm', log: 'l' });
   assert.equal((one.match(/rebuild in /g) || []).length, 1);

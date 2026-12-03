@@ -292,7 +292,7 @@ if (-not $svc) {
   if ($w) { $svc = Get-Service -Name $w.Name }
 }`;
 }
-function nodeScript({ pid, root, code = root, msi, version, npmCmd, modDir, log, service }) {
+function nodeScript({ pid, root, code = root, msi, version, npmCmd, modDir, log, service, msiLog = String(log).replace(/[^\\/]*$/, 'msiexec.log') }) {
   return `$ErrorActionPreference = 'Continue'
 Start-Transcript -Path ${q(log)} -Force
 ${findService({ pid, root, service })}
@@ -307,11 +307,26 @@ try {
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ProcessId -eq ${Number(pid)} -or ($_.CommandLine -and ($_.CommandLine.ToLower().Contains($root.ToLower()) -or $_.CommandLine.ToLower().Contains($code.ToLower()))) } | ForEach-Object { Write-Output "Stopping node.exe $($_.ProcessId)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 3
   Write-Output 'Installing Node.js ${version}'
-  $p = Start-Process msiexec.exe -ArgumentList '/i', ${q(msi)}, '/qn', '/norestart' -Wait -PassThru
-  Write-Output "msiexec exit code $($p.ExitCode)"
-  # native packages (the database driver) for the new Node.js: the site's, the CMS's (when it is a folder of its own) and the modules'
-${[...new Set([root, code].map((d) => String(d).replace(/[\\/]+$/, '')))].map((d) => `  Write-Output ${q('npm rebuild in ' + d)}; Set-Location ${q(d)}; & ${q(npmCmd)} rebuild 2>&1 | Write-Output`).join('\n')}
-  Get-ChildItem -Path ${q(modDir)} -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'package.json') } | ForEach-Object { Set-Location $_.FullName; & ${q(npmCmd)} rebuild 2>&1 | Write-Output }
+  # (npm's warnings on stderr as plain lines: PowerShell 5 would show them as errors)
+  # the Windows Installer service must run (msiexec 1601: it could not be reached): switched back on when it was
+  # disabled, started, and restarted when msiexec could not reach it; 1618 (another installation runs): wait
+  $mi = Get-Service -Name msiserver -ErrorAction SilentlyContinue
+  if ($mi -and $mi.StartType -eq 'Disabled') { Write-Output 'Windows Installer was disabled: set to start manually'; Set-Service -Name msiserver -StartupType Manual }
+  $installed = $false
+  for ($a = 1; $a -le 5; $a++) {
+    try { Start-Service -Name msiserver -ErrorAction Stop; (Get-Service -Name msiserver).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) } catch { Write-Output "Windows Installer did not start: $($_.Exception.Message)" }
+    $p = Start-Process msiexec.exe -ArgumentList '/i', ${q(msi)}, '/qn', '/norestart', '/l*v', ${q(msiLog)} -Wait -PassThru
+    Write-Output "msiexec exit code $($p.ExitCode) (attempt $a)"
+    if (@(0, 1641, 3010) -contains $p.ExitCode) { $installed = $true; break }
+    if (@(1601, 1618) -notcontains $p.ExitCode) { break }
+    if ($p.ExitCode -eq 1601) { Write-Output 'Restarting Windows Installer'; Stop-Service -Name msiserver -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 20
+  }
+  if ($installed) {
+    # native packages for the new Node.js: the site's, the CMS's (when it is a folder of its own) and the modules'
+${[...new Set([root, code].map((d) => String(d).replace(/[\\/]+$/, '')))].map((d) => `    Write-Output ${q('npm rebuild in ' + d)}; Set-Location ${q(d)}; & ${q(npmCmd)} rebuild 2>&1 | ForEach-Object { "$_" }`).join('\n')}
+    Get-ChildItem -Path ${q(modDir)} -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.FullName 'package.json') } | ForEach-Object { Set-Location $_.FullName; & ${q(npmCmd)} rebuild 2>&1 | ForEach-Object { "$_" } }
+  } else { Write-Output ${q("Node.js was not installed; the installer's own log: " + msiLog)} }
 } finally {
   # the site is started again, also when something above failed
   for ($i = 1; $i -le 5; $i++) {
