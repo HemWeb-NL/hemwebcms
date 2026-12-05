@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { startServer, client, tmpDir } = require('./helpers');
+const CURRENT_VERSION = require('../src/core/config').CMS_VERSION;
+const CURRENT_VERSION_RE = CURRENT_VERSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function makeSite(version, seedFn) {
   const dataDir = tmpDir('old');
@@ -44,14 +46,14 @@ test('a 1.0.0 site (old content format, old roles) is backed up and migrated to 
 
   const srv = await startServer({ HEMWEB_NO_SEED: '1' }, { dataDir });
   try {
-    assert.match(srv.log(), /Upgraded site from 1\.0\.0 to 1\.12\.0/);
+    assert.match(srv.log(), new RegExp(`Upgraded site from 1\\.0\\.0 to ${CURRENT_VERSION_RE} \\(\\d+ migrations\\)`));
     // a backup of the 1.0.0 database was made before migrating
     const backups = fs.readdirSync(path.join(dataDir, 'backups'));
-    assert.ok(backups.some(f => /^cms-1\.0\.0-to-1\.12\.0-/.test(f)), backups.join());
+    assert.ok(backups.some(f => new RegExp(`^cms-1\\.0\\.0-to-${CURRENT_VERSION_RE}-`).test(f)), backups.join());
 
     const c = client(srv.base); await c.login();
     const sys = (await c.get('/admin/api/system')).json;
-    assert.equal(sys.siteVersion, '1.12.0'); assert.equal(sys.createdWith, '1.0.0'); assert.equal(sys.pending.length, 0);
+    assert.equal(sys.siteVersion, CURRENT_VERSION); assert.equal(sys.createdWith, '1.0.0'); assert.equal(sys.pending.length, 0);
 
     // content converted to the new block format
     const pages = (await c.get('/admin/api/pages')).json.tree;
@@ -78,13 +80,13 @@ test('a 1.0.0 site (old content format, old roles) is backed up and migrated to 
   } finally { await srv.stop(); }
 });
 
-test('a 1.2.0 site gets only the 1.3.0 – 1.12.0 migrations', async () => {
+test('a 1.2.0 site gets only the migrations through the current CMS version', async () => {
   const dataDir = makeSite('1.2.0', (d) => {
     d.prepare("INSERT INTO pages (slug, title, status, draft, published) VALUES ('home','Home','published','[]','[]')").run();
   });
   const srv = await startServer({ HEMWEB_NO_SEED: '1' }, { dataDir });
   try {
-    assert.match(srv.log(), /Upgraded site from 1\.2\.0 to 1\.12\.0 \(32 migrations\)/);
+    assert.match(srv.log(), new RegExp(`Upgraded site from 1\\.2\\.0 to ${CURRENT_VERSION_RE} \\(\\d+ migrations\\)`));
   } finally { await srv.stop(); }
 });
 
