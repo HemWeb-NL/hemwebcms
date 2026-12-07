@@ -127,7 +127,7 @@ test('Apple: client secret is an ES256 JWT built from the .p8 key', async () => 
 
 test('analytics: cookieless counting, bots / signed-in / DNT excluded, report, GA4 with consent', async () => {
   const hit = (path, ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile Safari/604.1', extra = {}) =>
-    fetch(srv.base + '/a/hit', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'User-Agent': ua, Origin: srv.base, 'Accept-Language': 'nl-NL', ...extra }, body: JSON.stringify({ u: path, r: 'https://www.google.com/search', w: 390 }) });
+    fetch(srv.base + '/a/hit', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'User-Agent': ua, Origin: srv.base, 'Accept-Language': 'nl-NL', ...extra }, body: JSON.stringify({ u: path, r: 'https://www.google.com/search', w: 390, tz: 'Europe/Brussels' }) });
   for (const p of ['/', '/shop', '/about/team?utm_source=newsletter']) assert.equal((await hit(p)).status, 204);
   await hit('/', 'Googlebot/2.1 (+http://www.google.com/bot.html)');
   await hit('/', UA, { DNT: '1' });
@@ -138,6 +138,9 @@ test('analytics: cookieless counting, bots / signed-in / DNT excluded, report, G
   assert.equal(s.totals.visitors, 1);
   assert.equal(s.devices[0].label, 'Mobile'); assert.equal(s.browsers[0].label, 'Safari'); assert.equal(s.languages[0].label, 'nl');
   assert.equal(s.referrers[0].label, 'google.com'); assert.equal(s.sources[0].label, 'newsletter');
+  // the visitor map: the browser's time zone gives the country and the place, never the IP address
+  assert.equal(s.countries[0].label, 'BE'); assert.equal(s.places[0].tz, 'Europe/Brussels'); assert.equal(s.places[0].visitors, 1);
+  assert.ok(Math.abs(s.places[0].lat - 50.8) < 0.2 && Math.abs(s.places[0].lon - 4.3) < 0.2, 'Brussels on the map');
   assert.equal(s.live.count, 1);
   // no IP addresses or cookies are stored
   const Database = require('../src/core/sqlite');

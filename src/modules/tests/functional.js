@@ -506,7 +506,8 @@ test('Statistics', 'The statistics report works', async (c) => {
   if (!on('analytics')) throw skip('The analytics module is off');
   const r = await c.api('GET', '/analytics/summary?days=7');
   assert.equal(r.status, 200); assert.equal(r.json.series.length, 7);
-  return `${r.json.totals.visitors} visitor(s) in 7 days`;
+  assert.ok(Array.isArray(r.json.places) && Array.isArray(r.json.countries), 'the visitor map has its places and countries');
+  return `${r.json.totals.visitors} visitor(s) in 7 days, from ${r.json.countries.length} countr${r.json.countries.length === 1 ? 'y' : 'ies'}`;
 });
 test('Statistics', 'The statistics script loads on pages', async (c) => {
   if (!on('analytics')) throw skip('The analytics module is off');

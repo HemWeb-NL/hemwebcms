@@ -6,6 +6,8 @@
  *    IP is never stored, so visitors cannot be followed across days or identified.
  *    Signed-in CMS users, bots and visitors who send Do Not Track / Global Privacy Control
  *    (optional) are not counted.
+ *    Where visitors are comes from the browser's time zone (sent by the beacon), never from the IP address: a
+ *    country and a place for the world map (geo.js).
  * 2. Google Analytics 4, configured in the CMS and loaded only after the visitor accepts
  *    statistics cookies in the built-in consent banner (Consent Mode v2 defaults to denied).
  */
@@ -16,6 +18,7 @@ const db = require('../../core/db');
 const config = require('../../core/config');
 const rbac = require('../../core/rbac');
 const { esc } = require('../../core/security');
+const geo = require('./geo');
 
 const DEFAULTS = {
   builtin: true, respect_dnt: true, exclude_signed_in: true, retention_days: 395,
@@ -69,6 +72,13 @@ module.exports = {
         const p = JSON.parse(r.permissions || '[]');
         if (p.includes('pages.view') && !p.includes('analytics.view')) { p.push('analytics.view'); d.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(JSON.stringify(p), r.id); }
       }
+    },
+  }, {
+    id: 'analytics_002_location', version: '1.13.1', order: 21, description: 'Analytics: the country and time zone of a page view, for the visitor map',
+    up(d) {
+      d.exec(`ALTER TABLE analytics_hits ADD COLUMN country TEXT NOT NULL DEFAULT '';
+        ALTER TABLE analytics_hits ADD COLUMN tz TEXT NOT NULL DEFAULT '';
+        CREATE INDEX IF NOT EXISTS analytics_day_tz ON analytics_hits(day, tz);`);
     },
   }],
   settings,
@@ -126,8 +136,9 @@ module.exports = {
         const info = ua(agent), w = +b.w || 0;
         const device = w ? (w < 768 ? 'Mobile' : w < 1100 ? 'Tablet' : 'Desktop') : info.mobile ? 'Mobile' : info.tablet ? 'Tablet' : 'Desktop';
         const lang = String(req.get('accept-language') || '').slice(0, 2).toLowerCase().replace(/[^a-z]/g, '');
-        d().prepare('INSERT INTO analytics_hits (day, ts, path, referrer, visitor, device, browser, os, lang, source) VALUES (?,?,?,?,?,?,?,?,?,?)')
-          .run(today(), Date.now(), p, ref, visitor, device, info.browser, info.os, lang, source);
+        const where = geo.place(b.tz);
+        d().prepare('INSERT INTO analytics_hits (day, ts, path, referrer, visitor, device, browser, os, lang, source, country, tz) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(today(), Date.now(), p, ref, visitor, device, info.browser, info.os, lang, source, where ? where.country : '', where ? where.tz : '');
         live.set(visitor, { path: p, at: Date.now() });
         if (Date.now() - lastEmit > 2000) { lastEmit = Date.now(); io.to('admins').emit('analytics:live', liveNow()); }
       } catch (e) { console.error('[analytics]', e.message); }
@@ -137,6 +148,10 @@ module.exports = {
     setTimeout(prune, 10e3).unref(); setInterval(prune, 24 * 3600e3).unref();
 
     // ---- report ----
+    // the world map: visitors per place (time zone), with its coordinates
+    const places = (from, to) => d().prepare(`SELECT tz, country, COUNT(*) views, COUNT(DISTINCT day || visitor) visitors FROM analytics_hits
+      WHERE day BETWEEN ? AND ? AND tz != '' GROUP BY tz ORDER BY visitors DESC LIMIT 300`).all(from, to)
+      .map((r) => ({ ...r, ...geo.coords(r.tz) })).filter((r) => r.lat != null);
     api.get('/analytics/summary', gate, rbac.requirePerm('analytics.view'), (req, res) => {
       const days = Math.max(1, Math.min(365, parseInt(req.query.days, 10) || 30));
       const end = new Date(); const start = new Date(end.getTime() - (days - 1) * 864e5);
@@ -156,6 +171,7 @@ module.exports = {
         bounce_rate: totals.visitors ? Math.round(singles / totals.visitors * 100) : 0,
         series, pages: top('path'), referrers: top('referrer', "AND referrer != ''"), sources: top('source', "AND source != ''"),
         devices: top('device'), browsers: top('browser'), os: top('os'), languages: top('lang', "AND lang != ''"),
+        countries: top('country', "AND country != ''"), places: places(from, to),
         live: liveNow(),
       });
     });

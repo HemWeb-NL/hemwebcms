@@ -106,12 +106,14 @@
         '<div><b>' + (t.visitors ? (t.views / t.visitors).toFixed(1) : '0') + '</b><span>pages per visit</span></div><div><b>' + stats.bounce_rate + '%</b><span>left after one page</span></div></div>' +
         '<div class="chart-wrap db-chart" id="db-chart"></div>' +
         '<div class="grid-2" style="margin-top:1rem"><div><h3>Top pages</h3>' + S.meter(stats.pages.slice(0, 5), function (l) { return '<a href="' + esc(l) + '" target="_blank" rel="noopener" translate="no">' + esc(l) + '</a>'; }) + '</div>' +
-        '<div><h3>Referrers</h3>' + S.meter(stats.referrers.slice(0, 5)) + '</div></div></div>';
+        '<div><h3>Referrers</h3>' + S.meter(stats.referrers.slice(0, 5)) + '</div></div>' +
+        '<div class="map-grid db-map"><div class="map-wrap" id="db-world"></div><div><h3>Countries</h3>' + S.countries((stats.countries || []).slice(0, 6)) + '</div></div></div>';
     }
     function drawStats(c) {
       var box = $('#db-stats', c); if (!box || !App.stats) return;
       box.innerHTML = visitors();
       App.stats.chart($('#db-chart', box), stats.series, 'visitors', 190);
+      App.stats.map($('#db-world', box), stats.places || []);
       $('#db-range', box).addEventListener('click', function (e) {
         var b = e.target.closest('[data-d]'); if (!b) return;
         days = +b.getAttribute('data-d');
@@ -1093,8 +1095,30 @@
     box.onmouseleave = function () { tipEl.hidden = true; $$('.bar.on', box).forEach(function (b) { b.classList.remove('on'); }); };
   }
 
+  // The world map: a dot per place visitors are (from their browser's time zone, see modules/analytics/geo.js), its
+  // size by the number of visitors, on Natural Earth's land outlines (worldmap.json, loaded once)
+  var world = null;
+  function worldMap() { return world || (world = fetch('/admin/assets/worldmap.json').then(function (r) { return r.json(); }).catch(function () { world = null; return null; })); }
+  var regionName = function (cc) { try { return new Intl.DisplayNames([loc()], { type: 'region' }).of(cc); } catch (e) { return cc; } };
+  function map(box, places) {
+    if (!box) return;
+    worldMap().then(function (w) {
+      if (!box.isConnected) return;
+      if (!w) { box.innerHTML = '<p class="muted small">The map could not be loaded.</p>'; return; }
+      var max = Math.max.apply(null, places.map(function (p) { return p.visitors; }).concat([1]));
+      var X = function (lon) { return (lon + 180) * w.scale; }, Y = function (lat) { return (w.top - lat) * w.scale; };
+      var dots = places.slice().sort(function (a, b) { return b.visitors - a.visitors; }).map(function (p, i) {
+        var r = 3 + Math.sqrt(p.visitors / max) * 14;
+        return '<circle class="wm-dot" data-i="' + i + '" cx="' + X(p.lon).toFixed(1) + '" cy="' + Y(p.lat).toFixed(1) + '" r="' + r.toFixed(1) + '"><title>' + esc(p.tz.replace(/_/g, ' ').split('/').pop() + ' (' + regionName(p.country) + '): ' + nf.format(p.visitors) + ' visitors') + '</title></circle>';
+      }).join('');
+      box.innerHTML = '<svg class="world-map" viewBox="0 0 ' + w.w + ' ' + w.h + '" role="img" aria-label="Where visitors are"><path class="wm-land" d="' + w.d + '"/>' + dots + '</svg>' +
+        (places.length ? '' : '<p class="muted small wm-empty">No visitors with a known place yet. New visits appear here.</p>');
+    });
+  }
+  function countries(rows) { return meter(rows, function (cc) { return esc(regionName(cc)); }); }
+
   // also used by the dashboard
-  App.stats = { nf: nf, delta: delta, meter: meter, chart: chart };
+  App.stats = { nf: nf, delta: delta, meter: meter, chart: chart, map: map, countries: countries };
 
   V.analytics = { title: 'Analytics', render: function (c, tab) {
     var days = 30, key = 'visitors', data;
@@ -1108,10 +1132,12 @@
         '<div class="grid"><div class="card wedge stat"><b>' + nf.format(t.visitors) + delta(t.visitors, p.visitors) + '</b><span>visitors</span></div><div class="card wedge stat"><b>' + nf.format(t.views) + delta(t.views, p.views) + '</b><span>page views</span></div>' +
         '<div class="card wedge stat"><b>' + (t.visitors ? (t.views / t.visitors).toFixed(1) : '0') + '</b><span>pages per visit</span></div><div class="card wedge stat"><b>' + data.bounce_rate + '%</b><span>left after one page</span></div></div>' +
         '<div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0" id="chart-title">' + (key === 'visitors' ? 'Visitors' : 'Page views') + ' per day</h2><div class="seg light right" id="metric"><button class="' + (key === 'visitors' ? 'on' : '') + '" data-k="visitors">Visitors</button><button class="' + (key === 'views' ? 'on' : '') + '" data-k="views">Page views</button></div><button class="btn btn-sm btn-ghost" id="as-table">Table</button></div><div class="chart-wrap" id="chart" style="margin-top:.75rem"></div></div>' +
+        '<div class="card" style="margin-top:1rem"><div class="row"><h2 style="margin:0">Where visitors are</h2><span class="muted small right">From the time zone of the visitor’s browser, never the IP address</span></div><div class="map-grid"><div class="map-wrap" id="world"></div><div><h3>Countries</h3>' + countries(data.countries || []) + '</div></div></div>' +
         '<div class="grid-2" style="margin-top:1rem"><div class="card"><h3>Top pages</h3>' + meter(data.pages, function (l) { return '<a href="' + esc(l) + '" target="_blank" rel="noopener">' + esc(l) + '</a>'; }) + '</div><div class="card"><h3>Right now</h3><div id="live-pages"></div></div>' +
         '<div class="card"><h3>Referrers</h3>' + meter(data.referrers) + (data.sources.length ? '<h3 style="margin-top:1rem">Campaigns (utm_source)</h3>' + meter(data.sources) : '') + '</div><div class="card"><h3>Devices</h3>' + meter(data.devices) + '<h3 style="margin-top:1rem">Browsers</h3>' + meter(data.browsers) + '</div>' +
         '<div class="card"><h3>Operating systems</h3>' + meter(data.os) + '</div><div class="card"><h3>Languages</h3>' + meter(data.languages, function (l) { try { return esc(new Intl.DisplayNames(['en'], { type: 'language' }).of(l)); } catch (e) { return esc(l); } }) + '</div></div>';
       chart($('#chart', c), data.series, key);
+      map($('#world', c), data.places || []);
       setLive(data.live);
       $('#range', c).addEventListener('click', function (e) { var b = e.target.closest('[data-d]'); if (b) { days = +b.getAttribute('data-d'); load(); } });
       $('#metric', c).addEventListener('click', function (e) { var b = e.target.closest('[data-k]'); if (!b) return; key = b.getAttribute('data-k'); $$('#metric button', c).forEach(function (x) { x.classList.toggle('on', x === b); }); $('#chart-title', c).textContent = (key === 'visitors' ? 'Visitors' : 'Page views') + ' per day'; chart($('#chart', c), data.series, key); });

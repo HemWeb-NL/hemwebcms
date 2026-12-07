@@ -852,3 +852,15 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 .input-suffix { display: flex; align-items: stretch; }
 .input-suffix input { flex: 1 1 auto; min-width: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .input-suffix em { display: flex; align-items: center; padding: 0 .75rem; font-style: normal; color: var(--muted); background: var(--slab-2); border: 1px solid var(--line); border-left: 0; border-radius: 0 8px 8px 0; white-space: nowrap; }
+
+/* the visitor map (Analytics and the dashboard) */
+.map-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(12rem, 1fr); gap: 1.25rem; align-items: start; margin-top: .75rem; }
+.map-grid h3 { margin-top: 0; }
+.db-map { margin-top: 1rem; }
+.map-wrap { position: relative; }
+.world-map { display: block; width: 100%; height: auto; }
+.world-map .wm-land { fill: var(--line, #e3e6ea); stroke: var(--card, #fff); stroke-width: .5; }
+.world-map .wm-dot { fill: var(--red, #e10600); fill-opacity: .55; stroke: var(--red, #e10600); stroke-width: 1; transition: fill-opacity .15s; }
+.world-map .wm-dot:hover { fill-opacity: .9; }
+.wm-empty { margin: .5rem 0 0; }
+@media (max-width: 760px) { .map-grid { grid-template-columns: minmax(0, 1fr); } }
