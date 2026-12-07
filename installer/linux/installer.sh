@@ -10,6 +10,8 @@
 #                                                              no questions (also --port, --mail, --https, --firewall,
 #                                                              --lang; yes or no)
 #   bash HemWebCMS-@VERSION@-linux-x64.run --extract DIR       only unpack the .deb (sudo apt install ./hemweb-cms_*.deb)
+#   bash HemWebCMS-@VERSION@-linux-x64.run --uninstall         remove HemWeb CMS (a window on a desktop; in a terminal
+#                                                              also --remove-data and --remove-mail)
 set -euo pipefail
 VERSION=@VERSION@
 SKIP=@SKIP@
@@ -19,13 +21,16 @@ case "${LANG:-}" in nl*) NL=1 ;; *) NL=0 ;; esac
 case "$(locale charmap 2>/dev/null)" in UTF-8) ;; *) export LC_ALL=C.UTF-8 ;; esac
 t() { if [ "$NL" = 1 ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
-TERMINAL=0 YES=0 EXTRACT=''
+TERMINAL=0 YES=0 EXTRACT='' UNINSTALL=0 RMDATA='' RMMAIL=''
 DOMAIN='' EMAIL='' PORT='3000' MAIL='yes' HTTPS='yes' FIREWALL='yes' LANG_SITE='' GIVEN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --terminal) TERMINAL=1 ;;
     --yes|-y) YES=1 ;;
     --extract) EXTRACT=${2:-.}; shift ;;
+    --uninstall) UNINSTALL=1 ;;
+    --remove-data) RMDATA=--remove-data ;;
+    --remove-mail) RMMAIL=--remove-mail ;;
     --domain) DOMAIN=${2:-}; GIVEN=1; shift ;;
     --email) EMAIL=${2:-}; GIVEN=1; shift ;;
     --port) PORT=${2:-}; GIVEN=1; shift ;;
@@ -39,6 +44,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ -n "$LANG_SITE" ] || { [ "$NL" = 1 ] && LANG_SITE=nl || LANG_SITE=en; }
+
+# removing: the tray app's window on a desktop, else hemweb-cms-setup in the terminal
+if [ "$UNINSTALL" = 1 ]; then
+  if ! dpkg -s hemweb-cms >/dev/null 2>&1; then echo "$(t 'HemWeb CMS is not installed.' 'HemWeb CMS is niet geïnstalleerd.')"; exit 0; fi
+  if [ "$TERMINAL" = 0 ] && [ -z "$RMDATA$RMMAIL" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x /usr/bin/hemweb-cms-tray ]; then exec /usr/bin/hemweb-cms-tray --uninstall; fi
+  if [ "$(id -u)" -ne 0 ]; then exec sudo /usr/sbin/hemweb-cms-setup uninstall $RMDATA $RMMAIL $([ "$YES" = 1 ] && echo --yes); fi
+  exec /usr/sbin/hemweb-cms-setup uninstall $RMDATA $RMMAIL $([ "$YES" = 1 ] && echo --yes)
+fi
 
 # unpack the package and the icon (they follow this script in the file)
 WORK=$(mktemp -d /tmp/hemweb-cms-install.XXXXXX)
@@ -122,6 +135,8 @@ gui() {
       --ok-label="$(t 'Open HemWeb CMS' 'HemWeb CMS openen')" --cancel-label="$(t 'Close' 'Sluiten')"; then
       xdg-open "$url" >/dev/null 2>&1 &
     fi
+    # the tray icon, for this session (later it starts with every sign-in)
+    [ -x /usr/bin/hemweb-cms-tray ] && (setsid /usr/bin/hemweb-cms-tray >/dev/null 2>&1 &)
   else
     zenity --text-info --title="$(t 'The installation did not finish' 'De installatie is niet gelukt')" --width=760 --height=480 --filename="$log" || true
     exit 1

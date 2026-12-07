@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall HemWeb CMS
+Name[nl]=HemWeb CMS verwijderen
+Exec=hemweb-cms-tray --uninstall
+Icon=hemweb-cms
+Terminal=false
+Categories=System;

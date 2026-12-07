@@ -24,4 +24,6 @@
   <String Id="FirewallCheck" Value="Open the ports in Windows Firewall" />
   <String Id="NoDomainNote" Value="Without a domain name the mail server and HTTPS are skipped." />
   <String Id="ProgressDlgTextInstalling" Value="Please wait while [ProductName] is installed. Windows first checks the package, which can take a minute; after that it goes quickly." />
+  <String Id="TrayShortcut" Value="HemWeb CMS (tray icon)" />
+  <String Id="UninstallShortcut" Value="Uninstall HemWeb CMS" />
 </WixLocalization>

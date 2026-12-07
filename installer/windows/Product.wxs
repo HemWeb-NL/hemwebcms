@@ -64,6 +64,7 @@
       <ComponentRef Id="Service" />
       <ComponentRef Id="Settings" />
       <ComponentRef Id="Shortcuts" />
+      <ComponentRef Id="Tray" />
     </Feature>
 
     <ComponentGroup Id="App" Directory="APPDIR">
@@ -100,13 +101,24 @@
       </RegistryKey>
     </Component>
 
+    <!-- the tray app: started at sign-in for every user; closed by Windows Installer before an upgrade or removal -->
+    <Component Id="Tray" Directory="TOOLSDIR">
+      <File Id="TrayExe" Source="!(bindpath.tools)\HemWebCMS-Tray.exe" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="HemWeb CMS" Type="string" Value="&quot;[#TrayExe]&quot;" />
+    </Component>
+
     <Component Id="Shortcuts" Directory="MENUDIR">
       <util:InternetShortcut Id="AdminShortcut" Name="HemWeb CMS" Target="[ADMINURL]" Type="url" />
       <Shortcut Id="LogShortcut" Name="!(loc.LogShortcut)" Target="[WindowsFolder]notepad.exe"
                 Arguments="&quot;[CommonAppDataFolder]HemWeb CMS\logs\setup.log&quot;" />
+      <Shortcut Id="TrayShortcut" Name="!(loc.TrayShortcut)" Target="[TOOLSDIR]HemWebCMS-Tray.exe" />
+      <Shortcut Id="UninstallShortcut" Name="!(loc.UninstallShortcut)" Target="[TOOLSDIR]HemWebCMS-Tray.exe" Arguments="--uninstall" />
       <RemoveFolder Id="RemoveMenu" On="uninstall" />
       <RegistryValue Root="HKLM" Key="SOFTWARE\HemWeb\HemWeb CMS" Name="Shortcuts" Type="integer" Value="1" KeyPath="yes" />
     </Component>
+
+    <!-- the tray app is asked to close (and stopped if it doesn't) before files are replaced or removed -->
+    <util:CloseApplication Id="CloseTray" Target="HemWebCMS-Tray.exe" CloseMessage="yes" ElevatedCloseMessage="yes" RebootPrompt="no" TerminateProcess="0" Timeout="5" />
 
     <!-- configuration (setup.ps1) as SYSTEM: after the files and the service are in place, and on removal -->
     <SetProperty Id="Configure" Sequence="execute" Before="Configure"
@@ -129,12 +141,15 @@
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="!(loc.ExitText)" />
     <CustomAction Id="OpenAdmin" BinaryRef="Wix4UtilCA_X64" DllEntry="WixShellExec" Impersonate="yes" Return="ignore" />
+    <!-- the tray app for the person who installed, as that person (not as administrator) -->
+    <CustomAction Id="StartTray" FileRef="TrayExe" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
     <UI>
       <DialogRef Id="SettingsDlg" />
       <!-- a later NewDialog wins: the folder page goes on to the settings, the summary goes back to them -->
       <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="SettingsDlg" Order="10"
                Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="SettingsDlg" Order="10" Condition="NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="StartTray" Order="997" Condition="NOT Installed OR WIX_UPGRADE_DETECTED" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="OpenAdmin" Order="998"
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
     </UI>

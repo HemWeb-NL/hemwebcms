@@ -40,6 +40,13 @@ install -D -m 755 "$HERE/admin-url" "$PKG/usr/lib/hemweb-cms/admin-url"
 for u in "$HERE"/systemd/*; do install -D -m 644 "$u" "$PKG/usr/lib/systemd/system/$(basename "$u")"; done
 install -D -m 644 "$HERE/hemweb-cms.desktop" "$PKG/usr/share/applications/hemweb-cms.desktop"
 install -D -m 644 "$HERE/hemweb-cms.png" "$PKG/usr/share/icons/hicolor/256x256/apps/hemweb-cms.png"
+install -D -m 644 "$HERE/hemweb-cms-stopped.png" "$PKG/usr/share/icons/hicolor/256x256/apps/hemweb-cms-stopped.png"
+# the tray icon: the program, its menu entries, starting at sign-in, and the uninstall entry
+install -D -m 755 "$HERE/tray.py" "$PKG/usr/lib/hemweb-cms/tray.py"
+install -d "$PKG/usr/bin"; ln -s ../lib/hemweb-cms/tray.py "$PKG/usr/bin/hemweb-cms-tray"
+install -D -m 644 "$HERE/hemweb-cms-tray.desktop" "$PKG/usr/share/applications/hemweb-cms-tray.desktop"
+install -D -m 644 "$HERE/hemweb-cms-uninstall.desktop" "$PKG/usr/share/applications/hemweb-cms-uninstall.desktop"
+install -D -m 644 "$HERE/hemweb-cms-tray-autostart.desktop" "$PKG/etc/xdg/autostart/hemweb-cms-tray.desktop"
 install -d "$PKG/usr/share/doc/hemweb-cms"
 cat > "$PKG/usr/share/doc/hemweb-cms/copyright" <<EOF
 HemWeb CMS $VERSION, by HemWeb (https://hemweb.nl). The terms of your agreement with HemWeb apply to its use.

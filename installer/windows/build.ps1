@@ -83,6 +83,13 @@ Remove-Item -Recurse -Force $tmp
 # corepack (yarn, pnpm) is not used
 Remove-Item -Recurse -Force (Join-Path $Stage 'node\node_modules\corepack'), (Join-Path $Stage 'node\corepack*') -ErrorAction SilentlyContinue
 Copy-Item (Get-Payload $P.winsw) (Join-Path $Stage 'tools\hemweb-cms.exe')
+# the tray app, built with the C# compiler of the .NET Framework that every Windows has
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $csc /nologo /target:winexe /codepage:65001 /optimize+ /out:"$(Join-Path $Stage 'tools\HemWebCMS-Tray.exe')" `
+  /win32icon:"$(Join-Path $Here 'hemweb.ico')" /win32manifest:"$(Join-Path $Here 'tray\app.manifest')" `
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll /r:System.Web.Extensions.dll `
+  "$(Join-Path $Here 'tray\Tray.cs')"
+if ($LASTEXITCODE) { throw 'building the tray app failed' }
 Copy-Item (Get-Payload $P.hmailserver) (Join-Path $Stage 'redist')
 Copy-Item (Get-Payload $P.vcredist) (Join-Path $Stage 'redist')
 

@@ -26,7 +26,8 @@ After installing, open `/admin` on the site (the installer says where) and creat
   for the CMS, `postmaster@` forwarded to you and IMAP for the webmail. Windows Installer can't run other installers
   during an MSI, so the scheduled task *HemWeb CMS mail setup* installs the mail server right after the MSI finishes.
   The DNS records to make are then in `C:\ProgramData\HemWeb CMS\dns-records.txt`.
-- Firewall rules *HemWeb CMS web* / *HemWeb CMS mail*, a Start menu entry for the admin and one for the setup log.
+- Firewall rules *HemWeb CMS web* / *HemWeb CMS mail*, Start menu entries for the admin, the setup log, the tray icon
+  and uninstalling. `C:\ProgramData\HemWeb CMS\info.json` tells the tray icon the site's address (readable by users).
 
 Unattended: `msiexec /i HemWebCMS-<version>-en.msi /qn DOMAIN=www.example.com ADMINEMAIL=you@example.com`
 (also `PORT=3000`, `INSTALLMAIL=1`, `USEHTTPS=1`, `OPENFIREWALL=1`; set one to an empty value to switch it off, e.g.
@@ -42,9 +43,32 @@ Unattended: `msiexec /i HemWebCMS-<version>-en.msi /qn DOMAIN=www.example.com AD
 - ufw rules (SSH stays open). Unattended: preseed the questions (`hemweb-cms/domain`, `/email`, `/https`, `/mail`,
   `/port`, `/firewall`, `/language`) with `debconf-set-selections`, or
   `sudo bash HemWebCMS-<version>-linux-x64.run --domain www.example.com --email you@example.com --yes`.
+- The tray icon (`hemweb-cms-tray`, GTK with Ayatana AppIndicator: Ubuntu Desktop shows it out of the box) and
+  `/var/lib/hemweb-cms/info.json` for it.
 - Later: `sudo hemweb-cms-setup status`, `sudo hemweb-cms-setup` (asks again when there is no `.env`).
 
-Settings can be changed afterwards in the site's `.env`; restart the service after a change.
+## The tray icon and uninstalling
+
+Both installers add a **tray icon** that starts when you sign in (Start menu / app menu: *HemWeb CMS (tray icon)*).
+It shows whether the server runs and offers: open the admin or the website, restart / stop / start the server,
+**updates** (the newest release on GitHub, checked daily; the download is checked against `SHA256SUMS.txt` before it
+is installed), **settings** (domain, email, port, HTTPS), the **mail server** (set up or repair, the DNS records,
+restart), the logs, and **Uninstall HemWeb CMS**. Changes ask for administrator rights (UAC on Windows, your password
+through pkexec on Ubuntu).
+
+Uninstalling keeps the website's data unless you tick *Also delete the website's data*; *Also remove the mail server*
+removes hMailServer (Windows) or Postfix, Dovecot and OpenDKIM (Ubuntu).
+
+- Windows: the tray menu, Start menu *Uninstall HemWeb CMS*, or *Apps* in Settings (that one keeps the data and the
+  mail server). Without a desktop: `powershell -ExecutionPolicy Bypass -File "C:\Program Files\HemWeb CMS\tools\setup.ps1" -Phase uninstall-all [-RemoveData] [-RemoveMail]`
+  (copy the script to a temporary folder first, since it removes its own folder).
+- Ubuntu: the tray menu, the app menu *Uninstall HemWeb CMS*, `bash HemWebCMS-<version>-linux-x64.run --uninstall`, or
+  `sudo hemweb-cms-setup uninstall [--remove-data] [--remove-mail] [--yes]`. `sudo apt remove hemweb-cms` keeps
+  everything but the program; `sudo apt purge hemweb-cms` also deletes the site.
+
+The same actions without the tray: `sudo hemweb-cms-setup restart|start|stop|info|mail-now|mail-restart` and
+`sudo hemweb-cms-setup settings --domain www.example.com --email you@example.com --port 3000 --https yes` on Ubuntu;
+`setup.ps1 -Phase restart|start|stop|info|mail-now|mail-restart|settings` on Windows.
 
 ## Building
 

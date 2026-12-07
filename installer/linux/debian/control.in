@@ -6,7 +6,7 @@ Architecture: amd64
 Maintainer: HemWeb <info@hemweb.nl>
 Homepage: https://hemweb.nl
 Depends: adduser, ca-certificates, curl, sudo, python3, openssl, psmisc, debconf (>= 0.5) | debconf-2.0, libc6 (>= 2.31), libstdc++6
-Recommends: ufw, whiptail
+Recommends: ufw, whiptail, python3-gi, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1, libnotify-bin
 Suggests: postfix, dovecot-imapd, opendkim
 Installed-Size: @SIZE@
 Description: HemWeb CMS: website, webshop and mail server
@@ -16,5 +16,7 @@ Description: HemWeb CMS: website, webshop and mail server
  systemd service hemweb-cms, with HTTPS from Let's Encrypt on request. It can
  install a mail server for the domain (Postfix, Dovecot, OpenDKIM).
  .
- After installing, open /admin to create your account. Change the settings
- later in /var/lib/hemweb-cms/site/.env or with hemweb-cms-setup.
+ After installing, open /admin to create your account. On a desktop the tray
+ icon (hemweb-cms-tray) restarts the server, installs updates, changes the
+ settings, sets up the mail server and uninstalls; in a terminal
+ hemweb-cms-setup does the same.

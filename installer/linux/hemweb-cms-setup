@@ -10,6 +10,18 @@
 #   hemweb-cms-setup status    what is installed and where the CMS answers
 #   hemweb-cms-setup remove    firewall rules and timers (the package runs this on removal)
 #
+# Also used by the tray app (hemweb-cms-tray, through pkexec), and fine by hand:
+#   hemweb-cms-setup restart | start | stop          the CMS service
+#   hemweb-cms-setup settings --domain D --email E --port P --https yes|no
+#                                                     change the site's settings (.env, firewall) and restart
+#   hemweb-cms-setup mail-now [--domain D]            set up (or repair) the mail server now, for the site's domain
+#   hemweb-cms-setup mail-restart                     restart Postfix, Dovecot and OpenDKIM
+#   hemweb-cms-setup uninstall [--remove-data] [--remove-mail] [--yes]
+#                                                     remove HemWeb CMS; on request also the site's data and the
+#                                                     mail server (Postfix, Dovecot, OpenDKIM and their mail)
+# Every command that changes something writes /var/lib/hemweb-cms/info.json: the settings without secrets, readable
+# for every user (the tray app reads it; the .env is only readable for the CMS).
+#
 # Program: /opt/hemweb-cms (app = the CMS, node = Node.js). The site: /var/lib/hemweb-cms/site (.env, data/).
 # The service hemweb-cms runs as the user hemweb. Log: /var/log/hemweb-cms/setup.log
 set -uo pipefail
@@ -26,8 +38,8 @@ SVC_USER=hemweb
 NODE=$PREFIX/node/bin/node
 
 CMD=configure
-DOMAIN='' EMAIL='' PORT='' MAIL='' HTTPS='' FIREWALL='' LANG_SITE='' YES=0 GIVEN=0
-case "${1:-}" in configure|mail|mail-cert|status|remove) CMD=$1; shift ;; esac
+DOMAIN='' EMAIL='' PORT='' MAIL='' HTTPS='' FIREWALL='' LANG_SITE='' YES=0 GIVEN=0 REMOVE_DATA=0 REMOVE_MAIL=0
+case "${1:-}" in configure|mail|mail-cert|mail-now|mail-restart|status|remove|restart|start|stop|settings|info|uninstall) CMD=$1; shift ;; esac
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN=${2:-}; GIVEN=1; shift ;;
@@ -38,13 +50,21 @@ while [ $# -gt 0 ]; do
     --firewall) FIREWALL=${2:-}; GIVEN=1; shift ;;
     --lang) LANG_SITE=${2:-}; GIVEN=1; shift ;;
     --yes|-y) YES=1 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --remove-data) REMOVE_DATA=1 ;;
+    --remove-mail) REMOVE_MAIL=1 ;;
+    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
 done
 
 [ "$(id -u)" -eq 0 ] || { echo "Run this as root: sudo hemweb-cms-setup $CMD" >&2; exit 1; }
+# removing the package removes this file too, and bash reads a script while it runs: go on from a copy
+if [ "$CMD" = uninstall ] && [ "${HEMWEB_UNINSTALL_COPY:-}" != 1 ]; then
+  cp "$0" /tmp/hemweb-cms-uninstall.sh && chmod 700 /tmp/hemweb-cms-uninstall.sh
+  HEMWEB_UNINSTALL_COPY=1 exec /tmp/hemweb-cms-uninstall.sh uninstall "$@" \
+    $([ "$REMOVE_DATA" = 1 ] && echo --remove-data) $([ "$REMOVE_MAIL" = 1 ] && echo --remove-mail) $([ "$YES" = 1 ] && echo --yes)
+fi
 mkdir -p "$LOGDIR" "$STATE"
 exec > >(tee -a "$LOGDIR/setup.log") 2>&1
 echo "== HemWeb CMS setup: $CMD, $(date -Is)"
@@ -89,6 +109,61 @@ questions() {
   yes_ "${HTTPS:-no}" && [ -n "$DOMAIN" ] || ask PORT "$(say 'Port of the CMS' 'Poort van de CMS')" "${PORT:-3000}"
   askyn FIREWALL "$(say 'Open the ports in the firewall (ufw; SSH stays open)?' 'De poorten openzetten in de firewall (ufw; SSH blijft open)?')" "${FIREWALL:-yes}"
 }
+
+# ---------------------------------------------------------------- the .env, info.json, the service
+envset() {  # envset KEY VALUE: replace the line, or add it
+  local k=$1 v=$2
+  if grep -q "^$k=" "$ENVF" 2>/dev/null; then
+    local tmp; tmp=$(mktemp); awk -v k="$k" -v v="$v" 'BEGIN{FS=OFS="="} $1==k {print k "=" v; next} {print}' "$ENVF" > "$tmp" && cat "$tmp" > "$ENVF"; rm -f "$tmp"
+  else echo "$k=$v" >> "$ENVF"; fi
+}
+envdel() { local k; for k in "$@"; do sed -i "/^$k=/d" "$ENVF"; done; }
+https_names() {  # the domain, and www. or the bare domain when it points here too
+  local d=$1 base=${1#www.} other a b names=$1
+  if [ "$base" != "$d" ]; then other=$base; else other="www.$d"; fi
+  a=$(getent ahostsv4 "$d" 2>/dev/null | awk '{print $1}' | sort -u | head -n 1)
+  b=$(getent ahostsv4 "$other" 2>/dev/null | awk '{print $1}' | sort -u | head -n 1)
+  [ -n "$a" ] && [ "$a" = "$b" ] && names="$names,$other"
+  echo "$names"
+}
+json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+write_info() {
+  [ -f "$ENVF" ] || return 0
+  local https=false mail=false port host version adm
+  [ "$(envget HTTPS)" = on ] && https=true
+  [ -n "$(envget MAILBOX_TOOL)" ] && mail=true
+  port=$(envget PORT); port=${port:-3000}
+  host=$(envget HTTPS_DOMAINS); host=${host%%,*}
+  version=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$PREFIX/app/package.json" 2>/dev/null | head -n 1)
+  if [ "$https" = true ]; then adm="http://localhost/admin/"; else adm="http://localhost:$port/admin/"; fi
+  {
+    echo "{"
+    echo "  \"version\": $(json_str "$version"),"
+    echo "  \"siteUrl\": $(json_str "$(envget SITE_URL)"),"
+    echo "  \"adminUrl\": $(json_str "$adm"),"
+    echo "  \"domain\": $(json_str "$(envget SITE_DOMAIN)"),"
+    echo "  \"host\": $(json_str "$host"),"
+    echo "  \"port\": $(json_str "$port"),"
+    echo "  \"https\": $https,"
+    echo "  \"mail\": $mail,"
+    echo "  \"email\": $(json_str "$(envget OWNER_EMAIL)"),"
+    echo "  \"lang\": $(json_str "$(envget SITE_LANG)"),"
+    echo "  \"updated\": $(json_str "$(date -Is)")"
+    echo "}"
+  } > "$STATE/info.json"
+  chmod 644 "$STATE/info.json"
+  echo "$adm" > "$STATE/admin-url"; chmod 644 "$STATE/admin-url"
+}
+start_cms() {  # (re)start the service and wait until the CMS answers
+  have_systemd || { status cms 'not started (no systemd)'; return 0; }
+  systemctl daemon-reload; systemctl enable hemweb-cms >/dev/null 2>&1; systemctl restart hemweb-cms
+  local u i=0 port
+  if [ "$(envget HTTPS)" = on ]; then u="http://127.0.0.1:$(envget HTTP_PORT | sed 's/^$/80/')/admin/"; else port=$(envget PORT); u="http://127.0.0.1:${port:-3000}/admin/"; fi
+  until curl -s -o /dev/null --max-time 5 "$u"; do i=$((i + 1)); [ $i -ge 60 ] && break; sleep 3; done
+  if curl -s -o /dev/null --max-time 5 "$u"; then status cms ok; echo "The CMS answers on $u"; return 0; fi
+  status cms failed; echo "The CMS does not answer on $u: journalctl -u hemweb-cms"; return 1
+}
+ufw_on() { command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; }
 
 # ---------------------------------------------------------------- configure
 configure() {
@@ -187,9 +262,8 @@ configure() {
   fi
   local adm
   if [ "$use_https" = 1 ]; then adm="http://localhost/admin/ (https://$DOMAIN/admin/ once DNS points here)"; else adm="http://localhost:$PORT/admin/"; fi
-  # the admin's address on this computer, readable for everyone (the .env is not): the menu entry and the installer use it
-  if [ "$use_https" = 1 ]; then echo "http://localhost/admin/"; else echo "http://localhost:$PORT/admin/"; fi > "$STATE/admin-url"
-  chmod 644 "$STATE/admin-url"
+  # the settings without secrets, and the admin's address on this computer, readable for everyone (the .env is not)
+  write_info
   say "HemWeb CMS is installed. Open $adm to create your account." "HemWeb CMS is geïnstalleerd. Open $adm om je account aan te maken."
 }
 
@@ -352,6 +426,7 @@ Ask your hosting provider to set the reverse DNS (PTR) of the IP address to $hos
 EOF
   status mail ok
   echo "Mail server ready. DNS records: $STATE/dns-records.txt"
+  write_info
 }
 
 # the CMS's Let's Encrypt certificate for Postfix and Dovecot, when it is new (hemweb-cms-mail-cert.timer)
@@ -386,10 +461,95 @@ remove() {
   echo "Firewall rules removed. The site's data stays in $STATE."
 }
 
+# ---------------------------------------------------------------- the tray app's commands
+settings() {
+  [ -f "$ENVF" ] || { echo "Not configured yet: run hemweb-cms-setup first"; exit 1; }
+  DOMAIN=$(printf '%s' "$DOMAIN" | tr 'A-Z' 'a-z' | sed -E 's#^https?://##; s#[/:].*$##')
+  if [ -n "$DOMAIN" ] && ! printf '%s' "$DOMAIN" | grep -Eq '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'; then echo "Not a domain name: $DOMAIN"; exit 1; fi
+  if [ -n "$EMAIL" ] && ! printf '%s' "$EMAIL" | grep -Eq '^[^@ ]+@[^@ ]+\.[^@ ]+$'; then echo "Not an email address: $EMAIL"; exit 1; fi
+  case "$PORT" in ''|*[!0-9]*) PORT=$(envget PORT) ;; esac; PORT=${PORT:-3000}
+  local use_https=0 base=${DOMAIN#www.} old_domain mail_on
+  [ -n "$DOMAIN" ] && yes_ "${HTTPS:-no}" && use_https=1
+  old_domain=$(envget SITE_DOMAIN); mail_on=$(envget MAILBOX_TOOL)
+  envset PORT "$PORT"
+  if [ -n "$EMAIL" ]; then envset OWNER_EMAIL "$EMAIL"; echo "$EMAIL" > "$STATE/admin-email"; else envdel OWNER_EMAIL; fi
+  if [ -n "$DOMAIN" ]; then envset SITE_DOMAIN "$base"; else envdel SITE_DOMAIN; fi
+  if [ "$use_https" = 1 ]; then
+    envset SITE_URL "https://$DOMAIN"; envset HTTPS on; envset HTTPS_PORT 443; envset HTTP_PORT 80; envset HTTPS_DOMAINS "$(https_names "$DOMAIN")"; envset ACME_AGREE 1
+    if [ -n "$EMAIL" ]; then envset ACME_EMAIL "$EMAIL"; else envdel ACME_EMAIL; fi
+  else
+    if [ -n "$DOMAIN" ]; then envset SITE_URL "http://$DOMAIN:$PORT"; else envset SITE_URL "http://localhost:$PORT"; fi
+    envdel HTTPS HTTPS_PORT HTTP_PORT HTTPS_DOMAINS ACME_AGREE ACME_EMAIL
+  fi
+  chown "$SVC_USER:$SVC_USER" "$ENVF"; chmod 600 "$ENVF"
+  if [ -n "$mail_on" ] && [ -n "$old_domain" ] && [ -n "$DOMAIN" ] && [ "$old_domain" != "$base" ]; then
+    echo "The mail server is set up for $old_domain; set it up again for $base (tray app: Mail server, or: hemweb-cms-setup mail-now)."
+  fi
+  if ufw_on; then
+    if [ "$use_https" = 1 ]; then ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; else ufw allow "$PORT/tcp" >/dev/null; fi
+  fi
+  write_info
+  start_cms
+}
+mail_now() {
+  [ -f "$ENVF" ] || { echo "Not configured yet: run hemweb-cms-setup first"; exit 1; }
+  local D=${DOMAIN#www.}; D=${D:-$(envget SITE_DOMAIN)}
+  [ -n "$D" ] || { echo "No domain name: set one in the settings first"; exit 1; }
+  local changed=0
+  if [ -z "$(envget MAILBOX_TOOL)" ] || [ "$(envget SITE_DOMAIN)" != "$D" ]; then
+    envset SITE_DOMAIN "$D"
+    envset SMTP_HOST 127.0.0.1; envset SMTP_PORT 25; envset SMTP_SECURITY none
+    envset SMTP_USER "noreply@$D"; [ -n "$(envget SMTP_PASS)" ] || envset SMTP_PASS "$(password)"; envset MAIL_FROM "noreply@$D"
+    envset IMAP_HOST 127.0.0.1; envset IMAP_PORT 143; envset MAILBOX_TOOL "$LIB/mailbox-run"
+    chown "$SVC_USER:$SVC_USER" "$ENVF"; chmod 600 "$ENVF"; changed=1
+  fi
+  if ufw_on; then for p in 25 465 587 993; do ufw allow "$p/tcp" >/dev/null; done; fi
+  mail
+  [ "$changed" = 1 ] && start_cms
+  return 0
+}
+uninstall() {
+  if [ "$YES" != 1 ] && [ -t 0 ]; then
+    read -r -p "$(say 'Remove HemWeb CMS' 'HemWeb CMS verwijderen')$([ "$REMOVE_DATA" = 1 ] && say ' and the website'"'"'s data' ' en de gegevens van de website')$([ "$REMOVE_MAIL" = 1 ] && say ' and the mail server' ' en de mailserver')? (yes/no) " a
+    yes_ "$a" || exit 1
+  fi
+  export DEBIAN_FRONTEND=noninteractive
+  local i=0
+  while fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock >/dev/null 2>&1; do i=$((i + 1)); [ $i -gt 120 ] && break; sleep 5; done
+  local D; D=$(envget SITE_DOMAIN)
+  if dpkg -s hemweb-cms >/dev/null 2>&1; then
+    if [ "$REMOVE_DATA" = 1 ]; then apt-get purge -y -q hemweb-cms; else apt-get remove -y -q hemweb-cms; fi
+  fi
+  pkill -f /usr/lib/hemweb-cms/tray.py 2>/dev/null || true
+  if [ "$REMOVE_MAIL" = 1 ]; then
+    apt-get purge -y -q postfix dovecot-core dovecot-imapd dovecot-lmtpd opendkim opendkim-tools || true
+    rm -f /etc/sudoers.d/hemweb-cms-mailbox /etc/dovecot/users /etc/dovecot/conf.d/99-hemweb-cms.conf /etc/opendkim.conf
+    rm -rf /etc/opendkim/keys; rmdir /etc/dovecot/conf.d /etc/dovecot /etc/opendkim 2>/dev/null || true
+    [ "$REMOVE_DATA" = 1 ] && rm -rf /var/mail/vhosts
+    apt-get autoremove -y -q >/dev/null 2>&1 || true
+  fi
+  if [ "$REMOVE_DATA" = 1 ]; then
+    rm -rf "$STATE" /etc/hemweb-cms
+    id "$SVC_USER" >/dev/null 2>&1 && userdel "$SVC_USER" 2>/dev/null || true
+    say "HemWeb CMS and the website's data are removed." "HemWeb CMS en de gegevens van de website zijn verwijderd."
+    rm -rf "$LOGDIR"
+  else
+    say "HemWeb CMS is removed. The website's data stays in $STATE." "HemWeb CMS is verwijderd. De gegevens van de website blijven in $STATE."
+  fi
+  rm -f /tmp/hemweb-cms-uninstall.sh
+}
+
 case "$CMD" in
   configure) configure ;;
   mail) mail ;;
   mail-cert) mail_cert ;;
   status) show_status ;;
   remove) remove ;;
+  restart|start) start_cms ;;
+  stop) have_systemd && systemctl stop hemweb-cms; status cms stopped; echo stopped ;;
+  settings) settings ;;
+  mail-now) mail_now ;;
+  mail-restart) have_systemd && systemctl restart opendkim dovecot postfix; echo restarted ;;
+  info) write_info; cat "$STATE/info.json" ;;
+  uninstall) uninstall ;;
 esac

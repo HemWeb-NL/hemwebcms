@@ -24,4 +24,6 @@
   <String Id="FirewallCheck" Value="De poorten openzetten in Windows Firewall" />
   <String Id="NoDomainNote" Value="Zonder domeinnaam worden de mailserver en HTTPS overgeslagen." />
   <String Id="ProgressDlgTextInstalling" Value="Even geduld, [ProductName] wordt geïnstalleerd. Windows controleert eerst het pakket, dat kan een minuut duren; daarna gaat het snel." />
+  <String Id="TrayShortcut" Value="HemWeb CMS (pictogram)" />
+  <String Id="UninstallShortcut" Value="HemWeb CMS verwijderen" />
 </WixLocalization>

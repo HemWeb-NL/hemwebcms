@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HemWeb CMS (tray icon)
+Name[nl]=HemWeb CMS (pictogram)
+Exec=hemweb-cms-tray
+Icon=hemweb-cms
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=5

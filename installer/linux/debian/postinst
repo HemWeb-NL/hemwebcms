@@ -14,6 +14,7 @@ case "$1" in
     db_stop
     yn() { if [ "$1" = true ]; then echo yes; else echo no; fi; }
     command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
+    command -v update-desktop-database >/dev/null && update-desktop-database -q 2>/dev/null || true
     /usr/sbin/hemweb-cms-setup configure --yes --domain "$DOMAIN" --email "$EMAIL" --port "$PORT" \
       --https "$(yn "$HTTPS")" --mail "$(yn "$MAIL")" --firewall "$(yn "$FIREWALL")" --lang "$LANGS" </dev/null || \
       echo "HemWeb CMS: the setup did not finish; see /var/log/hemweb-cms/setup.log and run: sudo hemweb-cms-setup"

@@ -5,4 +5,6 @@ if [ -d /run/systemd/system ]; then
   if [ "$1" = remove ]; then systemctl disable hemweb-cms.service hemweb-cms-mail-cert.timer >/dev/null 2>&1 || true; fi
 fi
 if [ "$1" = remove ] && [ -x /usr/sbin/hemweb-cms-setup ]; then /usr/sbin/hemweb-cms-setup remove </dev/null || true; fi
+# the tray icons of signed-in users (they come back at the next sign-in after an upgrade)
+[ "$1" = remove ] && pkill -f /usr/lib/hemweb-cms/tray.py 2>/dev/null || true
 exit 0

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=HemWeb CMS (tray icon)
+Name[nl]=HemWeb CMS (pictogram)
+Comment=Status, restart, updates, settings and mail server of HemWeb CMS
+Comment[nl]=Status, herstarten, updates, instellingen en mailserver van HemWeb CMS
+Exec=hemweb-cms-tray
+Icon=hemweb-cms
+Terminal=false
+Categories=Network;System;
