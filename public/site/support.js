@@ -124,13 +124,14 @@
   // ---- rendering ----
   var rendered = {};   // server message id -> element
   // answers may hold links: [words](/page) or a bare address. Only this site's pages and http(s) addresses become links;
-  // **words** is bold. Everything else stays text (textContent: nothing from the server is read as HTML).
-  var LINK = /\[([^\]\n]{1,200})\]\(((?:https?:\/\/|\/)[^\s)]{0,500})\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]{1,200})\*\*/g;
+  // **words** is bold, *words* italic. Everything else stays text (textContent: nothing from the server is read as HTML).
+  var LINK = /\[([^\]\n]{1,200})\]\(((?:https?:\/\/|\/)[^\s)]{0,500})\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]{1,200})\*\*|\*([^*\s](?:[^*\n]{0,198}[^*\s])?)\*/g;
   function richText(p, text) {
     var at = 0, m; LINK.lastIndex = 0;
     while ((m = LINK.exec(text))) {
       if (m.index > at) p.appendChild(document.createTextNode(text.slice(at, m.index)));
       if (m[4]) { var b = h('strong', 'hw-m__b', m[4]); p.appendChild(b); }
+      else if (m[5]) p.appendChild(h('em', 'hw-m__i', m[5]));
       else {
         var href = m[2] || m[3], a = h('a', 'hw-m__link', m[1] || m[3]);
         var own = href.charAt(0) === '/' && href.charAt(1) !== '/';

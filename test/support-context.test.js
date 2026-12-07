@@ -25,14 +25,15 @@ module.exports = {
   },
 };`;
 
-let srv, admin, anon, ai, asked = [];
+let srv, admin, anon, ai, asked = [], next = null, spare;
 before(async () => {
   ai = http.createServer((req, res) => {
     let b = ''; req.on('data', (c) => { b += c; });
     req.on('end', () => {
       try { asked.push({ url: req.url, key: req.headers['x-api-key'], body: JSON.parse(b) }); } catch {}
       res.setHeader('content-type', 'application/json');
-      res.end(JSON.stringify({ content: [{ type: 'text', text: 'Kijk op [de oefenpagina](/oefenen).' }] }));
+      res.end(JSON.stringify(next || { content: [{ type: 'text', text: 'Kijk op [de oefenpagina](/oefenen).' }] }));
+      next = null;
     });
   });
   await new Promise((r) => ai.listen(0, r));
@@ -87,6 +88,7 @@ test('the page context reaches the site module; its data, rules and pictures rea
 
 test('without context the module adds only its general data; a failing module does not stop the answer', async () => {
   const { thread, token } = (await anon.post('/support/start', { lang: 'nl', page: '/' })).json;
+  spare = { thread, token };
   const n = asked.length;
   await anon.post('/support/message', { thread, token, text: 'Wanneer zijn de cursussen?', lang: 'nl' });
   const a = await answer(n + 1);
@@ -132,4 +134,22 @@ test('the AI only: no person in the chat, the AI points to the site\'s contact o
   const b = await answer(n + 2);
   assert.match(b.body.system, /\[\[PERSON\]\]/);
   assert.notEqual((await anon.post('/support/escalate', { thread: t2.thread, token: t2.token })).status, 404, 'a hand-over is possible again (a 429 here is the limit on chats per minute)');
+});
+
+test('an answer that runs into the length limit ends at its last whole sentence', async () => {
+  // (a chat of an earlier test: new chats per minute are limited)
+  const { thread, token } = spare;
+  const n = asked.length;
+  next = { stop_reason: 'max_tokens', content: [{ type: 'text', text: '**Wat de vraag is:** Je wilt rechtsaf.\n\n**Wat je ziet:** Je staat op de weg. Er is een blauw' }] };
+  await anon.post('/support/message', { thread, token, text: 'Leg het uit', lang: 'nl' });
+  const a = await answer(n + 1);
+  assert.equal(a.body.max_tokens, 2000);
+  let r;
+  for (let i = 0; i < 50; i++) { r = await anon.get(`/support/thread?thread=${thread}&token=${token}&after=0`); if ((r.json.messages || []).some((x) => x.role === 'ai' && /rechtsaf/.test(x.text))) break; await new Promise((res) => setTimeout(res, 100)); }
+  assert.equal(r.json.messages.filter((x) => x.role === 'ai').at(-1).text, '**Wat de vraag is:** Je wilt rechtsaf.\n\n**Wat je ziet:** Je staat op de weg.');
+  // *words* in italics, a list's "* " stays as it is
+  const js = fs.readFileSync(path.join(TARGET, 'public', 'site', 'support.js'), 'utf8');
+  const LINK = new Function(`${js.match(/var LINK = [^\n]+/)[0]}; return LINK;`)();
+  assert.deepEqual([...'in *Voorsorteren en afslaan* en 5 * 3'.matchAll(LINK)].map((m) => m[5]), ['Voorsorteren en afslaan']);
+  assert.deepEqual([...'* een\n* twee'.matchAll(LINK)], []);
 });

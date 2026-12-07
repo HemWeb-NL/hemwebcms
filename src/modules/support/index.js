@@ -184,24 +184,40 @@ function aiConfigured(s = settings()) {
 }
 
 const ANTHROPIC_MODEL = 'claude-haiku-5-5', OPENAI_MODEL = 'gpt-4o-mini';
+// The longest answer (in tokens). An answer that runs into it ends at its last whole sentence, never halfway a word.
+const MAX_ANSWER = 2000;
+function whole(text) {
+  let t = String(text || '').trimEnd();
+  // the last whole sentence, or the last whole line (a list item)
+  let end = t.lastIndexOf('\n');
+  for (const m of t.matchAll(/[.!?…](?:\*\*|\*|\)|")?(?=\s|$)/g)) end = Math.max(end, m.index + m[0].length);
+  if (end > 0) t = t.slice(0, end);
+  else t = t.replace(/\s+\S*$/, '') + ' …';
+  // a list item or heading left without its text, and bold that was opened but not closed
+  t = t.replace(/\n\s*([-•*]|\d+\.)?\s*$/, '').trimEnd();
+  if ((t.match(/\*\*/g) || []).length % 2) t = t.replace(/\*\*(?=[^*]*$)/, '');
+  return t;
+}
 // (HEMWEB_ANTHROPIC_URL / HEMWEB_OPENAI_URL: another address for the provider, for the tests)
 async function callAnthropic(key, model, system, msgs) {
   const r = await fetch((process.env.HEMWEB_ANTHROPIC_URL || 'https://api.anthropic.com').replace(/\/$/, '') + '/v1/messages', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: model || ANTHROPIC_MODEL, max_tokens: 900, system, messages: msgs }), signal: AbortSignal.timeout(60e3),
+    body: JSON.stringify({ model: model || ANTHROPIC_MODEL, max_tokens: MAX_ANSWER, system, messages: msgs }), signal: AbortSignal.timeout(90e3),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error?.message || `Anthropic ${r.status}`);
-  return (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  const text = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  return j.stop_reason === 'max_tokens' ? whole(text) : text;
 }
 async function callOpenAI(key, model, system, msgs) {
   const r = await fetch((process.env.HEMWEB_OPENAI_URL || 'https://api.openai.com').replace(/\/$/, '') + '/v1/chat/completions', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model: model || OPENAI_MODEL, max_tokens: 900, messages: [{ role: 'system', content: system }, ...msgs] }), signal: AbortSignal.timeout(60e3),
+    body: JSON.stringify({ model: model || OPENAI_MODEL, max_tokens: MAX_ANSWER, messages: [{ role: 'system', content: system }, ...msgs] }), signal: AbortSignal.timeout(90e3),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error?.message || `OpenAI ${r.status}`);
-  return String(j.choices?.[0]?.message?.content || '').trim();
+  const text = String(j.choices?.[0]?.message?.content || '').trim();
+  return j.choices?.[0]?.finish_reason === 'length' ? whole(text) : text;
 }
 // The bridge runs Claude on the owner's PC: an answer can take a while, so HemWeb returns a job to ask for
 const BRIDGE_WAIT = 4 * 60e3;

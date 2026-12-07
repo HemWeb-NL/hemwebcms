@@ -61,6 +61,7 @@
 .hw-chat .hw-m__link { color: var(--c-accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 .hw-chat .hw-m__link:hover { color: var(--c-accent-hot); }
 .hw-chat .hw-m__b { font-weight: 700; }
+.hw-chat .hw-m__i { font-style: italic; }
 /* a site with a chat button of its own: no round button (the panel still opens bottom right) */
 .hw-chat.hw-chat--own-button .hw-chat__fab { display: none; }
 /* the unread count and the online dot, moved onto the site's own button */
