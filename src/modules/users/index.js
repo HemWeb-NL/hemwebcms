@@ -142,6 +142,7 @@ module.exports = {
 
     api.post('/auth/logout', rbac.requireAuth, (req, res) => {
       security.destroySession(req.session.sid);
+      try { require('../support').signedOut(req.user.id); } catch { /* no live chat module */ }
       security.audit('logout', { userId: req.user.id, email: req.user.email, ip: req.ip, ua: req.get('user-agent') });
       res.setHeader('Set-Cookie', security.cookieHeader('', 0));
       res.json({ ok: true });

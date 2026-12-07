@@ -643,6 +643,12 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 .top-tools .lang-pick button { color: var(--ink); }
 .top-tools .icon-btn:hover { background: var(--slab-2); color: var(--ink); }
 .tool { position: relative; }
+.chat-presence { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 99px; padding: .25rem .7rem; font: inherit; font-size: .85rem; cursor: pointer; }
+.chat-presence .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--muted); }
+.chat-presence.on { color: var(--ink); border-color: #2e9e5b; }
+.chat-presence.on .dot { background: #2e9e5b; box-shadow: 0 0 0 3px rgba(46, 158, 91, .2); }
+.chat-presence:focus-visible { outline: 2px solid var(--red, #c00); outline-offset: 2px; }
+@media (max-width: 560px) { .chat-presence .cp-txt { display: none; } .chat-presence { padding: .45rem; } }
 .bell { position: relative; }
 .bell .badge { position: absolute; top: -2px; right: -3px; min-width: 1.05rem; height: 1.05rem; padding: 0 .25rem; border-radius: 99px; background: var(--red); color: #fff; font: 700 .65rem/1.05rem var(--font); text-align: center; box-shadow: 0 0 0 2px var(--page); }
 .user-btn { display: flex; align-items: center; gap: .55rem; border: 0; background: transparent; padding: .25rem .5rem .25rem .25rem; border-radius: 99px; cursor: pointer; color: var(--ink); font: inherit; text-align: left; }

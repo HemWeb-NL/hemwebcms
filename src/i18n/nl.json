@@ -3593,5 +3593,8 @@
 "Linked, but HemWeb cannot be reached right now ({}). The site tries again every few minutes.": "Gekoppeld, maar HemWeb is nu niet bereikbaar ({}). De site probeert het om de paar minuten opnieuw.",
 "Linked. HemWeb has received the first report.": "Gekoppeld. HemWeb heeft het eerste rapport ontvangen.",
 "This site is no longer linked to HemWeb.": "Deze site is niet meer gekoppeld aan HemWeb.",
-"Maintenance by HemWeb is switched off on this site (HemWeb → Koppeling)": "Onderhoud door HemWeb staat uit op deze site (HemWeb-koppeling)"
+"Maintenance by HemWeb is switched off on this site (HemWeb → Koppeling)": "Onderhoud door HemWeb staat uit op deze site (HemWeb-koppeling)",
+"Offline for chat": "Offline voor chat",
+"Online for chat": "Online voor chat",
+"Visitors of the live chat only see someone online after they switch this on": "Bezoekers van de live chat zien pas iemand online als die dit zelf aanzet"
 }

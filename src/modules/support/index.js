@@ -9,8 +9,8 @@
  *             or HemWeb's AI (Ollama on HemWeb's PC, over the bridge). The AI only ever gets a READ-ONLY text digest of the site
  *             (its published pages and products) — never any tool that could change the CMS.
  *   Admin     "Chat" section: settings (provider, key, greeting) and the open conversations, where
- *             a person can read, take over and reply. (Presence, realtime takeover and AI-suggested
- *             replies build on this.)
+ *             a person can read, take over and reply. A person is "online" for visitors only after
+ *             switching that on in the CMS (top right); signing out switches it off again.
  *
  * Keys are stored encrypted (core/security AES-256-GCM) and never sent to the browser.
  */
@@ -200,9 +200,25 @@ let nsp = null;   // the /support socket namespace (set in setup)
 const pushToVisitor = (threadId, m) => { try { nsp && nsp.to('t:' + threadId).emit('message', m); } catch {} };
 const publicMsg = (m) => ({ id: m.id, role: m.role, text: m.text, author: m.role === 'agent' ? (m.author || T('', 'A person')) : m.role, at: m.created_at });
 
-// agents currently connected (admin sockets with support.handle) -> availability
-const agentsOnline = new Set();
-const anyAgentOnline = () => agentsOnline.size > 0;
+// Availability: someone counts as online for the chat only after switching it on themselves in the CMS
+// (top right, "Offline for chat" -> "Online for chat"). Entering the CMS never does that. They go offline
+// again when they switch it off, sign out, or have no CMS open for a minute (a reload keeps the setting).
+const OFFLINE_AFTER = 60e3;
+const wantOnline = new Set();        // user ids that switched themselves online
+const agentSockets = new Map();      // user id -> ids of their open admin sockets
+const offTimers = new Map();         // user id -> timer that switches them off after their last CMS tab closed
+const anyAgentOnline = () => [...wantOnline].some((id) => (agentSockets.get(id)?.size || 0) > 0);
+function presenceChanged(was) {
+  const now = anyAgentOnline();
+  if (now !== was) try { nsp && nsp.emit('presence', { online: now }); } catch {}
+}
+function setOnline(userId, on) {
+  const was = anyAgentOnline();
+  clearTimeout(offTimers.get(userId)); offTimers.delete(userId);
+  if (on) wantOnline.add(userId); else wantOnline.delete(userId);
+  presenceChanged(was);
+  try { nsp && nsp.server && nsp.server.to('user:' + userId).emit('support:me', { online: wantOnline.has(userId), enabled: !!settings().enabled }); } catch {}
+}
 
 // threads the AI is answering right now (the widget shows "typing")
 const typingNow = new Set();
@@ -442,14 +458,35 @@ module.exports = {
       socket.emit('ready', { online: anyAgentOnline() });
     });
 
-    // ---- agents on the admin socket: presence ----
+    // ---- agents on the admin socket: presence (only online after switching it on themselves) ----
     io.on('connection', (socket) => {
       const u = socket.data && socket.data.user;
       if (!u || !rbac.can(u, PERM)) return;
       const was = anyAgentOnline();
-      agentsOnline.add(socket.id);
-      if (!was) nsp.emit('presence', { online: true });
-      socket.on('disconnect', () => { agentsOnline.delete(socket.id); if (!anyAgentOnline()) nsp.emit('presence', { online: false }); });
+      if (!agentSockets.has(u.id)) agentSockets.set(u.id, new Set());
+      agentSockets.get(u.id).add(socket.id);
+      clearTimeout(offTimers.get(u.id)); offTimers.delete(u.id);
+      presenceChanged(was);
+      socket.emit('support:me', { online: wantOnline.has(u.id), enabled: !!settings().enabled });
+      socket.on('support:online', (p, ack) => {
+        const reply = typeof ack === 'function' ? ack : () => {};
+        const me = socket.data.user;
+        if (!me || !rbac.can(me, PERM)) return reply({ error: 'Forbidden', status: 403 });
+        setOnline(me.id, !!(p && p.online));
+        reply({ online: wantOnline.has(me.id) });
+      });
+      socket.on('disconnect', () => {
+        const before = anyAgentOnline(), set = agentSockets.get(u.id);
+        if (set) set.delete(socket.id);
+        if (set && !set.size) {
+          agentSockets.delete(u.id);
+          if (wantOnline.has(u.id)) {
+            const tm = setTimeout(() => { offTimers.delete(u.id); if (!agentSockets.has(u.id)) setOnline(u.id, false); }, OFFLINE_AFTER);
+            tm.unref?.(); offTimers.set(u.id, tm);
+          }
+        }
+        presenceChanged(before);
+      });
     });
 
     // ---- admin screens ----
@@ -479,5 +516,8 @@ module.exports = {
     });
   },
 
-  _test: { siteDigest, systemPrompt, settings, aiConfigured, bridgeEnv, typingNow },
+  // called by users/index.js when someone signs out: they are no longer online for the chat
+  signedOut(userId) { if (wantOnline.has(userId) || offTimers.has(userId)) setOnline(userId, false); },
+
+  _test: { siteDigest, systemPrompt, settings, aiConfigured, bridgeEnv, typingNow, anyAgentOnline },
 };

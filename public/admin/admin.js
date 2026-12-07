@@ -190,6 +190,7 @@
     s.on('doc:error', function (m) { App.toast(m.error, 'err'); });
     s.on('doc:closed', function (m) { var l = lives[m.doc]; if (!l) return; delete lives[m.doc]; if (l.h.closed) l.h.closed(m.reason); else App.toast(m.reason, 'err'); });
     s.on('notification', function (m) { App.notif.add(m); });
+    s.on('support:me', function (m) { App.chatPresence(m); });
     s.on('notification:read', function (m) { App.notif.synced(m); });
     ['page:changed', 'fixed:changed', 'nav:changed', 'order:created', 'order:updated', 'roles:changed', 'analytics:live', 'theme:changed', 'tests:done', 'update:done'].forEach(function (ev) {
       s.on(ev, function (m) {
@@ -443,6 +444,7 @@
     box.innerHTML =
       '<div class="tool"><button class="icon-btn bell" id="notif-btn" aria-haspopup="true" aria-expanded="false" aria-controls="notif-pop" title="Notifications">' + App.icon('bell') + '<span class="badge" id="notif-count" hidden></span></button>' +
         '<div class="pop notif" id="notif-pop" hidden></div></div>' +
+      (App.can('support.handle') ? '<button type="button" class="chat-presence" id="chat-presence" aria-pressed="false" hidden title="Visitors of the live chat only see someone online after they switch this on"><span class="dot"></span><span class="cp-txt">Offline for chat</span></button>' : '') +
       App.langSwitch() +
       '<a class="icon-btn" href="/" target="_blank" rel="noopener" title="View site">' + App.icon('external') + '</a>' +
       '<div class="tool"><button class="user-btn" id="user-btn" aria-haspopup="true" aria-expanded="false" aria-controls="user-pop"><span class="avatar" translate="no">' + esc(initials(u)) + '</span><span class="user-txt"><b class="who" translate="no">' + esc(u.name || u.email) + '</b><small>' + esc(u.role || '') + '</small></span></button>' +
@@ -451,8 +453,26 @@
     $('#user-btn').addEventListener('click', function () { toggle(this, $('#user-pop')); });
     $('#user-pop').addEventListener('click', function (e) { if (e.target.closest('a')) closePops(); });
     $('#logout').addEventListener('click', function (e) { e.preventDefault(); App.api('POST', '/auth/logout').finally(function () { App.signedOut(); }); });
+    var cp = $('#chat-presence');
+    if (cp) cp.addEventListener('click', function () {
+      if (!App.socket || !App.socket.connected) return App.toast('Not connected', 'err');
+      var on = cp.getAttribute('aria-pressed') !== 'true';
+      App.socket.timeout(10000).emit('support:online', { online: on }, function (err, r) {
+        if (err || !r || r.error) return App.toast((r && r.error) || 'Not connected', 'err');
+        App.chatPresence({ online: r.online, enabled: true });
+      });
+    });
     App.notif.init();
   }
+
+  // live chat: am I online for visitors? Only after switching it on myself; never just by opening the CMS
+  App.chatPresence = function (m) {
+    var cp = $('#chat-presence'); if (!cp || !m) return;
+    if (m.enabled !== undefined) cp.hidden = !m.enabled && !m.online;
+    cp.setAttribute('aria-pressed', String(!!m.online));
+    cp.classList.toggle('on', !!m.online);
+    cp.querySelector('.cp-txt').textContent = App.t(m.online ? 'Online for chat' : 'Offline for chat');
+  };
 
   // notifications of the signed-in user
   App.notif = (function () {
