@@ -32,7 +32,9 @@ const langOk = (l) => (i18n.languages().includes(l) ? l : i18n.defaultLang());
 const link = require('./link');
 const env = () => { const l = link.get(); return { setupToken: process.env.SETUP_TOKEN || '', url: l.url, siteToken: l.token, env: l.env }; };
 const managed = () => Boolean(env().setupToken && env().url && env().siteToken);
-const done = () => Boolean(db.getSetting('hemweb_setup_done', false));
+// the setup with HemWeb is finished: the wizard said so (POST /hemweb/done), or HemWeb did (HEMWEB_SETUP_DONE=1, for a site that
+// was set up before it was linked to HemWeb): then the AI assistant is in the menu instead of the setup chat
+const done = () => Boolean(db.getSetting('hemweb_setup_done', false)) || process.env.HEMWEB_SETUP_DONE === '1';
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const err = (status, message) => Object.assign(new Error(message), { status });
 const str = (v, max) => String(v ?? '').trim().slice(0, max);
