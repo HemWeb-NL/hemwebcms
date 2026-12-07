@@ -1,6 +1,6 @@
 'use strict';
 // Server-side events of the CMS for modules (ctx.events), e.g. to empty a page cache:
-//   'changed' { what: 'page' | 'menu' | 'fixed' | 'settings' | 'theme', id, kind }   content visitors may see changed
+//   'changed' { what: 'page' | 'menu' | 'fixed' | 'settings' | 'theme' | 'blog' | 'support', id, kind }   content visitors may see changed
 const { EventEmitter } = require('events');
 const bus = new EventEmitter();
 bus.setMaxListeners(50);

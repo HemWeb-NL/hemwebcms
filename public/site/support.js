@@ -1,7 +1,11 @@
 /* Live chat widget (module: support). Vanilla, no dependencies.
    The AI answers from the site's own content in the background; the widget polls /support/thread and
    shows "typing" while it works. A visitor can ask for a person at any time; when no one is online
-   it asks (inline) for an email address. Config: <script type="application/json" data-support-config>. */
+   it asks (inline) for an email address. Config: <script type="application/json" data-support-config>.
+   A page can bring its own chat button: any element with data-hw-chat-open opens the chat (the round button then
+   stays away); data-hw-chat-context (sent along to the server, for the site's own AI context) and
+   data-hw-chat-message (sent as the visitor's first message) on it are optional. Scripts can use
+   window.HemwebChat: open({ context, message }), close(), setContext(text). Links in answers are clickable. */
 (function () {
   'use strict';
   // its stylesheet comes with this script (support.css next to it, same version), so it never holds up the page itself
@@ -29,7 +33,7 @@
   };
 
   var LS = 'hemweb_support', LSM = 'hemweb_support_muted';
-  var S = { thread: 0, token: '', lastId: 0, seen: 0, open: false, timer: null, status: 'ai', online: !!CFG.online, typing: false, hasEmail: false, sending: 0, unread: 0 };
+  var S = { thread: 0, token: '', lastId: 0, seen: 0, open: false, timer: null, status: 'ai', online: !!CFG.online, typing: false, hasEmail: false, sending: 0, unread: 0, context: '' };
   try { var sv = JSON.parse(localStorage.getItem(LS) || '{}'); if (sv.thread && sv.token) { S.thread = sv.thread; S.token = sv.token; S.seen = sv.seen || 0; } } catch (e) {}
   var muted = false; try { muted = localStorage.getItem(LSM) === '1'; } catch (e) {}
   function save() { try { localStorage.setItem(LS, JSON.stringify({ thread: S.thread, token: S.token, seen: S.seen })); } catch (e) {} }
@@ -119,11 +123,32 @@
 
   // ---- rendering ----
   var rendered = {};   // server message id -> element
+  // answers may hold links: [words](/page) or a bare address. Only this site's pages and http(s) addresses become links;
+  // **words** is bold. Everything else stays text (textContent: nothing from the server is read as HTML).
+  var LINK = /\[([^\]\n]{1,200})\]\(((?:https?:\/\/|\/)[^\s)]{0,500})\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|\*\*([^*\n]{1,200})\*\*/g;
+  function richText(p, text) {
+    var at = 0, m; LINK.lastIndex = 0;
+    while ((m = LINK.exec(text))) {
+      if (m.index > at) p.appendChild(document.createTextNode(text.slice(at, m.index)));
+      if (m[4]) { var b = h('strong', 'hw-m__b', m[4]); p.appendChild(b); }
+      else {
+        var href = m[2] || m[3], a = h('a', 'hw-m__link', m[1] || m[3]);
+        var own = href.charAt(0) === '/' && href.charAt(1) !== '/';
+        try { if (!own && new URL(href).host === location.host) own = true; } catch (e) {}
+        a.href = href; if (!own) { a.target = '_blank'; a.rel = 'noopener nofollow'; }
+        p.appendChild(a);
+      }
+      at = m.index + m[0].length;
+    }
+    if (at < text.length) p.appendChild(document.createTextNode(text.slice(at)));
+  }
   function bubble(role, text, author) {
     var m = h('div', 'hw-m hw-m--' + role);
     var label = role === 'ai' ? TXT.aiName : role === 'agent' ? (author && author !== 'agent' ? author : TXT.agent) : '';
     if (label) m.appendChild(h('span', 'hw-m__who', label));
-    m.appendChild(h('p', 'hw-m__text', text));
+    var p = h('p', 'hw-m__text');
+    if (role === 'ai' || role === 'agent') richText(p, String(text || '')); else p.textContent = String(text || '');
+    m.appendChild(p);
     return m;
   }
   function scroll() { log.scrollTop = log.scrollHeight; }
@@ -146,6 +171,8 @@
     var asked = S.status === 'escalated' || S.status === 'open';
     humanBtn.hidden = asked; metaNote.textContent = asked ? TXT.asked : '';
     mailBox.hidden = !(S.thread && asked && !online && CFG.collectEmail && !S.hasEmail);
+    // the AI only (setting "handover" off): no person in this chat, so no button or e-mail question for one
+    if (CFG.handover === false) { meta.hidden = true; mailBox.hidden = true; status.classList.remove('is-online'); statusText.textContent = TXT.ai; live.hidden = true; }
   }
   function renderMute() { muteBtn.replaceChild(icon(muted ? I.bellOff : I.bell, 18), muteBtn.firstChild); muteBtn.setAttribute('aria-pressed', muted ? 'false' : 'true'); }
   function renderBadge() { badge.hidden = !S.unread || S.open; badge.textContent = S.unread > 9 ? '9+' : String(S.unread); }
@@ -180,7 +207,7 @@
   }
   function ensureThread() {
     if (S.thread) return Promise.resolve();
-    return api('start', { lang: CFG.lang || document.documentElement.lang || '', page: location.pathname }).then(function (r) {
+    return api('start', { lang: CFG.lang || document.documentElement.lang || '', page: location.pathname, context: S.context }).then(function (r) {
       if (!r.thread) throw new Error('start');
       S.thread = r.thread; S.token = r.token; S.lastId = 0; save();
     });
@@ -191,7 +218,7 @@
     if (!el) { el = bubble('visitor', text); el.classList.add('is-sending'); log.insertBefore(el, typingEl.parentNode === log ? typingEl : null); scroll(); ping('out'); }
     pendingText[text] = true; S.sending++;
     ensureThread().then(function () {
-      return api('message', { thread: S.thread, token: S.token, text: text, lang: CFG.lang || document.documentElement.lang || '' });
+      return api('message', { thread: S.thread, token: S.token, text: text, lang: CFG.lang || document.documentElement.lang || '', page: location.pathname, context: S.context });
     }).then(function (r) {
       S.sending--; delete pendingText[text];
       if (r._status === 403) { forget(); return send(text, el); }
@@ -215,6 +242,7 @@
   function openPanel() {
     S.open = true; panel.hidden = false; root.classList.add('is-open'); document.documentElement.classList.add('hw-chat-open');
     fab.setAttribute('aria-expanded', 'true'); fab.setAttribute('aria-label', TXT.close); fab.title = TXT.close;
+    launchers.forEach(function (l) { l.setAttribute('aria-expanded', 'true'); });
     S.unread = 0; renderBadge(); audio();
     if (!log.childElementCount) {
       add({ role: 'ai', text: CFG.greeting || (NL ? 'Hoi! Waarmee kunnen we je helpen?' : 'Hi! How can we help?') });
@@ -227,10 +255,47 @@
   function closePanel() {
     S.open = false; panel.hidden = true; root.classList.remove('is-open'); document.documentElement.classList.remove('hw-chat-open');
     fab.setAttribute('aria-expanded', 'false'); fab.setAttribute('aria-label', TXT.open); fab.title = TXT.open;
-    schedule(); fab.focus();
+    launchers.forEach(function (l) { l.setAttribute('aria-expanded', 'false'); });
+    schedule(); (opener && document.contains(opener) ? opener : launchers[0] || fab).focus();
   }
 
   fab.addEventListener('click', function () { if (S.open) closePanel(); else openPanel(); });
+
+  // ---- the page's own chat buttons, and window.HemwebChat ----
+  var launchers = [], opener = null;
+  function openWith(opts, from) {
+    opts = opts || {};
+    if (typeof opts.context === 'string') S.context = opts.context.slice(0, 4000);
+    opener = from || null;
+    if (!S.open) openPanel();
+    if (opts.message) send(String(opts.message).slice(0, 4000));
+  }
+  function bindLaunchers() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-hw-chat-open]'), function (el) {
+      if (el.__hwChat) return; el.__hwChat = true; launchers.push(el);
+      el.hidden = false; el.setAttribute('aria-expanded', 'false'); el.setAttribute('aria-haspopup', 'dialog');
+      el.addEventListener('click', function (e) {
+        e.preventDefault();
+        var msg = el.getAttribute('data-hw-chat-message');
+        if (S.open && !msg && opener === el) { closePanel(); return; }
+        openWith({ context: el.hasAttribute('data-hw-chat-context') ? el.getAttribute('data-hw-chat-context') : undefined, message: msg }, el);
+      });
+    });
+    // a page with a chat button of its own does not get the round one; the unread count goes on its button
+    var main = launchers.filter(function (l) { return !l.hasAttribute('data-hw-chat-message'); })[0];
+    root.classList.toggle('hw-chat--own-button', !!main);
+    if (main && badge.parentNode !== main) { main.appendChild(badge); main.classList.add('hw-chat-launcher'); main.appendChild(live); }
+  }
+  bindLaunchers();
+  window.HemwebChat = {
+    open: function (opts) { openWith(opts); },
+    close: function () { if (S.open) closePanel(); },
+    toggle: function () { if (S.open) closePanel(); else openWith(); },
+    setContext: function (c) { S.context = typeof c === 'string' ? c.slice(0, 4000) : ''; },
+    refresh: bindLaunchers,
+    isOpen: function () { return S.open; }
+  };
+  try { document.dispatchEvent(new CustomEvent('hemweb-chat:ready')); } catch (e) {}
   closeBtn.addEventListener('click', closePanel);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.open) closePanel(); });
   muteBtn.addEventListener('click', function () { muted = !muted; try { localStorage.setItem(LSM, muted ? '1' : '0'); } catch (e) {} renderMute(); if (!muted) ping('in'); });

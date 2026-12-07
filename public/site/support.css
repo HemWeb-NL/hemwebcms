@@ -57,6 +57,18 @@
 .hw-chat .hw-m--system .hw-m__text { background: transparent; border: 0; padding: .2rem .4rem; color: var(--c-muted); font-size: 13px; text-align: center; }
 .hw-chat .hw-m.is-sending .hw-m__text { opacity: .65; }
 .hw-chat .hw-m.is-failed .hw-m__text { opacity: .75; }
+/* links and bold in answers */
+.hw-chat .hw-m__link { color: var(--c-accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
+.hw-chat .hw-m__link:hover { color: var(--c-accent-hot); }
+.hw-chat .hw-m__b { font-weight: 700; }
+/* a site with a chat button of its own: no round button (the panel still opens bottom right) */
+.hw-chat.hw-chat--own-button .hw-chat__fab { display: none; }
+/* the unread count and the online dot, moved onto the site's own button */
+:where(.hw-chat-launcher) { position: relative; }   /* (no weight: a site's own fixed or absolute button keeps its place) */
+.hw-chat-launcher .hw-chat__badge { position: absolute; top: -.2rem; right: -.2rem; min-width: 1.4rem; height: 1.4rem; padding: 0 .35rem; border-radius: 999px; background: #22262d; color: #fff;
+  font: 700 12px/1.4rem system-ui, sans-serif; text-align: center; box-shadow: 0 0 0 2px #fff; }
+.hw-chat-launcher .hw-chat__live { position: absolute; left: .1rem; bottom: .1rem; width: .8rem; height: .8rem; border-radius: 50%; background: #1fa463; box-shadow: 0 0 0 2px #fff; }
+.hw-chat-launcher [hidden] { display: none !important; }
 .hw-chat .hw-m__retry { margin: .2rem .35rem 0; font-size: 12px; color: var(--c-accent); text-decoration: underline; }
 .hw-chat .hw-typing .hw-m__text { display: flex; gap: .3rem; padding: .75rem .85rem; }
 .hw-chat .hw-typing i { width: .42rem; height: .42rem; border-radius: 50%; background: #a2a6ad; animation: hw-blink 1.2s infinite ease-in-out; }
