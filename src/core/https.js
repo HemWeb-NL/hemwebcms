@@ -31,6 +31,7 @@ const http = require('http');
 const https = require('https');
 const tls = require('tls');
 const crypto = require('crypto');
+const pqc = require('./pqc');
 
 const on = (v, d = false) => (v === undefined || v === '' ? d : !/^(0|false|no|off)$/i.test(String(v)));
 const num = (v, d) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
@@ -90,7 +91,7 @@ function certificates(s = settings()) {
   for (const p of pairs) {
     try {
       const pem = fs.readFileSync(p.cert), key = fs.readFileSync(p.key);
-      certs.push({ ...p, ...namesOf(pem), context: tls.createSecureContext({ cert: pem, key }), pem, keyPem: key });
+      certs.push({ ...p, ...namesOf(pem), context: tls.createSecureContext({ cert: pem, key, ecdhCurve: pqc.tlsGroups() }), pem, keyPem: key });
     } catch (e) { console.error(`[https] ${path.basename(p.cert)} could not be read: ${e.message}`); }
   }
   cache = { stamp, certs };
@@ -190,6 +191,8 @@ function serve(app) {
   const server = https.createServer({
     ...(first ? { cert: first.pem, key: first.keyPem } : {}),
     minVersion: 'TLSv1.2',
+    // key exchange: OpenSSL's own list, with the post-quantum hybrid X25519MLKEM768 first on OpenSSL 3.5+ (core/pqc.js)
+    ecdhCurve: pqc.tlsGroups(),
     SNICallback: (name, cb) => { const c = certFor(name, settings()); cb(null, c ? c.context : (certificates()[0] || {}).context); },
   }, app);
 
@@ -212,6 +215,9 @@ function serve(app) {
   }
 
   for (const x of also) x.server.once('listening', () => console.log(`[https] plain HTTP on port ${x.server.address().port}: Let's Encrypt's challenges, and a redirect to HTTPS`));
+  server.once('listening', () => console.log(pqc.tlsHybrid()
+    ? `[https] key exchange: post-quantum hybrid ${pqc.HYBRID} first (TLS 1.3, OpenSSL ${process.versions.openssl})`
+    : `[https] key exchange without post-quantum protection: OpenSSL ${process.versions.openssl} has no ML-KEM (a Node.js release with OpenSSL 3.5+ does)`));
 
   const timers = [];
   if (s.domains.length && s.autoRenew) {

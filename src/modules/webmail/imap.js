@@ -13,7 +13,7 @@ const watchers = new Map(); // account id -> { client, key, retry }
 const decrypt = (v) => { if (!v) return ''; try { return security.decrypt(v); } catch { return ''; } };
 const local = (host) => /^(127\.|localhost$|::1$)/i.test(String(host || ''));
 // what identifies a connection: when any of it changes, the old connection goes
-const keyOf = (a) => crypto.createHash('sha1').update(JSON.stringify([a.imap_host, a.imap_port, a.imap_secure, a.imap_user, a.imap_pass, a.allow_self_signed])).digest('hex');
+const keyOf = (a) => crypto.createHash('sha256').update(JSON.stringify([a.imap_host, a.imap_port, a.imap_secure, a.imap_user, a.imap_pass, a.allow_self_signed])).digest('hex');
 
 function newClient(a, extra = {}) {
   const { ImapFlow } = require('imapflow');

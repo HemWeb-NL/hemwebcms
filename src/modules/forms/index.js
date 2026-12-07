@@ -74,12 +74,14 @@ const list = () => d().prepare(`SELECT f.id, f.key, f.name, f.updated_at, (SELEC
   FROM forms f ORDER BY f.name`).all();
 
 // ---------- spam protection: a signed time stamp (too fast = a bot) and a hidden field ----------
-const sign = (ts) => crypto.createHmac('sha256', config.APP_SECRET).update('form|' + ts).digest('base64url').slice(0, 22);
+// the whole HMAC-SHA-256 (256 bits, also safe against quantum computers); a token from a page rendered before this change (7 Dec 2026)
+// carries the first 22 characters and is still accepted until it is too old
+const sign = (ts) => crypto.createHmac('sha256', config.APP_SECRET).update('form|' + ts).digest('base64url');
 const token = () => { const ts = Date.now(); return `${ts}.${sign(ts)}`; };
 function tokenAge(t) {
   const [ts, sig] = String(t || '').split('.');
-  if (!/^\d{12,14}$/.test(ts || '') || !sig) return null;
-  const a = Buffer.from(sig), b = Buffer.from(sign(ts));
+  if (!/^\d{12,14}$/.test(ts || '') || !sig || (sig.length !== 22 && sig.length !== 43)) return null;
+  const a = Buffer.from(sig), b = Buffer.from(sign(ts).slice(0, sig.length));
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   return Date.now() - +ts;
 }

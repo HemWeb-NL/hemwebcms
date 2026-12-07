@@ -23,6 +23,9 @@ test('security: package audit of the CMS and custom modules, notifications, repo
     assert.equal(r.packages, null);
     assert.ok(r.checks.find((c) => c.id === 'packages' && c.status === 'warn'));
     assert.ok(r.checks.find((c) => c.id === 'https'));
+    // quantum computers: the key exchange of connections (OpenSSL 3.5+), and stored data (symmetric only)
+    assert.equal(r.checks.find((c) => c.id === 'pq_tls').status, require('tls').getCiphers && (() => { try { require('tls').createSecureContext({ ecdhCurve: 'X25519MLKEM768' }); return 'ok'; } catch { return 'warn'; } })());
+    assert.equal(r.checks.find((c) => c.id === 'pq_data').status, 'ok');
     assert.ok(r.events.some((e) => e.event === 'login_failed' && e.count >= 1 && e.warn), JSON.stringify(r.events));
     assert.ok(r.failed_ips.length >= 1);
 

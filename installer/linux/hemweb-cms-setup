@@ -380,6 +380,12 @@ EOF
     "smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination" \
     "smtpd_helo_required = yes" "disable_vrfy_command = yes" "message_size_limit = 52428800" \
     "smtpd_milters = inet:127.0.0.1:8891" "non_smtpd_milters = inet:127.0.0.1:8891" "milter_default_action = accept"
+  # post-quantum key exchange for mail (TLS 1.3, ML-KEM-768 with X25519), when this server's OpenSSL has it (3.5 and
+  # later): Postfix offers it first, servers that don't know it get X25519 as before. Dovecot uses OpenSSL's own list,
+  # which puts it first by itself.
+  if openssl list -kem-algorithms 2>/dev/null | grep -qi 'mlkem768'; then
+    postconf -e "tls_eecdh_auto_curves = X25519MLKEM768 X25519 X448 prime256v1 secp521r1 secp384r1" || true
+  fi
   postconf -M "submission/inet=submission inet n - y - - smtpd"
   postconf -P "submission/inet/syslog_name=postfix/submission" "submission/inet/smtpd_tls_security_level=encrypt" \
     "submission/inet/smtpd_sasl_auth_enable=yes" "submission/inet/smtpd_client_restrictions=permit_sasl_authenticated,reject"

@@ -16,7 +16,7 @@ Open `http://localhost:3000/admin`. On a fresh install the **setup wizard** star
 
 Scripted installs can skip the wizard: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` and the example site is installed automatically.
 
-HemWeb CMS needs **Node.js 22.13 or newer** and nothing else: the database is the SQLite built into Node (`node:sqlite`, see `src/core/sqlite.js`), and the other packages with a platform part (esbuild, sharp) come ready-made. An install never compiles anything, so it never needs Python or C++ build tools.
+`--ignore-scripts` skips better-sqlite3's build step: the package ships prebuilt binaries for Windows, Linux and macOS, and without the flag npm looks for C++ build tools (Visual Studio on Windows) even though nothing gets compiled.
 
 ## Installed by HemWeb
 
@@ -57,25 +57,9 @@ See `.env.example`. The important ones:
 | `PASSWORD_SALT` | Optional: the site's salt for the browser-side password hash (32–128 hex characters). Used once, when the site has no salt yet (otherwise a random one is made and kept in the database). HemWeb gives every site its own salt and pepper, shared by its live, test and develop copies |
 | `SESSION_IDLE_MINUTES`, `SESSION_MAX_HOURS` | Idle timeout (120) and absolute session lifetime (24) |
 | `SESSION_IP_BINDING` | `subnet` (default), `strict` or `off` |
-| `TRUST_PROXY` | Set when running behind nginx, IIS or a Cloudflare tunnel (or see *HTTPS of its own* below) |
+| `TRUST_PROXY` | Set when running behind nginx, IIS or a Cloudflare tunnel |
 
 SMTP, Mollie, Google / Microsoft / Apple / Firebase sign-in and Google Analytics are all configured in the CMS itself.
-
-### HTTPS of its own (`HTTPS=on`)
-
-A site that answers the internet itself, without nginx, IIS, Caddy or a Cloudflare tunnel in front, can have the CMS serve HTTPS (`src/core/https.js`, started by `server.js`):
-
-| Setting | Purpose |
-|---|---|
-| `HTTPS=on` | Switch it on (off by default: plain HTTP on `PORT`) |
-| `HTTPS_PORT`, `HTTP_PORT` | The TLS listener (443) and plain HTTP beside it (80; `off` for none). Plain HTTP answers Let's Encrypt's challenges, redirects (308) every name that has a certificate and serves a name that has none yet |
-| `HTTPS_DOMAINS` | Names for one Let's Encrypt certificate, e.g. `example.com,www.example.com` |
-| `ACME_AGREE=1`, `ACME_EMAIL` | Accept the Let's Encrypt subscriber agreement (without it nothing is ordered) and the account's contact |
-| `ACME_STAGING`, `ACME_DIRECTORY_URL`, `ACME_RENEW_DAYS`, `ACME_AUTO_RENEW` | The staging CA or another ACME CA, renew below 30 days, `off` for no ordering by the server |
-| `ACME_DIR` | Account and certificate (default `data/https/acme`: `accounts/acme-client.json`, `live/<first name>/privkey.pem` + `fullchain.pem`) |
-| `HTTPS_CERT_DIR` | Certificates of your own (default `data/https/certs`): every `.crt`/`.pem` with a `.key` of the same name, used for the names in it, e.g. a self-signed certificate pinned with DANE |
-
-The certificate is chosen per name (SNI) and read again when its file changes, so a renewal needs no restart. Ordering and renewing run in the server a few seconds after the start and every twelve hours, only when the certificate is due. Tests: `test/https.test.js`.
 
 ## What's in it
 
@@ -84,7 +68,6 @@ The certificate is chosen per name (SNI) and read again when its file changes, s
 - **Pages and subpages** with drag and drop, **navigation menus** (nested), **fixed blocks** (shared header, footer and call-to-action content), a **media library**. Uploaded images are converted to **WebP**, small images are enlarged (Lanczos 3 with light sharpening; default to at least 1600 px on the long side, at most ×2) and very large ones scaled down (default 2560 px). Photos are turned upright and their metadata (camera, GPS) is removed. The original is kept privately in `data/media-originals/` and can be downloaded from the image. **Optimise existing images** converts images uploaded earlier, rewrites their addresses in all content (pages, drafts, revisions, blocks, products, settings) and redirects the old address (301). The settings are under Media → Settings. Processing uses `sharp` (libvips, prebuilt for Windows, macOS and Linux). If it cannot load, images are stored as uploaded and the unit tests warn. Images over 100 megapixels are refused (`src/modules/media/images.js`, tests: `test/media-images.test.js`).
 - **Webshop** with products, a five-step checkout, customer accounts, orders, refunds and stock; payments through Mollie, Stripe, PayPal, Skrill, Tikkie (ABN AMRO), Rabo Smart Pay, ING Checkout (Pay.), Revolut, bunq or bank transfer, with every payment method on or off, its own fees and a finance overview, and shipping labels, track & trace and pick-up points through Sendcloud, MyParcel, PostNL or DHL (see *Webshop* below). Keys are encrypted at rest.
 - **Newsletter**: a sign-up block with confirmation by email, subscribers and lists, and news campaigns designed in the email designer (see *Newsletter* below).
-- **Blog** (Admin → Blog): posts per language with a cover photo from the media library, a category, a summary, a publish date (posts dated in the future wait) and a rich text body (headings, lists, quotes, links, code and images, cleaned on save). The website gets `/blog` (`/<lang>/blog` on a site with several languages; the address is a setting) with category filters and pages, every post at `/blog/<slug>` with `BlogPosting` structured data and *More posts*, an RSS feed (`/blog/feed.xml`) and `/blog-sitemap.xml` (listed in robots.txt). Drafts can be previewed by editors (`?preview=1`). The **Blog: latest posts** block shows the newest posts on any page. With *Posts on CMS updates* on (Blog → Settings), every CMS update writes a post with what is new in that version, as a draft or published right away (`src/modules/blog`, tests: `test/blog.test.js`).
 - **Mail**: SMTP settings, a visual **HTML email template designer** (click to edit, `{{variables}}`, sample data, test send) and a mail log. Order confirmations go through it.
 - **Analytics**: built-in cookieless statistics (no IPs or cookies stored, daily-rotating hash) with live visitors, plus optional **Google Analytics 4** behind a consent banner (Consent Mode v2).
 - **Roles and permissions (RBAC)**: granular permissions per module, user and role management, and the last administrator is protected.
@@ -134,6 +117,10 @@ For shops that deliver themselves, such as a drinks shop (`src/modules/shop/loca
 - Products get a **deposit** (charged on top, shown per product, in the cart, on the order, in e-mails and passed to Stripe and PayPal as a line of its own), the **number of items** in the package with **the name of one item** ("€ 1.87 per bottle") and a **brand** (shown above the name and given to search engines). Product pages carry schema.org product data and "You save …" for products on sale.
 - The **Products** block can let visitors **search, filter by category and sort** (popular, price, name, offers first), through the address (`?q=&cat=&sort=`), so it works without JavaScript and can be linked to.
 
+### A site on the CMS: Bier Baas Delft (`sites/bierbaasdelft`)
+
+`sites/bierbaasdelft` is a complete site that runs on this CMS: its own folder with `data/`, `.env` and a site module (`modules/bierbaas`). Start it with `npm run start:bierbaas` (port 3100 by default; see its README). On an empty site the module imports the old Bier Baas Delft shop once: 44 products with photos, deposit and price per bottle, 5 categories as pages, 31 delivery areas with the map, opening hours, 18+, address lookup, the Delft blue theme, menus and pages. It adds the photo header with the postal code check, category tiles, a page per place (`/bezorgen/delft`), a sitemap and permanent redirects from the old addresses (`/bier/…`, `/winkelmand`, `/afrekenen`, …). Tests: `test/site-bierbaasdelft.test.js`.
+
 ## Newsletter (Mail → Campaigns, Subscribers)
 
 `src/modules/newsletter`, screens in `public/admin/newsletter-admin.js`:
@@ -162,6 +149,7 @@ Read and send email in the CMS (`src/modules/webmail`, IMAP with `imapflow`, rea
 - **Websockets** require a valid session and the same origin, and permissions are re-checked on every message.
 - **Headers**: strict CSP (no inline scripts), `frame-ancestors 'self'`, `nosniff` and HSTS in production. Rich text is sanitised, uploads are checked by file signature, and login and setup attempts are throttled.
 - **Security log**: sign-ins, failures, rejected sessions, CSRF and cross-site blocks (*Users → Security log*).
+- **Quantum computers** (`src/core/pqc.js`): HTTPS and the CMS's own connections offer the post-quantum hybrid key exchange X25519MLKEM768 (ML-KEM-768, FIPS 203, together with X25519) on Node.js with OpenSSL 3.5 or newer, so recorded traffic can't be decrypted later; `HEMWEB_TLS_GROUPS` sets a list of your own. Git over SSH (updates) puts `mlkem768x25519` / `sntrup761x25519` first when the server's OpenSSH has them, and the Ubuntu installer does the same for Postfix. Stored data only uses symmetric cryptography (AES-256-GCM, scrypt, HMAC-SHA-256, 256-bit random tokens), which quantum computers don't break. Certificates, DKIM and the keys of payment and sign-in providers still use RSA/ECDSA until their issuers move. The security report (*Security*) shows what this server has.
 - **Dependencies**: `npm audit` reports 0 vulnerabilities.
 
 ## Updating a site (versioned migrations)
@@ -183,7 +171,7 @@ The CMS can update itself to the newest version of its repository (`src/modules/
 3. The new version is staged in `data/cms-update/` and the CMS restarts (the Windows service starts it again). At the very start, before anything is loaded, `server.js` puts the new files in place. The old files go to `data/cms-backups/<version>-<time>/`. Kept: `data/`, `.env`, `modules/` and themes the new version does not bring.
 4. The new version confirms once it listens. If it does not start three times in a row, the previous files are put back automatically. **Restore previous version** does the same by hand.
 
-Settings: repository, branch and an access token for a private repository (stored encrypted), or `CMS_REPO_URL`, `CMS_REPO_BRANCH`, `CMS_REPO_TOKEN` in `.env`; the default is `https://github.com/HemWeb-NL/hemwebcms` (`main`). A site that runs from a git checkout is updated with `git pull --ff-only` and `npm ci`. `HEMWEB_UPDATE_CHECK=off` switches the daily check off. Tests: `test/cms-update.test.js`.
+Settings: repository, branch and an access token for a private repository (stored encrypted), or `CMS_REPO_URL`, `CMS_REPO_BRANCH`, `CMS_REPO_TOKEN` in `.env`; the default is `https://github.com/SourceCodeAndStuff/hemwebcms` (`main`). A site that runs from a git checkout is updated with `git pull --ff-only` and `npm ci`. `HEMWEB_UPDATE_CHECK=off` switches the daily check off. Tests: `test/cms-update.test.js`.
 
 ### The CMS and the website apart (System → CMS updates, System → Website updates)
 

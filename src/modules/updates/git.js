@@ -62,7 +62,10 @@ function gitEnv(token, key) {
   const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never' };
   if (key) {
     const k = keyFile(key), q = (p) => `'${p.replace(/\\/g, '/').replace(/'/g, '')}'`;
-    env.GIT_SSH_COMMAND = `ssh -i ${q(k.file)} -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${q(k.known)}`;
+    // a post-quantum key exchange first when this server's ssh has one (GitHub offers them): what git fetches can't be
+    // decrypted later with a quantum computer (core/pqc.js)
+    const kex = require('../../core/pqc').sshKexOption();
+    env.GIT_SSH_COMMAND = `ssh -i ${q(k.file)} -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${q(k.known)}${kex ? ' ' + kex : ''}`;
   } else if (token) Object.assign(env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'http.extraHeader', GIT_CONFIG_VALUE_0: 'Authorization: Basic ' + Buffer.from('x-access-token:' + token).toString('base64') });
   return env;
 }

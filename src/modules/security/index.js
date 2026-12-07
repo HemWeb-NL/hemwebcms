@@ -128,6 +128,17 @@ function checks(audit, ev) {
   const stale = users.filter((u) => u.active && new Date(String(u.last_login || u.created_at).replace(' ', 'T') + 'Z') < new Date(Date.now() - 90 * 864e5));
   add('stale', stale.length ? 'warn' : 'ok', 'No unused accounts', stale.length ? `${stale.length} active account(s) not used for 90 days: ${stale.slice(0, 5).map((u) => u.email).join(', ')}` : 'Every active account was used in the last 90 days');
   add('env', process.env.ADMIN_PASSWORD ? 'warn' : 'ok', 'No start password left in .env', process.env.ADMIN_PASSWORD ? 'Remove ADMIN_PASSWORD from .env: it was only needed for the first start' : 'ADMIN_PASSWORD is not set');
+  // quantum computers (core/pqc.js): the key exchange of connections can be recorded now and broken later; stored data
+  // uses symmetric cryptography only, which stays safe
+  const pq = require('../../core/pqc').status();
+  add('pq_tls', pq.tls ? 'ok' : 'warn', 'Connections are protected against quantum computers',
+    pq.tls ? 'HTTPS and the connections of the CMS use the post-quantum key exchange X25519MLKEM768 (ML-KEM-768 with X25519)'
+      : 'This Node.js has no ML-KEM (OpenSSL 3.5 or newer): update Node.js under Security → Maintenance');
+  add('pq_data', 'ok', 'Stored data is safe from quantum computers', 'Secrets: AES-256-GCM; passwords: scrypt; sessions, links and form tokens: 256-bit random values and HMAC-SHA-256');
+  let gitKey = false;
+  try { gitKey = !!require('../updates').fullSettings().key; } catch {}
+  if (gitKey) add('pq_ssh', pq.ssh.length ? 'ok' : 'warn', 'Updates are fetched with a post-quantum key exchange',
+    pq.ssh.length ? `git over SSH: ${pq.ssh[0]}` : 'The ssh on this server has no post-quantum key exchange: install OpenSSH 9.0 or newer');
   const failed24 = d().prepare("SELECT COUNT(*) n FROM security_log WHERE event = 'login_failed' AND created_at >= datetime('now', '-1 day')").get().n;
   add('logins', failed24 > 25 ? 'warn' : 'ok', 'No large number of failed sign-ins', `${failed24} failed sign-in(s) in the last 24 hours`);
   void ev;
