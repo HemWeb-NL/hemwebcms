@@ -149,6 +149,64 @@ function update({ by, restart = true, sha = null } = {}) {
   return view();
 }
 
+// ---------- linking a site folder to its repository ----------
+// A site folder next to the CMS that is not in git yet (the server was installed while the repository or its deploy
+// key could not be made): it becomes a checkout of its repository. The repository's files are written into the
+// folder; a file that was there already and differs is kept in <DATA_DIR>/site-link/<time>/ first. Files git does
+// not know (.env, data/, uploads) stay as they are. Then the packages (when the site has any) and a restart.
+const canAdopt = () => ROOT() !== CMS_DIR && !applies() && !process.env.HEMWEB_SITE_DIR && fs.existsSync(ROOT());
+const NEVER = (f) => f === '.env' || /^\.env\./.test(f) || /^data\//.test(f) || /^\.git\//.test(f) || /^node_modules\//.test(f);
+function adopt({ by, repo, branch, key, token, restart = true } = {}) {
+  if (!canAdopt()) throw err(400, applies() ? 'This website is already linked to its repository' : 'This website runs from the CMS folder; it has no folder of its own to link');
+  // what is given is stored first, so a key HemWeb sent is kept also when the download fails (and can be tried again)
+  if (repo || branch || key || token) { const cur = settings(); saveSettings({ repo: repo || undefined, branch: branch || undefined, auto_check: cur.auto_check, auto_install: cur.auto_install, ...(key ? { deploy_key: key } : {}), ...(token ? { token } : {}) }); }
+  const s = settings();
+  if (!s.repo) throw err(400, 'No repository is set for the website');
+  newJob(by);
+  (async () => {
+    const root = ROOT(), stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    step(`Downloading ${s.repo} (${s.branch})`, 0.1);
+    if (!fs.existsSync(path.join(root, '.git'))) {
+      const i = await git(['init', '-q'], { cwd: root, log: add });
+      if (i.code !== 0) throw new Error(i.missing ? 'git is not installed on this server' : 'git init failed: ' + i.out.trim());
+    }
+    const f = await git(['fetch', '--no-tags', s.repo, s.branch], { cwd: root, token: s.token, key: s.key, log: add });
+    if (f.code !== 0) throw new Error(f.missing ? 'git is not installed on this server' : 'Downloading failed: ' + f.out.trim().split('\n').slice(-2).join(' '));
+    const sha = gitSync(['rev-parse', 'FETCH_HEAD']);
+    const tree = (gitSync(['ls-tree', '-r', 'FETCH_HEAD']) || '').split('\n').map((l) => { const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(l); return m && { sha: m[1], file: m[2] }; }).filter(Boolean);
+    if (!tree.some((t) => t.file === 'package.json')) throw new Error('The repository has no package.json: it is not a HemWeb CMS website project');
+    const bad = tree.filter((t) => NEVER(t.file));
+    if (bad.length) throw new Error(`The repository holds files that belong to this server only (${bad.slice(0, 5).map((t) => t.file).join(', ')}): remove them from the repository first`);
+    step('Keeping the files that differ', 0.4);
+    const keep = path.join(config().DATA_DIR, 'site-link', stamp);
+    let kept = 0;
+    for (const t of tree) {
+      const local = path.join(root, t.file);
+      if (!fs.existsSync(local) || !fs.statSync(local).isFile()) continue;
+      if (gitSync(['hash-object', '--', t.file]) === t.sha) continue;
+      fs.mkdirSync(path.dirname(path.join(keep, t.file)), { recursive: true });
+      fs.copyFileSync(local, path.join(keep, t.file));
+      kept++;
+    }
+    add(kept ? `${kept} file(s) that differ from the repository are kept in ${keep}\n` : 'No local files differ from the repository.\n');
+    step('Writing the files of the repository', 0.6);
+    const c = await git(['checkout', '-f', '-B', s.branch, 'FETCH_HEAD'], { cwd: root, log: add });
+    if (c.code !== 0) throw new Error('The files could not be written: ' + c.out.trim().split('\n').slice(-2).join(' '));
+    const plain = s.repo.replace(/\/\/[^@/]+@/, '//');
+    if (gitSync(['remote', 'get-url', 'origin']) === null) gitSync(['remote', 'add', 'origin', plain]); else gitSync(['remote', 'set-url', 'origin', plain]);
+    const deps = Object.keys({ ...(pkg().dependencies || {}), ...(pkg().optionalDependencies || {}) }).length > 0;
+    if (deps) { queueInstall(by, 'website linked to its repository'); add('Its packages are installed when the server starts again.\n'); }
+    remember({ from: null, to: sha, state: 'linked', by });
+    try { security().audit('site_update', { detail: `linked to ${plain} (${s.branch}) at ${String(sha).slice(0, 10)} by ${by}` }); } catch {}
+    step(restart ? 'Done: the server restarts with the website from its repository' : 'Done: the website from its repository runs after the next restart', 1);
+    finish('done', { to: sha, kept, linked: true, restart });
+    if (restart) restartLater(by);
+  })().catch((e) => { add('\n' + e.message + '\n'); finish('failed', null, e.message); });
+  return view();
+}
+// what the System page shows for a website that is not linked yet
+const linkStatus = () => ({ applies: false, adoptable: canAdopt(), dir: ROOT(), settings: publicSettings(), job: view(), last: db().getSetting('site_update_last', null) });
+
 /** The commit from before the last update (Restore previous version). */
 function restore({ by } = {}) {
   if (!applies()) throw err(400, 'This website is not a git checkout of its own');
@@ -204,4 +262,4 @@ function status() {
     can_restore: history.some((h) => h.state === 'done' && h.from) };
 }
 
-module.exports = { applies, dir: ROOT, settings: publicSettings, fullSettings: settings, saveSettings, check, update, restore, applyPending, confirm, status, installed, attach: (x) => { io = x; } };
+module.exports = { applies, canAdopt, adopt, linkStatus, dir: ROOT, settings: publicSettings, fullSettings: settings, saveSettings, check, update, restore, applyPending, confirm, status, installed, attach: (x) => { io = x; } };

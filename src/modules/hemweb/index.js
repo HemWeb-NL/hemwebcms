@@ -34,7 +34,24 @@ const env = () => { const l = link.get(); return { setupToken: process.env.SETUP
 const managed = () => Boolean(env().setupToken && env().url && env().siteToken);
 // the setup with HemWeb is finished: the wizard said so (POST /hemweb/done), or HemWeb did (HEMWEB_SETUP_DONE=1, for a site that
 // was set up before it was linked to HemWeb): then the AI assistant is in the menu instead of the setup chat
-const done = () => Boolean(db.getSetting('hemweb_setup_done', false)) || process.env.HEMWEB_SETUP_DONE === '1';
+// or the setup was left open: the account was made more than LEFT_OPEN ago and the setup chat has been quiet as long
+// (the wizard closed before "Finish"); then the site gets the assistant too, and HemWeb hears the setup is done
+const LEFT_OPEN = Math.max(0, Number(process.env.HEMWEB_SETUP_LEFT_OPEN_MINUTES ?? 120)) * 60e3;
+const ago = (t) => { const ms = Date.parse(String(t || '').replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(t || '')) ? '' : 'Z')); return Number.isFinite(ms) ? Date.now() - ms : 0; };
+function leftOpen() {
+  if (!managed()) return false;
+  const sc = db.getSetting('setup_complete', null);
+  if (!sc || ago(sc.at) < LEFT_OPEN) return false;
+  let last = null; try { last = chats.latest('setup'); } catch { last = null; }
+  return !last || ago(last.updated_at) >= LEFT_OPEN;
+}
+const done = () => {
+  if (db.getSetting('hemweb_setup_done', false) || process.env.HEMWEB_SETUP_DONE === '1') return true;
+  if (!leftOpen()) return false;
+  db.setSetting('hemweb_setup_done', { at: new Date().toISOString(), via: 'left open' });
+  fetch(env().url + '/api/setup-complete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().siteToken}` }, body: '{}', signal: AbortSignal.timeout(20e3) }).catch(() => {});
+  return true;
+};
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const err = (status, message) => Object.assign(new Error(message), { status });
 const str = (v, max) => String(v ?? '').trim().slice(0, max);

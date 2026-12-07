@@ -1698,6 +1698,48 @@
     return el;
   };
 
+  // a website folder of its own that is not in git yet (the server was installed without its repository): link it.
+  // HemWeb does this by itself on the sites it hosts; here it can be done by hand (modules/updates/site.js adopt)
+  App.siteLinkCard = function (box, u, again) {
+    var st = u.settings || {}, j = u.job && !u.job.finished ? u.job : null, last = u.job || u.last, tm = null;
+    App.onLeave(function () { clearTimeout(tm); });
+    box.hidden = false;
+    var access = st.has_key ? (st.key_from_env ? 'Deploy key from .env' : 'Deploy key stored (encrypted)') + (st.key_fingerprint ? ' · <span translate="no">' + esc(st.key_fingerprint) + '</span>' : '') : st.has_token ? 'Access token stored (encrypted)' : 'No deploy key or access token yet';
+    box.innerHTML = '<div class="row"><h2 style="margin:0">' + esc(App.t('Website updates')) + '</h2>' + (j ? chip('Linking…', 'info') : chip(App.t('Not linked to its repository'), 'warn')) + '</div>' +
+      '<p class="muted small">This website has a folder of its own, but it is not linked to its repository yet, so its code cannot be updated or published from git. Linking downloads the repository into the folder. Files that differ from the repository are kept in the data folder first; settings, uploads and the database stay as they are. Then the server restarts.</p>' +
+      (j ? App.bar(j.pct, j.step === 'starting' ? App.t('Starting…') : j.step, '', 'upd-site') : u.job && u.job.restarting ? App.bar(null, App.t('Restarting')) : '') +
+      '<div class="maint-vers"><div class="maint-ver"><span>Repository</span><b class="small" translate="no" style="word-break:break-all">' + esc(st.repo || '–') + (st.repo ? ' (' + esc(st.branch) + ')' : '') + '</b><span class="small muted">' + access + '</span>' +
+      (st.key_public ? '<details class="small"><summary>Public key for GitHub</summary><p class="muted">Add it to the repository on GitHub under Settings → Deploy keys, with read access only.</p><textarea readonly rows="4" style="width:100%;font:12px/1.4 ui-monospace,monospace" translate="no">' + esc(st.key_public) + '</textarea></details>' : '') + '</div>' +
+      '<div class="maint-ver"><span>Folder</span><b class="small" translate="no" style="word-break:break-all">' + esc(u.dir || '') + '</b></div></div>' +
+      '<div class="row"><button class="btn" id="lnk-set"' + (j ? ' disabled' : '') + '>' + I('sliders') + 'Repository and key</button><button class="btn btn-red" id="lnk-go"' + (j || !st.repo ? ' disabled' : '') + '>' + I('download') + 'Link and download</button></div>' +
+      (last ? '<div class="maint-job"><div class="row"><b>Last attempt</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted right">' + esc(App.date(last.started)) + '</span></div>' +
+        (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '');
+    App.sysHead(box, { installed: App.t('Not linked'), newest: st.repo ? st.repo.replace(/^https:\/\/github\.com\//, '') : '–', note: '', state: j ? chip('Linking…', 'info') : last && last.finished && last.state === 'failed' ? chip(App.t('Linking failed'), 'red') : chip(App.t('Not linked to its repository'), 'warn'),
+      pct: j ? (j.pct || 0) : null, actions: [{ proxy: '#lnk-go', label: 'Link', icon: 'download', red: true }] });
+    $('#lnk-set', box).addEventListener('click', function () {
+      App.prompt('The website’s repository', [
+        { name: 'repo', label: 'Repository', value: st.repo || '', required: true, hint: 'The address of the website’s repository, e.g. https://github.com/owner/site' },
+        { name: 'branch', label: 'Branch', value: st.branch || 'main', required: true },
+        { name: 'key_action', label: 'Deploy key', value: st.has_key ? 'keep' : 'new', options: [['keep', st.has_key ? 'Keep the stored deploy key' : 'No deploy key'], ['new', 'Make a new deploy key here'], ['paste', 'Use the private key pasted below']], hint: 'A key made here needs its public key added to the repository on GitHub (Settings → Deploy keys) before linking.' },
+        { name: 'deploy_key', label: 'Private deploy key', type: 'password', placeholder: 'Only with "Use the private key pasted below"' },
+        { name: 'token', label: 'Access token (instead of a deploy key)', type: 'password', placeholder: st.has_token ? '•••••• (stored; leave empty to keep)' : 'For a private repository' },
+      ], 'Save').then(function (v) {
+        if (!v) return;
+        var body = { repo: v.repo, branch: v.branch };
+        if (v.token) body.token = v.token;
+        if (v.key_action === 'new') body.new_key = true; else if (v.key_action === 'paste') body.deploy_key = v.deploy_key || '';
+        App.api('PUT', '/updates/site/settings', body).then(function () { App.toast('Saved'); again(); }).catch(App.fail);
+      });
+    });
+    $('#lnk-go', box).addEventListener('click', function () {
+      App.confirm('Link this website to ' + (st.repo || 'its repository') + ' (' + (st.branch || 'main') + ')? Its files are downloaded into the website folder and the server restarts.', 'Link and download', true).then(function (ok) {
+        if (ok) App.api('POST', '/updates/site/link', {}).then(again).catch(App.fail);
+      });
+    });
+    if (j) tm = setTimeout(again, 2000);
+    else if (u.job && u.job.restarting) App.waitForRestart('Linking the website');
+  };
+
   App.updatesCard = function (box, kind) {
     // kind 'site': the website itself, when it is a project of its own in git (modules/updates/site.js)
     var site = kind === 'site', base = site ? '/updates/site' : '/updates', again = function () { App.updatesCard(box, kind); };
@@ -1706,7 +1748,8 @@
     App.onLeave(function () { clearTimeout(tm); });
     App.api('GET', base).then(function (u) {
       if (!document.body.contains(box)) return;
-      if (site && !u.applies) { box.hidden = true; return; }
+      if (site && !u.applies && !u.adoptable) { box.hidden = true; return; }
+      if (site && !u.applies) return App.siteLinkCard(box, u, again);
       box.hidden = false;
       var j = u.job && !u.job.finished ? u.job : null, last = u.job || u.last, ck = u.check, st = u.settings;
       var latest = ck && ck.latest ? (ck.latest.version ? ck.latest.version : '') + (ck.latest.sha ? ' · ' + ck.latest.sha.slice(0, 7) : '') : '–';
@@ -1733,7 +1776,7 @@
         (u.can_restore ? '<button class="btn btn-ghost" id="upd-back"' + (j ? ' disabled' : '') + '>Restore previous version</button>' : '') + '<button class="btn btn-ghost right" id="upd-set">' + I('sliders') + 'Settings</button></div>' +
         (last ? '<div class="maint-job"><div class="row"><b>Last update</b>' + (last.finished ? chip(last.state === 'done' ? 'Done' : 'Failed', last.state === 'done' ? 'ok' : 'red') : chip('Running…', 'info')) + '<span class="small muted">' + esc(last.step || '') + '</span><span class="small muted right">' + esc(App.date(last.started)) + '</span></div>' +
           (last.error ? '<p class="unsaved-note">' + esc(last.error) + '</p>' : '') + '<details' + (j ? ' open' : '') + '><summary class="small">Log</summary><pre class="maint-log" translate="no">' + esc(last.log || '') + '</pre></details></div>' : '') +
-        (u.history.length ? '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + u.history.map(function (h) { return '<tr><td class="small">' + esc(App.date(h.at)) + '</td><td translate="no">' + esc((h.from || '?') + ' → ' + (h.to || '?')) + '</td><td>' + chip({ done: 'Installed', failed: 'Failed', 'rolled-back': 'Rolled back', restored: 'Previous version back' }[h.state] || h.state, h.state === 'done' ? 'ok' : h.state === 'restored' ? 'info' : 'red') + (h.error ? '<div class="small muted">' + esc(h.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '');
+        (u.history.length ? '<h3 style="margin-top:1rem">History</h3><table class="table"><tbody>' + u.history.map(function (h) { return '<tr><td class="small">' + esc(App.date(h.at)) + '</td><td translate="no">' + esc((h.from || '?') + ' → ' + (h.to || '?')) + '</td><td>' + chip({ done: 'Installed', failed: 'Failed', 'rolled-back': 'Rolled back', restored: 'Previous version back', linked: 'Linked to its repository' }[h.state] || h.state, h.state === 'done' || h.state === 'linked' ? 'ok' : h.state === 'restored' ? 'info' : 'red') + (h.error ? '<div class="small muted">' + esc(h.error) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '');
       App.sysHead(box, { installed: (u.installed.version || '') + (u.installed.sha ? ' · ' + u.installed.sha.slice(0, 7) : ''), newest: latest, note: ck && ck.latest && ck.latest.message || '',
         state: j ? chip('Updating…', 'info') : u.pending ? chip('Installed on the next restart: ' + u.pending.to, 'info') : last && last.finished && last.state === 'failed' ? chip(App.t('Last update failed'), 'red') : ck ? (ck.available ? chip('New version available', 'warn') : ck.newer_commits_same_version ? chip('Newer changes may be available', 'info') : chip('Up to date', 'ok')) : chip('Not checked yet'),
         pct: j ? (j.pct || 0) : null, actions: [{ proxy: '#upd-check', label: 'Check', icon: 'refresh' }, { proxy: '#upd-go', label: 'Update', icon: 'download', red: !!avail }] });

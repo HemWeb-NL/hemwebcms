@@ -316,7 +316,9 @@ module.exports = {
       res.status(202).json(require('../security/maintenance').restartServer(req.user.name || req.user.email));
     });
     // the website itself (site.js)
-    api.get('/updates/site', rbac.requirePerm(PERM), (_req, res) => res.json(site.applies() ? site.status() : { applies: false }));
+    api.get('/updates/site', rbac.requirePerm(PERM), (_req, res) => res.json(site.applies() ? site.status() : site.canAdopt() ? site.linkStatus() : { applies: false }));
+    // a website folder that is not in git yet: linked to its repository (the settings stored first)
+    api.post('/updates/site/link', rbac.requirePerm(PERM), (req, res, next) => { try { res.status(202).json({ job: site.adopt({ by: req.user.name || req.user.email, restart: req.body?.restart !== false }) }); } catch (e) { next(e); } });
     api.post('/updates/site/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await site.check()); } catch (e) { next(e); } });
     api.post('/updates/site/install', rbac.requirePerm(PERM), (req, res, next) => {
       try { res.status(202).json({ job: site.update({ by: req.user.name || req.user.email, restart: req.body?.restart !== false }) }); } catch (e) { next(e); }

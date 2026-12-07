@@ -27,3 +27,17 @@ test('without it a linked site is still in its setup', { timeout: 120000 }, asyn
     assert.deepEqual(st.json, { managed: true, done: false });
   } finally { await srv.stop(); }
 });
+
+test('a setup left open (the wizard closed before "Finish") becomes the AI assistant after a while', { timeout: 120000 }, async () => {
+  const srv = await startServer({ ...LINK, HEMWEB_SETUP_LEFT_OPEN_MINUTES: '0' });
+  try {
+    const admin = client(srv.base); await admin.login();
+    const st = await admin.get('/admin/api/hemweb/status');
+    assert.deepEqual(st.json, { managed: true, done: true });
+    // the assistant is in the menu, and the setup key no longer opens the tools
+    const boot = (await admin.get('/admin/api/bootstrap')).json;
+    assert.ok(JSON.stringify(boot).includes('"assistant"'), 'Assistant in the admin menu');
+    const tools = await fetch(srv.base + '/api/setup/tools', { headers: { Authorization: 'Bearer ' + LINK.SETUP_TOKEN } });
+    assert.notEqual(tools.status, 200);
+  } finally { await srv.stop(); }
+});

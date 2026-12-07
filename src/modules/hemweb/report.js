@@ -17,7 +17,8 @@
  *                            tools below (not with HEMWEB_MAINTENANCE=off)
  *                deploy-key  { target: 'cms' | 'site', repo, branch, key }: the deploy key (read-only, one repository) the
  *                            updates of the CMS or of the website use from now on; HemWeb makes one per site and
- *                            repository and adds it on GitHub. The key is never sent back.
+ *                            repository and adds it on GitHub. The key is never sent back. A website folder that is
+ *                            not in git yet (report git.linkable) is linked to the repository with it (site.js adopt).
  *                landing { on }, export-site, import-site { id }, site-update: test and live (publish.js)
  *              the result: POST <HEMWEB_URL>/api/cms/commands/<id> { ok, result } or { ok: false, error }
  *   tools      (maintenance keys only) site_health, run_tests, test_results, check_packages, fix_packages,
@@ -99,8 +100,10 @@ function gitPart() {
   const one = (s) => s && { repo: s.repo || '', branch: s.branch || '', deploy_key: s.has_key ? s.key_fingerprint || 'set' : null, token: !!s.has_token };
   let cms = null, site = null;
   try { cms = one(require('../updates').settings()); } catch {}
-  try { const u = require('../updates/site'); if (u.applies()) site = one(u.settings()); } catch {}
-  return { cms, site };
+  let linkable = false;
+  try { const u = require('../updates/site'); if (u.applies()) site = one(u.settings()); else linkable = u.canAdopt(); } catch {}
+  // linkable: a website folder of its own that is not in git yet; HemWeb sends its repository and deploy key
+  return { cms, site, linkable };
 }
 
 // the npm on this server (asked once in a while; the report never waits for it)
@@ -185,7 +188,12 @@ const COMMANDS = {
     if (!/^(https:\/\/github\.com\/|git@github\.com:)[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Not a GitHub repository address');
     if (a.target === 'site') {
       const u = require('../updates/site');
-      if (!u.applies()) throw new Error('This site is not a project of its own in git');
+      // a website folder that is not in git yet becomes a checkout of its repository with this key (site.js adopt)
+      if (!u.applies()) {
+        if (!u.canAdopt()) throw new Error('This site is not a project of its own in git');
+        const job = u.adopt({ by: 'HemWeb', repo, branch: branch || 'main', key });
+        return { target: 'site', repo, linking: true, job: job && job.id, fingerprint: (G.publicKey(key) || {}).fingerprint || null };
+      }
       const cur = u.settings();
       u.saveSettings({ repo, branch: branch || cur.branch, deploy_key: key, auto_check: cur.auto_check, auto_install: cur.auto_install });
     } else require('../updates').saveDeployKey(repo, key, branch);
