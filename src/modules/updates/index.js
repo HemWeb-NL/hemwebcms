@@ -30,7 +30,7 @@ const migrator = require('../../core/migrator');
 const { npm } = require('../security/npm');
 
 const PERM = 'system.update';
-const DEFAULT_REPO = 'https://github.com/HemWebNL/hemwebcms';
+const DEFAULT_REPO = 'https://github.com/HemWeb-NL/hemwebcms';
 const WORK = () => path.join(config.DATA_DIR, 'cms-update');
 const err = (status, message) => Object.assign(new Error(message), { status });
 let job = null, io = null;

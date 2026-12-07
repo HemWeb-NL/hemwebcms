@@ -183,7 +183,7 @@ The CMS can update itself to the newest version of its repository (`src/modules/
 3. The new version is staged in `data/cms-update/` and the CMS restarts (the Windows service starts it again). At the very start, before anything is loaded, `server.js` puts the new files in place. The old files go to `data/cms-backups/<version>-<time>/`. Kept: `data/`, `.env`, `modules/` and themes the new version does not bring.
 4. The new version confirms once it listens. If it does not start three times in a row, the previous files are put back automatically. **Restore previous version** does the same by hand.
 
-Settings: repository, branch and an access token for a private repository (stored encrypted), or `CMS_REPO_URL`, `CMS_REPO_BRANCH`, `CMS_REPO_TOKEN` in `.env`; the default is `https://github.com/HemWebNL/hemwebcms` (`main`). A site that runs from a git checkout is updated with `git pull --ff-only` and `npm ci`. `HEMWEB_UPDATE_CHECK=off` switches the daily check off. Tests: `test/cms-update.test.js`.
+Settings: repository, branch and an access token for a private repository (stored encrypted), or `CMS_REPO_URL`, `CMS_REPO_BRANCH`, `CMS_REPO_TOKEN` in `.env`; the default is `https://github.com/HemWeb-NL/hemwebcms` (`main`). A site that runs from a git checkout is updated with `git pull --ff-only` and `npm ci`. `HEMWEB_UPDATE_CHECK=off` switches the daily check off. Tests: `test/cms-update.test.js`.
 
 ### The CMS and the website apart (System → CMS updates, System → Website updates)
 
