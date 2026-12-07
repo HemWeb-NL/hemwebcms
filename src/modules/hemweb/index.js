@@ -517,7 +517,7 @@ module.exports = {
     const kindNow = () => (done() ? 'assistant' : 'setup');
     const fail = (res, r, j) => {
       if (r.status === 503 || j.offline) return { status: 503, body: { offline: true, error: 'The AI is not available right now' } };
-      return { status: r.status === 429 ? 429 : 502, body: { error: j.error || (r.status === 429 ? 'The chat limit for the setup has been reached' : 'AI could not answer') } };
+      return { status: r.status === 429 ? 429 : 502, body: { error: j.error || (r.status === 429 ? 'The chat limit for the setup has been reached' : `AI could not answer (HemWeb: HTTP ${r.status})`) } };
     };
     const who = (req) => (req.user ? { id: req.user.id, name: req.user.name, email: req.user.email } : null);
     api.post('/hemweb/chat', rbac.requirePerm('settings.manage'), async (req, res) => {
