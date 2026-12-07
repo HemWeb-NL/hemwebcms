@@ -122,7 +122,6 @@
 .head-dark .brand, .head-dark .site-nav > ul > li > a { color: var(--on-dark); }
 .head-dark .site-nav > ul > li > a:hover, .head-dark .site-nav > ul > .is-active > a { background: rgba(255,255,255,.08); color: var(--red-hot); }
 .head-dark .site-nav .cart-btn { background: rgba(255,255,255,.08); color: var(--on-dark); }
-.head-dark .site-nav .lock-btn { background: var(--on-dark); color: var(--dark); }
 .head-dark .nav-toggle { background: rgba(255,255,255,.1) !important; }
 .head-dark .nav-toggle span:not(.sr) { background: var(--on-dark) !important; }
 .head-float .site-head { background: transparent; border: 0; backdrop-filter: none; padding: .7rem 0; box-shadow: none !important; }

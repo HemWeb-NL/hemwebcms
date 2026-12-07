@@ -92,10 +92,8 @@ p { margin: 0 0 1em; }
 .has-sub > a::after { content: ''; display: inline-block; width: .4em; height: .4em; margin-left: .45em; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-3px); }
 .nav-sub .nav-sub { left: 100%; top: -.5rem; }
 .head-actions { display: flex; align-items: center; gap: .5rem; }
-.site-nav .cart-btn, .site-nav .lock-btn, .cart-btn, .lock-btn { position: relative; padding: 0; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; color: var(--ink); background: var(--slab-2); }
-.cart-btn svg, .lock-btn svg { width: 1.2rem; height: 1.2rem; }
-.site-nav .lock-btn { background: var(--ink); color: var(--page); }
-.site-nav .lock-btn:hover { background: var(--red); color: var(--btn-text); }
+.site-nav .cart-btn, .cart-btn { position: relative; padding: 0; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; color: var(--ink); background: var(--slab-2); }
+.cart-btn svg { width: 1.2rem; height: 1.2rem; }
 .site-nav .cart-btn:hover { color: var(--red-text); }
 .cart-count { position: absolute; top: -4px; right: -4px; min-width: 1.25rem; height: 1.25rem; padding: 0 .3rem; border-radius: 99px; background: var(--red); color: var(--btn-text); font: 700 .72rem/1.25rem var(--font); text-align: center; }
 .read-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; }
