@@ -10,6 +10,8 @@
   <env name="NODE_ENV" value="production"/>
   <env name="HEMWEB_ROOT" value="%ProgramData%\HemWeb CMS\site"/>
   <env name="HEMWEB_CODE_DIR" value="%BASE%\..\app"/>
+  <!-- installed by the MSI: the MSI updates the CMS and Node.js, not the CMS itself (src/core/packaged.js) -->
+  <env name="HEMWEB_PACKAGED" value="msi"/>
   <env name="PATH" value="%BASE%\..\node;%PATH%"/>
   <startmode>Automatic</startmode>
   <delayedAutoStart>false</delayedAutoStart>

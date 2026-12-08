@@ -11,7 +11,7 @@ before(async () => {
   srv = await startServer();
   admin = client(srv.base); await admin.login();
   const form = (url, fields) => admin.req('POST', url, new URLSearchParams(fields).toString(), { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Hemweb-Screen': '1', Accept: 'text/html' });
-  const f = await form('/admin/screen/support/settings', { enabled: '1', provider: 'bridge' });
+  const f = await form('/admin/screen/support/settings', { enabled: '1', provider: 'bridge', handover: '1' });
   assert.ok(f.status < 400, f.text);
 });
 after(() => srv.stop());
@@ -49,4 +49,23 @@ test('signing out makes someone offline again', async () => {
   assert.equal((await again.me).online, false);
   assert.equal(await online(), false);
   again.s.disconnect();
+});
+
+test('the AI only (handover off): visitors never see a person online, also when someone is', async () => {
+  const form = (url, fields) => admin.req('POST', url, new URLSearchParams(fields).toString(), { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Hemweb-Screen': '1', Accept: 'text/html' });
+  assert.ok((await form('/admin/screen/support/settings', { enabled: '1', provider: 'bridge' })).status < 400);   // (no "handover": off)
+  const { s, me } = await sock(admin);
+  await me;
+  await emit(s, 'support:online', { online: true });
+  assert.equal(await online(), false, '/support/config');
+  const visitor = client(srv.base);
+  const start = await visitor.post('/support/start', { lang: 'en', page: '/' });
+  assert.equal(start.status, 200);
+  assert.equal(start.json.online, false, 'a new chat');
+  const poll = await visitor.get(`/support/thread?thread=${start.json.thread}&token=${start.json.token}`);
+  assert.equal(poll.status, 200, poll.text); assert.equal(poll.json.online, false, 'polling');
+  await emit(s, 'support:online', { online: false });
+  // a person again: handover on
+  assert.ok((await form('/admin/screen/support/settings', { enabled: '1', provider: 'bridge', handover: '1' })).status < 400);
+  s.disconnect();
 });

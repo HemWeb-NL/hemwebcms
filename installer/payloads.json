@@ -1,5 +1,5 @@
 {
-  "_comment": "What the installers bundle. build.ps1 (Windows) and build.sh (Linux) download these into installer/cache and check them: sha256 where the maker publishes one, else the Authenticode signer (Windows). Update a version here and its hash together.",
+  "_comment": "What the installers bundle. build.ps1 (Windows), linux/build.sh and docker/build.sh download these into installer/cache and check them: sha256 where the maker publishes one, else the Authenticode signer (Windows). Update a version here and its hash together.",
   "node": {
     "version": "v22.23.5",
     "win": {
@@ -11,6 +11,11 @@
       "file": "node-v22.23.5-linux-x64.tar.xz",
       "url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz",
       "sha256": "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8"
+    },
+    "linux-arm64": {
+      "file": "node-v22.23.5-linux-arm64.tar.xz",
+      "url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-arm64.tar.xz",
+      "sha256": "2babb9eb5264860d540849f4b064a6fbdebcdc323657d9d382ce23d313fd5e09"
     }
   },
   "hmailserver": {

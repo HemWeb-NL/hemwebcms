@@ -3575,8 +3575,7 @@
 "Shown on the contact page, in the footer and in the Contact details block. A shop without its own ordering hours uses these too.": "Te zien op de contactpagina, in de footer en in het blok Contactgegevens. Een winkel zonder eigen besteltijden gebruikt deze ook.",
 "A second time on this day, for example after a lunch break": "Een tweede tijd op deze dag, bijvoorbeeld na de lunchpauze",
 "Email or name": "E-mailadres of naam",
-"Enter your email address or name": "Vul je e-mailadres of naam in"
-},
+"Enter your email address or name": "Vul je e-mailadres of naam in",
 "HemWeb link": "HemWeb-koppeling",
 "live site": "live site",
 "test site": "testsite",
@@ -3594,7 +3593,6 @@
 "Replace link": "Koppeling vervangen",
 "Link to HemWeb": "Koppelen aan HemWeb",
 "HemWeb's AI may do maintenance on this site (run the tests, check and update packages)": "De AI van HemWeb mag onderhoud doen op deze site (tests draaien, pakketten controleren en bijwerken)",
-"Unlink": "Ontkoppelen",
 "That is not a link code from HemWeb. Copy the whole code, starting with hwc1.": "Dat is geen koppelcode van HemWeb. Kopieer de hele code, die begint met hwc1.",
 "HemWeb does not know this code (any more). Show the code again in HemWeb and paste the new one.": "HemWeb kent deze code niet (meer). Toon de code opnieuw in HemWeb en plak de nieuwe.",
 "Linked, but HemWeb cannot be reached right now ({}). The site tries again every few minutes.": "Gekoppeld, maar HemWeb is nu niet bereikbaar ({}). De site probeert het om de paar minuten opnieuw.",
@@ -3603,5 +3601,23 @@
 "Maintenance by HemWeb is switched off on this site (HemWeb → Koppeling)": "Onderhoud door HemWeb staat uit op deze site (HemWeb-koppeling)",
 "Offline for chat": "Offline voor chat",
 "Online for chat": "Online voor chat",
-"Visitors of the live chat only see someone online after they switch this on": "Bezoekers van de live chat zien pas iemand online als die dit zelf aanzet"
+"Visitors of the live chat only see someone online after they switch this on": "Bezoekers van de live chat zien pas iemand online als die dit zelf aanzet",
+"This CMS was installed with the Ubuntu package: update it with the tray icon (Check for updates) or with the newest hemweb-cms .deb from the release (sudo apt install ./hemweb-cms_<version>_amd64.deb). Node.js comes with it.": "Dit CMS is geïnstalleerd met het Ubuntu-pakket: werk het bij met het pictogram (Controleren op updates) of met de nieuwste hemweb-cms .deb uit de release (sudo apt install ./hemweb-cms_<versie>_amd64.deb). Node.js zit erbij.",
+"This CMS was installed with the Windows installer: update it with the tray icon (Check for updates) or with the newest MSI from the release. Node.js comes with it.": "Dit CMS is geïnstalleerd met de Windows-installer: werk het bij met het pictogram (Controleren op updates) of met de nieuwste MSI uit de release. Node.js zit erbij.",
+"This CMS runs in Docker: update it with sudo bash install.sh --update (or docker compose pull && docker compose up -d in its folder). Node.js comes with the image.": "Dit CMS draait in Docker: werk het bij met sudo bash install.sh --update (of docker compose pull && docker compose up -d in zijn map). Node.js zit in de image.",
+"Not linked to a repository": "Niet gekoppeld aan een repository",
+"Not linked to its repository": "Niet gekoppeld aan zijn repository",
+"Not linked": "Niet gekoppeld",
+"Linking…": "Koppelen…",
+"Linking failed": "Koppelen mislukt",
+"Link and download": "Koppelen en downloaden",
+"Repository and key": "Repository en sleutel",
+"Last attempt": "Laatste poging",
+"No deploy key or access token yet": "Nog geen deploy key of toegangstoken",
+"The website’s repository": "De repository van de website",
+"A key made here needs its public key added to the repository on GitHub (Settings → Deploy keys) before linking.": "Van een sleutel die hier is gemaakt, moet de publieke sleutel eerst aan de repository op GitHub worden toegevoegd (Settings → Deploy keys) voordat je koppelt.",
+"Link this website to {} ({})? Its files are downloaded into the website folder and the server restarts.": "Deze website koppelen aan {} ({})? De bestanden worden in de map van de website gedownload en de server herstart.",
+"Linking the website": "De website wordt gekoppeld",
+"This website has a folder of its own, but it is not linked to its repository yet, so its code cannot be updated or published from git. Linking downloads the repository into the folder. Files that differ from the repository are kept in the data folder first; settings, uploads and the database stay as they are. Then the server restarts.": "Deze website heeft een eigen map, maar is nog niet gekoppeld aan zijn repository, dus de code kan niet vanuit git worden bijgewerkt of gepubliceerd. Koppelen downloadt de repository in de map. Bestanden die afwijken van de repository worden eerst in de datamap bewaard; instellingen, uploads en de database blijven zoals ze zijn. Daarna herstart de server."
+}
 }

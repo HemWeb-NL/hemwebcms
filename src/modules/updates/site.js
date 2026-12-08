@@ -155,7 +155,8 @@ function update({ by, restart = true, sha = null } = {}) {
 // folder; a file that was there already and differs is kept in <DATA_DIR>/site-link/<time>/ first. Files git does
 // not know (.env, data/, uploads) stay as they are. Then the packages (when the site has any) and a restart.
 const canAdopt = () => ROOT() !== CMS_DIR && !applies() && !process.env.HEMWEB_SITE_DIR && fs.existsSync(ROOT());
-const NEVER = (f) => f === '.env' || /^\.env\./.test(f) || /^data\//.test(f) || /^\.git\//.test(f) || /^node_modules\//.test(f);
+// (.env.example and the like are fine: an example without secrets)
+const NEVER = (f) => f === '.env' || (/^\.env\./.test(f) && !/\.(example|sample|template|dist)$/.test(f)) || /^data\//.test(f) || /^\.git\//.test(f) || /^node_modules\//.test(f);
 function adopt({ by, repo, branch, key, token, restart = true } = {}) {
   if (!canAdopt()) throw err(400, applies() ? 'This website is already linked to its repository' : 'This website runs from the CMS folder; it has no folder of its own to link');
   // what is given is stored first, so a key HemWeb sent is kept also when the download fails (and can be tried again)

@@ -50,7 +50,9 @@ const CODE_DIR = path.basename(path.dirname(__dirname)) === 'modules' && path.ba
 // (HEMWEB_ROOT), as HemWeb's own site does: an update installed in the site folder would never run, so the
 // code is updated where it lives instead
 // a site that is a project of its own next to the CMS (modules/updates/site.js updates that one) is external too
-const mode = () => process.env.HEMWEB_CMS_EXTERNAL === '1' || require('./site').applies() ? 'external'
+// 'packaged' (HEMWEB_PACKAGED, core/packaged.js): installed by HemWeb's .deb, MSI or Docker image, which also update it
+const packaged = require('../../core/packaged');
+const mode = () => packaged.kind() ? 'packaged' : process.env.HEMWEB_CMS_EXTERNAL === '1' || require('./site').applies() ? 'external'
   : fs.existsSync(path.join(config.ROOT, 'src')) ? (fs.existsSync(path.join(config.ROOT, '.git')) ? 'git' : 'source') : 'built';
 // external, but the CMS's folder is a git checkout: updated there with git pull (and npm ci), then a restart
 const codeGit = () => !!CODE_DIR && fs.existsSync(path.join(CODE_DIR, '.git'));
@@ -162,6 +164,7 @@ async function trial(dist) {
 
 // sha (from git only): exactly this commit of the branch (the one continuous integration tested), else the newest
 function update({ by, restart = true, allowOlder = false, sha = null } = {}) {
+  if (mode() === 'packaged') throw err(400, packaged.how());
   if (mode() === 'external' && !codeGit()) throw err(400, externalError());
   newJob(by);
   (async () => {
@@ -265,7 +268,7 @@ module.exports = {
           } catch (e) { console.error('[updates] check:', e.message); }
         }
         const c = db.getSetting('cms_update_check', null);
-        if (s.auto_install && (mode() !== 'external' || codeGit()) && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
+        if (s.auto_install && mode() !== 'packaged' && (mode() !== 'external' || codeGit()) && c && c.available && new Date().getHours() === 4 && !(job && !job.finished)) {
           try { update({ by: 'automatic update' }); } catch {}
         }
         // the website itself, when it is a project of its own
@@ -300,9 +303,9 @@ module.exports = {
       }
       res.json({ installed: inst, mode: mode(), settings: publicSettings(), check: ck, job: view(), last: db.getSetting('cms_update_last', null),
         pending: pending && { state: pending.state, from: pending.from, to: pending.to }, history: (updater.read(updater.paths().history) || []).slice(0, 10).map((h) => ({ state: h.state, from: h.from, to: h.to, sha: h.sha, at: h.at, error: h.error, by: h.by })),
-        code_dir: mode() === 'external' ? CODE_DIR : null, code_git: mode() === 'external' && codeGit(),
+        code_dir: mode() === 'external' ? CODE_DIR : null, code_git: mode() === 'external' && codeGit(), packaged: packaged.kind() || null, packaged_how: packaged.how() || null,
         packages: { pending: require('../../core/preflight').pending(), last: require('../../core/preflight').last() },
-        can_restore: mode() !== 'external' && (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
+        can_restore: mode() !== 'external' && mode() !== 'packaged' && (updater.read(updater.paths().history) || []).some((h) => h.state === 'done' && h.backup && fs.existsSync(h.backup)) });
     });
     api.post('/updates/check', rbac.requirePerm(PERM), async (_req, res, next) => { try { res.json(await check()); } catch (e) { next(e); } });
     api.post('/updates/install', rbac.requirePerm(PERM), (req, res, next) => {
@@ -310,6 +313,7 @@ module.exports = {
     });
     api.get('/updates/job', rbac.requirePerm(PERM), (_req, res) => res.json({ job: view() }));
     api.post('/updates/restore', rbac.requirePerm(PERM), (req, res) => {
+      if (mode() === 'packaged') return res.status(400).json({ error: packaged.how() });
       if (mode() === 'external') return res.status(400).json({ error: externalError() });
       fs.mkdirSync(WORK(), { recursive: true });
       fs.writeFileSync(updater.paths().file, JSON.stringify({ state: 'rollback', by: req.user.email }));

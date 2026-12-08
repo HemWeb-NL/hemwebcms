@@ -222,12 +222,14 @@ module.exports = {
     const M = require('./maintenance'), SYS = rbac.requirePerm('system.update');
     const by = (req) => req.user.name || req.user.email;
     const go = (fn) => async (req, res, next) => { try { res.status(202).json({ job: await fn(req) }); } catch (e) { next(e); } };
+    // an installed CMS (core/packaged.js): its packages and Node.js come with the installer, never changed here
+    const own = (fn) => (req, res, next) => { const P = require('../../core/packaged'); if (P.kind()) return res.status(400).json({ error: P.how() }); return fn(req, res, next); };
     api.get('/security/maintenance', SYS, async (_req, res, next) => { try { res.json(await M.versions()); } catch (e) { next(e); } });
     api.get('/security/maintenance/job', SYS, (_req, res) => res.json({ job: M.view() }));
-    api.post('/security/maintenance/fix', SYS, go((req) => M.fixPackages({ major: !!req.body?.major, restart: !!req.body?.restart, by: by(req) })));
-    api.post('/security/maintenance/rebuild', SYS, go((req) => M.rebuild({ restart: req.body?.restart !== false, by: by(req) })));
-    api.post('/security/maintenance/npm', SYS, go((req) => M.updateNpm({ by: by(req) })));
-    api.post('/security/maintenance/node', SYS, go((req) => M.updateNode({ by: by(req) })));
+    api.post('/security/maintenance/fix', SYS, own(go((req) => M.fixPackages({ major: !!req.body?.major, restart: !!req.body?.restart, by: by(req) }))));
+    api.post('/security/maintenance/rebuild', SYS, own(go((req) => M.rebuild({ restart: req.body?.restart !== false, by: by(req) }))));
+    api.post('/security/maintenance/npm', SYS, own(go((req) => M.updateNpm({ by: by(req) }))));
+    api.post('/security/maintenance/node', SYS, own(go((req) => M.updateNode({ by: by(req) }))));
     api.post('/security/maintenance/restart', SYS, (req, res) => res.status(202).json(M.restartServer(by(req))));
 
     api.post('/security/weekly-test', rbac.requirePerm(PERM), async (_req, res, next) => {

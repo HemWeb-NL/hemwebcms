@@ -50,7 +50,8 @@ if (-not $SkipCmsBuild) {
   Push-Location $Repo
   try { & npm run build; if ($LASTEXITCODE) { throw 'npm run build failed' } } finally { Pop-Location }
 }
-if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
+for ($i = 0; (Test-Path $Stage) -and $i -lt 10; $i++) { try { Remove-Item -Recurse -Force $Stage -ErrorAction Stop } catch { Start-Sleep -Seconds 2 } }   # (an IDE may hold a file in it for a moment)
+if (Test-Path $Stage) { throw "$Stage could not be removed: a program holds a file in it open" }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'tools'), (Join-Path $Stage 'redist') | Out-Null
 $App = Join-Path $Stage 'app'
 & robocopy (Join-Path $Repo 'dist') $App /E /NFL /NDL /NJH /NJS /NP /XD node_modules | Out-Null
@@ -66,11 +67,18 @@ try {
 # Windows has every file of an unsigned MSI scanned before it starts installing
 $junkExt = '\.(d\.ts|d\.mts|d\.cts|map|md|markdown|ts|mts|cts|flow)$'
 $junkDir = '[\\/](test|tests|__tests__|docs|doc|example|examples|typings|\.github)[\\/]'
+# (an IDE or the indexer may hold a new file open for a moment: tried again, and left in when it stays locked)
+function Remove-Retry([string]$Item) {
+  for ($i = 0; $i -lt 10; $i++) {
+    try { Remove-Item -LiteralPath $Item -Force -ErrorAction Stop; return $true } catch { Start-Sleep -Milliseconds 300 }
+  }
+  Write-Warning "Locked, left in: $Item"; return $false
+}
 $pruned = 0
 Get-ChildItem (Join-Path $App 'node_modules') -Recurse -File | Where-Object { $_.FullName -match $junkExt -or $_.FullName -match $junkDir } |
-  ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; $pruned++ }
+  ForEach-Object { if (Remove-Retry $_.FullName) { $pruned++ } }
 Get-ChildItem (Join-Path $App 'node_modules') -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
-  Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+  Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force) } | ForEach-Object { [void](Remove-Retry $_.FullName) }
 Write-Host "Left out $pruned files the CMS doesn't run"
 
 # 2. Node.js, the service wrapper, hMailServer and the Visual C++ runtime

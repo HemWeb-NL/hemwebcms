@@ -12,6 +12,8 @@ WorkingDirectory=/var/lib/hemweb-cms/site
 Environment=NODE_ENV=production
 Environment=HEMWEB_ROOT=/var/lib/hemweb-cms/site
 Environment=HEMWEB_CODE_DIR=/opt/hemweb-cms/app
+# installed by the package: the package updates the CMS and Node.js, not the CMS itself (src/core/packaged.js)
+Environment=HEMWEB_PACKAGED=deb
 Environment=PATH=/opt/hemweb-cms/node/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/opt/hemweb-cms/node/bin/node /opt/hemweb-cms/app/server.js
 Restart=always

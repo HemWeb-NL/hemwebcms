@@ -27,6 +27,7 @@ const { spawn, spawnSync } = require('child_process');
 const config = require('../../core/config');
 const db = require('../../core/db');
 const { npm } = require('./npm');
+const packaged = require('../../core/packaged');
 
 const MOD_DIR = () => path.join(config.ROOT, 'modules');
 const CODE_DIR = path.resolve(__dirname, '..', '..', '..');   // the CMS's own folder (next to the site's, or the same)
@@ -90,7 +91,8 @@ async function versions() {
   return {
     node: { current: process.version, latest: latestCache.node && latestCache.node.version, latest_name: latestCache.node && latestCache.node.lts, update: !!(latestCache.node && newer(latestCache.node.version, process.version)) },
     npm: { current: npmVersion || null, latest: latestCache.npm, update: !!(latestCache.npm && npmVersion && newer(latestCache.npm, npmVersion)) },
-    platform: process.platform, can_update_node: WIN || Boolean(runtimeTool()), service: supervised(),
+    platform: process.platform, can_update_node: !packaged.kind() && (WIN || Boolean(runtimeTool())), service: supervised(),
+    packaged: packaged.kind() || null, packaged_how: packaged.how() || null,
     last: checkNodeUpdate(), job: view(),
   };
 }

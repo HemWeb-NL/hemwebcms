@@ -284,9 +284,11 @@ const wantOnline = new Set();        // user ids that switched themselves online
 const agentSockets = new Map();      // user id -> ids of their open admin sockets
 const offTimers = new Map();         // user id -> timer that switches them off after their last CMS tab closed
 const anyAgentOnline = () => [...wantOnline].some((id) => (agentSockets.get(id)?.size || 0) > 0);
+// what visitors see: never a person online when the chat is the AI only (setting "handover" off)
+const visibleOnline = () => handover() && anyAgentOnline();
 function presenceChanged(was) {
   const now = anyAgentOnline();
-  if (now !== was) try { nsp && nsp.emit('presence', { online: now }); } catch {}
+  if (now !== was) try { nsp && nsp.emit('presence', { online: now && handover() }); } catch {}
 }
 function setOnline(userId, on) {
   const was = anyAgentOnline();
@@ -463,7 +465,7 @@ module.exports = {
     pub.use(express.json({ limit: '32kb' }));
     const ok = (t, tok) => t && crypto.timingSafeEqual(Buffer.from(String(tok || '').slice(0, 64).padEnd(32)), Buffer.from(String(t.token).slice(0, 64).padEnd(32))) && t.token === tok;
 
-    pub.get('/config', (req, res) => { const s = settings(); res.json({ enabled: !!s.enabled, online: anyAgentOnline(), ai: s.ai_enabled && aiConfigured(s) }); });
+    pub.get('/config', (req, res) => { const s = settings(); res.json({ enabled: !!s.enabled, online: visibleOnline(), ai: s.ai_enabled && aiConfigured(s) }); });
 
     pub.post('/start', (req, res) => {
       if (!settings().enabled) return res.status(404).json({ error: 'off' });
@@ -473,7 +475,7 @@ module.exports = {
       const context = typeof req.body?.context === 'string' ? req.body.context.slice(0, MAX_CONTEXT) : '';
       const tok = token();
       const id = d().prepare("INSERT INTO support_threads (token, status, lang, page, context) VALUES (?, 'ai', ?, ?, ?)").run(tok, lang, page, context).lastInsertRowid;
-      res.json({ thread: id, token: tok, greeting: greetingFor(lang), online: anyAgentOnline() });
+      res.json({ thread: id, token: tok, greeting: greetingFor(lang), online: visibleOnline() });
     });
 
     pub.post('/message', async (req, res) => {
@@ -495,27 +497,27 @@ module.exports = {
       // a person has joined (replied): from now on they answer, the AI stays quiet
       if (t.status === 'open') {
         notifyAgents(t, T('', 'New message in the live chat'), text);
-        return res.json({ ok: true, id: m.id, status: t.status, online: anyAgentOnline() });
+        return res.json({ ok: true, id: m.id, status: t.status, online: visibleOnline() });
       }
       if (t.status === 'closed') { d().prepare("UPDATE support_threads SET status = 'ai' WHERE id = ?").run(t.id); t.status = 'ai'; }
       // the AI is off or not set up: hand it to a person
       if (!s.ai_enabled || !aiConfigured(s)) {
         if (!handover(s)) { addMsg(t.id, 'system', T(t.lang, 'The assistant can\u2019t answer right now. Please try again later.')); return res.json({ ok: true, id: m.id, status: t.status, online: false }); }
         if (t.status === 'ai') escalateThread(t, text); else notifyAgents(t, T('', 'New message in the live chat'), text, { email: true });
-        return res.json({ ok: true, id: m.id, status: 'escalated', online: anyAgentOnline() });
+        return res.json({ ok: true, id: m.id, status: 'escalated', online: visibleOnline() });
       }
       // asked for a person but no one has joined yet: the AI keeps helping in the meantime (and the person is pinged)
       if (t.status === 'escalated') notifyAgents(t, T('', 'New message in the live chat'), text, { email: true });
       // the AI answers in the background (the bridge can take a minute); the widget polls and shows "typing".
       // A message sent while it is still busy is answered right after, together with the earlier ones.
       if (typingNow.has(t.id)) again.add(t.id); else answerWithAi(t);
-      res.json({ ok: true, id: m.id, status: t.status, typing: true, online: anyAgentOnline() });
+      res.json({ ok: true, id: m.id, status: t.status, typing: true, online: visibleOnline() });
     });
 
     pub.get('/thread', (req, res) => {
       const t = thread(req.query.thread);
       if (!ok(t, req.query.token)) return res.status(403).json({ error: 'no' });
-      res.json({ status: t.status, online: anyAgentOnline(), typing: typingNow.has(t.id), hasEmail: !!t.email, messages: msgsOf(t.id, req.query.after).map(publicMsg) });
+      res.json({ status: t.status, online: visibleOnline(), typing: typingNow.has(t.id), hasEmail: !!t.email, messages: msgsOf(t.id, req.query.after).map(publicMsg) });
     });
 
     pub.post('/escalate', (req, res) => {
@@ -532,7 +534,7 @@ module.exports = {
         lastNotified.delete(t.id);
         notifyAgents(t, T('', 'A visitor wants to talk to a person'), lastVisitorText(t), { email: true });
       } else if (t.status === 'ai') escalateThread(t, lastVisitorText(t));
-      res.json({ ok: true, status: t.status === 'ai' ? 'escalated' : t.status, online: anyAgentOnline(), hasEmail: !!t.email });
+      res.json({ ok: true, status: t.status === 'ai' ? 'escalated' : t.status, online: visibleOnline(), hasEmail: !!t.email });
     });
 
     app.use('/support', pub);
@@ -544,7 +546,7 @@ module.exports = {
       const t = thread(id);
       if (!ok(t, tok)) return socket.disconnect(true);
       socket.join('t:' + t.id);
-      socket.emit('ready', { online: anyAgentOnline() });
+      socket.emit('ready', { online: visibleOnline() });
     });
 
     // ---- agents on the admin socket: presence (only online after switching it on themselves) ----

@@ -47,7 +47,8 @@ function targets() {
   if (site().applies()) out.push('site');
   const u = cms().status ? cms().status() : null;
   if (!u || u.mode === 'git' || (u.mode === 'external' && u.code_git)) out.push('cms');
-  if (settings().runtime) out.push('runtime');
+  // (an installed CMS gets its Node.js with the installer's next version: core/packaged.js)
+  if (settings().runtime && !require('../../core/packaged').kind()) out.push('runtime');
   return out;
 }
 // the tests of the website: the module that declares them for the site folder (module.tests), else what the website's
