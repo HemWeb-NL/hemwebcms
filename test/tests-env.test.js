@@ -9,7 +9,8 @@ const os = require('os');
 const path = require('path');
 
 test('a test run does not see the site\'s settings, only the computer\'s and what it is given', async () => {
-  const site = { HEMWEB_CMS_EXTERNAL: '1', HEMWEB_URL: 'https://hemweb.nl', HEMWEB_SITE_TOKEN: 'site-secret', SMTP_PASS: 'smtp-secret', PASSWORD_PEPPER: 'pepper', ADMIN_PASSWORD: 'start', DATA_DIR: '/live/data', MAILBOX_TOOL: 'C:\\hemweb\\tools\\mailbox.ps1' };
+  // (DATA_DIR: a folder anyone may make; loading the CMS creates it, also on a machine without root)
+  const site = { HEMWEB_CMS_EXTERNAL: '1', HEMWEB_URL: 'https://hemweb.nl', HEMWEB_SITE_TOKEN: 'site-secret', SMTP_PASS: 'smtp-secret', PASSWORD_PEPPER: 'pepper', ADMIN_PASSWORD: 'start', DATA_DIR: path.join(os.tmpdir(), 'hemweb-envtest-live', 'data'), MAILBOX_TOOL: 'C:\\hemweb\\tools\\mailbox.ps1' };
   const before = {};
   for (const [k, v] of Object.entries(site)) { before[k] = process.env[k]; process.env[k] = v; }
   process.env.HEMWEB_TEST_TARGET = 'dist';
