@@ -108,7 +108,7 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     const res = { path: p, status: 0, ms: 0, title: '', issues: [] };
     const issue = (level, text) => res.issues.push({ level, text });
     let x;
-    try { x = await get(p, 'GET', jar); } catch (e) { res.status = 0; issue('error', `Did not answer: ${e.name === 'TimeoutError' ? 'took longer than 20 seconds' : e.message}`); return res; }
+    try { x = await get(p, 'GET', jar); } catch (e) { res.status = 0; issue('error', `Did not answer: ${e.name === 'TimeoutError' ? 'took longer than 20 seconds' : e.message}${e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : ''}`); return res; }
     res.status = x.r.status; res.ms = x.ms;
     if (x.hops >= 5) issue('error', 'Redirects more than 5 times (a redirect loop?)');
     else if (x.hops) res.redirect = x.finalPath;

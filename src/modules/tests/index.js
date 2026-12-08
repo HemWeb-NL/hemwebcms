@@ -157,7 +157,10 @@ function client() {
     api: (method, p, body) => internal.call(method, p, body),
     async get(p, { method = 'GET', headers = {}, body } = {}) {
       const t0 = Date.now();
-      const r = await fetch(base + p, { method, headers: { 'User-Agent': 'HemwebCMS-Tests/1.0', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(30e3) });
+      let r;
+      // which address, and why: "fetch failed" alone doesn't say (the reason is in e.cause: ECONNRESET, a bad header …)
+      try { r = await fetch(base + p, { method, headers: { 'User-Agent': 'HemwebCMS-Tests/1.0', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(30e3) }); }
+      catch (e) { throw new Error(`${method} ${p}: ${e.name === 'TimeoutError' ? 'took longer than 30 seconds' : e.message}${e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : ''}`, { cause: e }); }
       const text = await r.text();
       return { status: r.status, headers: r.headers, text, ms: Date.now() - t0 };
     },

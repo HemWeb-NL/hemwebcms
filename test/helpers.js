@@ -47,7 +47,10 @@ function client(base, { ua = UA, origin = true } = {}) {
       if (origin && method !== 'GET' && !('Origin' in h)) h.Origin = base;
       let payload;
       if (body !== undefined && !(typeof body === 'string')) { h['Content-Type'] = 'application/json'; payload = JSON.stringify(body); } else payload = body;
-      const res = await fetch(base + url, { method, headers: h, body: payload, redirect: 'manual' });
+      let res;
+      // "fetch failed" alone says nothing: the request and the reason underneath (ECONNRESET, a bad header …) go with it
+      try { res = await fetch(base + url, { method, headers: h, body: payload, redirect: 'manual' }); }
+      catch (e) { throw new Error(`${method} ${url}: ${e.message}${e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : ''}`, { cause: e }); }
       for (const sc of res.headers.getSetCookie()) {
         const [kv] = sc.split(';'); const i = kv.indexOf('=');
         const k = kv.slice(0, i), v = kv.slice(i + 1);
