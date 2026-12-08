@@ -81,7 +81,9 @@ async function crawl({ base, maxPages = 400, external = false, onProgress = () =
     const t0 = Date.now();
     let url = base + p, hops = 0, r, away = null;
     for (;;) {
-      r = await fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*', ...(jar.size ? { Cookie: cookie(jar) } : {}) }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
+      const go = () => fetch(url, { method, redirect: 'manual', headers: { 'User-Agent': UA, Accept: method === 'GET' ? 'text/html,*/*' : '*/*', ...(jar.size ? { Cookie: cookie(jar) } : {}) }, signal: AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(20e3), ...(signal ? [signal] : [])]) : AbortSignal.timeout(20e3) });
+      // a kept-alive connection closed just as it was reused ("read ECONNRESET", hemweb.nl on Node 26): asked again once
+      try { r = await go(); } catch (e) { if (!['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(e?.cause?.code)) throw e; r = await go(); }
       keep(r, jar);
       if (r.status >= 300 && r.status < 400 && r.headers.get('location') && hops < 5) {
         const next = new URL(r.headers.get('location'), url);

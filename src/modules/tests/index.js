@@ -148,6 +148,8 @@ async function runTests(list, ctx) {
   return { summary: { total: results.length, passed: n('pass'), failed: n('fail'), warnings: n('warn'), skipped: n('skip') }, results };
 }
 
+// a reused connection that was closed under the request (the server's keep-alive ran out at the same moment)
+const stale = (e) => ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(e?.cause?.code);
 function client() {
   const base = `http://127.0.0.1:${internal.port()}`;
   return {
@@ -163,7 +165,10 @@ function client() {
       const t0 = Date.now();
       let r;
       // which address, and why: "fetch failed" alone doesn't say (the reason is in e.cause: ECONNRESET, a bad header …)
-      try { r = await fetch(base + p, { method, headers: { 'User-Agent': 'HemwebCMS-Tests/1.0', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(30e3) }); }
+      const go = () => fetch(base + p, { method, headers: { 'User-Agent': 'HemwebCMS-Tests/1.0', ...headers }, body, redirect: 'manual', signal: AbortSignal.timeout(30e3) });
+      // a kept-alive connection the server closed just as it was reused ("read ECONNRESET": hemweb.nl on Node 26, the
+      // CMS's own test run reproduced it about one run in four): a GET is asked again once, as browsers do
+      try { try { r = await go(); } catch (e) { if (!['GET', 'HEAD'].includes(method) || !stale(e)) throw e; r = await go(); } }
       catch (e) { throw new Error(`${method} ${p}: ${e.name === 'TimeoutError' ? 'took longer than 30 seconds' : e.message}${e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : ''}`, { cause: e }); }
       const text = await r.text();
       return { status: r.status, headers: r.headers, text, ms: Date.now() - t0 };

@@ -49,7 +49,10 @@ function client(base, { ua = UA, origin = true } = {}) {
       if (body !== undefined && !(typeof body === 'string')) { h['Content-Type'] = 'application/json'; payload = JSON.stringify(body); } else payload = body;
       let res;
       // "fetch failed" alone says nothing: the request and the reason underneath (ECONNRESET, a bad header …) go with it
-      try { res = await fetch(base + url, { method, headers: h, body: payload, redirect: 'manual' }); }
+      // a kept-alive connection the server closed just as it was reused (read ECONNRESET, seen with Node 26): a GET is
+      // asked again once, as browsers do
+      const go = () => fetch(base + url, { method, headers: h, body: payload, redirect: 'manual' });
+      try { try { res = await go(); } catch (e) { if (method !== 'GET' || !['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(e?.cause?.code)) throw e; res = await go(); } }
       catch (e) { throw new Error(`${method} ${url}: ${e.message}${e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : ''}`, { cause: e }); }
       for (const sc of res.headers.getSetCookie()) {
         const [kv] = sc.split(';'); const i = kv.indexOf('=');
