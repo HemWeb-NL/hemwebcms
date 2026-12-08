@@ -691,6 +691,8 @@ html.frame-mode, html.frame-mode body { overflow: hidden; }
 .pop-lang .lang-pick { margin: 0; }
 @media (max-width: 900px) { .user-txt { display: none; } .user-btn { padding: .2rem; } }
 @media (max-width: 560px) { .top-tools > .lang-pick, .top-tools > a.icon-btn { display: none; } .pop-lang { display: flex; } .top { gap: .5rem; } }
+/* phones: the pop-ups (notifications, account) hang from the right edge of the top bar instead of from their button, so they stay on the screen (8 Dec 2026) */
+@media (max-width: 640px) { .top .tool { position: static; } .top .pop { right: .75rem; max-width: calc(100vw - 1.5rem); } }
 
 /* ---------- security report ---------- */
 .sec-checks { display: flex; flex-direction: column; gap: .55rem; }
