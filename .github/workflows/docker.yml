@@ -1,0 +1,80 @@
+# The Docker images of HemWeb XMS (installer/docker): built for amd64 and arm64 and pushed to Docker Hub when a version
+# tag (v1.14.0) is pushed, or by hand (Actions → Docker images → Run workflow). The tests run first.
+#   <DOCKERHUB_IMAGE>:<version> and :latest           the XMS
+#   <DOCKERHUB_IMAGE>-mail:<version> and :latest      its mail server
+# Repository settings → Secrets and variables → Actions:
+#   secret DOCKERHUB_USERNAME   the Docker Hub account (cannoutusethisusername)
+#   secret DOCKERHUB_TOKEN      a Docker Hub personal access token with Read & Write (Docker Hub → Account settings →
+#                               Personal access tokens)
+#   variable DOCKERHUB_IMAGE    optional; default cannoutusethisusername/hemwebxms
+# install.sh (with this version filled in) is added to the GitHub release of the tag when there is one.
+name: Docker images
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: 'Also tag the images as latest'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  images:
+    needs: test
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'cannoutusethisusername/hemwebxms' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push
+        env:
+          PLATFORMS: linux/amd64,linux/arm64
+          PUSH: '1'
+          LATEST: ${{ (github.event_name == 'push' || inputs.latest) && '1' || '0' }}
+        run: bash installer/docker/build.sh
+      - name: install.sh for this version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          mkdir -p installer/out
+          sed -e "s/^INSTALLER_VERSION=@VERSION@$/INSTALLER_VERSION=$VERSION/" -e "s#^IMAGE=\${IMAGE:-[^}]*}#IMAGE=\${IMAGE:-$IMAGE}#" installer/docker/install.sh > installer/out/hemweb-xms-docker-install.sh
+          chmod 755 installer/out/hemweb-xms-docker-install.sh
+          grep -n '^INSTALLER_VERSION=\|^IMAGE=' installer/out/hemweb-xms-docker-install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hemweb-xms-docker-install
+          path: installer/out/hemweb-xms-docker-install.sh
+      - name: Add install.sh to the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" installer/out/hemweb-xms-docker-install.sh --clobber
+          else
+            echo "No release for $GITHUB_REF_NAME yet: install.sh is in the workflow's artifacts"
+          fi
