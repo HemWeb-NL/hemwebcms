@@ -153,8 +153,12 @@ function client() {
   return {
     base,
     internal: internal.headers(),
-    // the admin API as the site's administrator: { status, json }
-    api: (method, p, body) => internal.call(method, p, body),
+    // the admin API as the site's administrator: { status, json } (a site that isn't set up has none: skipped)
+    api: async (method, p, body) => {
+      const st = require('./site-state');
+      if (st.notSetUp()) throw st.skip(st.NOT_SET_UP);
+      return internal.call(method, p, body);
+    },
     async get(p, { method = 'GET', headers = {}, body } = {}) {
       const t0 = Date.now();
       let r;
@@ -203,6 +207,8 @@ function run(suite, { by = 'schedule', external = false } = {}) {
       if (suite === 'unit') out = await runTests(require('./unit'), {});
       else if (suite === 'functional') out = await runTests(require('./functional'), client());
       else if (all[suite].module) out = await runModuleTests(all[suite].module, (p) => { if (running) running.progress = p; });
+      // a site that isn't set up has no pages yet: nothing to crawl (its "/" is the CMS's not-found page)
+      else if (require('./site-state').notSetUp()) out = { summary: { pages: 0, files: 0, external: 0, errors: 0, warnings: 0, info: 0, skipped: 1, note: require('./site-state').NOT_SET_UP }, pages: [] };
       else out = await require('./crawler').crawl({ base: client().base, external, onProgress: (p) => { if (running) running.progress = p; } });
     } catch (e) { out = { summary: { failed: 1 }, error: e.message, results: [] }; }
     const s = out.summary || {};

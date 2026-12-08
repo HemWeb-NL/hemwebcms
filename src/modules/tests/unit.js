@@ -242,6 +242,8 @@ test('Content', 'No page is its own (grand)parent', () => {
   assert.deepEqual(loops, [], 'pages in a loop: ' + loops.join(', '));
 });
 test('Content', 'The home page exists and is published', () => {
+  const st = require('./site-state');
+  if (st.notSetUp()) throw st.skip(st.NOT_SET_UP);
   const site = db().getSetting('site', {}) || {};
   const i18n = require('../../core/i18n');
   const ids = [...i18n.homeIds()];
@@ -629,6 +631,8 @@ test('Database', 'The database is not too large', () => {
 
 // ===================== Users and roles =====================
 test('Users', 'At least one active administrator', () => {
+  const st = require('./site-state');
+  if (st.notSetUp()) throw st.skip(st.NOT_SET_UP);
   const n = db().get().prepare("SELECT COUNT(*) n FROM users u JOIN roles r ON r.id = u.role_id WHERE u.active = 1 AND r.permissions LIKE '%\"*\"%'").get().n;
   assert.ok(n >= 1);
   return `${n} administrator(s)`;

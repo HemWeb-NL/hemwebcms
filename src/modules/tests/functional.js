@@ -68,7 +68,9 @@ async function withUser(c, roleName, fn) {
 const home = () => require('../../core/i18n').homeHref();
 
 // ===================== Website =====================
+const state = require('./site-state');
 test('Website', 'The home page opens', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   const r = await c.get('/');
   const ok = r.status === 200 || (r.status >= 300 && r.status < 400 && r.headers.get('location'));
   assert.ok(ok, `status ${r.status}`);
@@ -118,6 +120,7 @@ test('Website', 'Security headers are sent on pages', async (c) => {
   assert.equal(r.headers.get('x-powered-by'), null, 'the server does not announce itself');
 });
 test('Website', 'An unknown address shows the “not found” page', async (c) => {
+  if (state.landingOn()) throw skip(state.LANDING);
   const r = await c.get('/this-page-does-not-exist-' + Date.now());
   assert.equal(r.status, 404); assert.match(r.text, /<html/i);
 });
@@ -299,6 +302,7 @@ test('Pages', 'Menus can be read', async (c) => {
 
 // ===================== Media =====================
 test('Media', 'An image: upload, serve, refuse other files, delete', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4b30000000049454e44ae426082', 'hex');
   const fd = new FormData();
   fd.append('files', new Blob([png], { type: 'image/png' }), 'cms-self-test.png');
@@ -317,6 +321,7 @@ test('Media', 'An image: upload, serve, refuse other files, delete', async (c) =
 });
 
 test('Media', 'A video: upload, stream in parts, thumbnail, delete', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   // the start of an MP4 file (what the server checks) and some data after it
   const head = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom\0\0\x02\0isomavc1', 'binary')]);
   const film = Buffer.concat([head, require('crypto').randomBytes(64 * 1024)]);
@@ -347,6 +352,7 @@ test('Media', 'A video: upload, stream in parts, thumbnail, delete', async (c) =
 });
 
 test('Media', 'Uploads become WebP: small photos enlarged, large ones scaled down, the original kept', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   const images = require('../media/images');
   if (!images.available()) throw warn('Image processing is not available on this server (the sharp package could not be loaded): images are stored as uploaded');
   const s = images.settings(), sharp = require('sharp');
@@ -397,6 +403,7 @@ test('Forms', 'Forms on the site have spam protection and refuse too fast submis
   return [...found].map(([k, f]) => `${k} (${f.page})`).join(', ');
 });
 test('Forms', 'A form: build, show, receive a message, export, delete', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   if (!on('forms')) throw skip('The forms module is off');
   const name = `${MARK} ${Date.now()}`;
   const made = await c.api('POST', '/forms', { name });
@@ -459,6 +466,7 @@ test('Shop', 'Orders can be listed', async (c) => {
 
 // ===================== Mail, statistics, security, other modules =====================
 test('Mail', 'Every email template opens in the preview', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   if (!on('mail')) throw skip('The mail module is off');
   const rows = db().prepare('SELECT id, key FROM mail_templates').all();
   const bad = [];
@@ -548,6 +556,7 @@ test('Modules', 'Apps of custom modules answer', async (c) => {
   return list.map((m) => m.app.path).join(', ');
 });
 test('Modules', 'Screens of modules open', async (c) => {
+  if (state.notSetUp()) throw skip(state.NOT_SET_UP);
   const secs = require('../../core/modules').info().filter((m) => m.enabled).flatMap((m) => (m.admin || []).filter((a) => a.screen).map((a) => `/admin/screen/${m.id}${a.screen}`));
   if (!secs.length) throw skip('No module screens');
   const bad = [];
