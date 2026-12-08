@@ -27,6 +27,7 @@ const render = require('../../core/render');
 const config = require('../../core/config');
 const security = require('../../core/security');
 const migrator = require('../../core/migrator');
+const changelog = require('../../core/changelog');
 const events = require('../../core/events');
 const fs = require('fs');
 const path = require('path');
@@ -64,6 +65,7 @@ const NL = {
   Heading: 'Kop', Intro: 'Intro', 'Number of posts': 'Aantal berichten', 'Link to all posts': 'Link naar alle berichten', 'Text of the link': 'Tekst van de link',
   'HemWeb CMS {}': 'HemWeb CMS {}', 'What is new in HemWeb CMS {}': 'Wat is er nieuw in HemWeb CMS {}',
   'HemWeb CMS has been updated to version {}. This is what changed:': 'HemWeb CMS is bijgewerkt naar versie {}. Dit is er veranderd:',
+  'HemWeb CMS has been updated to version {}.': 'HemWeb CMS is bijgewerkt naar versie {}.',
   'The update is on every site that runs HemWeb CMS.': 'De update staat op elke site die op HemWeb CMS draait.',
   News: 'Nieuws', Projects: 'Projecten', Updates: 'Updates', minutes: 'minuten', 'Bold': 'Vet', 'Italic': 'Cursief', 'Heading 2': 'Kop 2', 'Heading 3': 'Kop 3',
   'List': 'Lijst', 'Numbered list': 'Genummerde lijst', 'Quote': 'Citaat', 'Link': 'Link', 'Image': 'Afbeelding', 'Code': 'Code', 'Address of the link': 'Adres van de link',
@@ -234,27 +236,55 @@ ${items.map((p) => `<item><title>${x(p.title)}</title><link>${x(o + postUrl(p, s
 }
 
 // ---------------------------------------------------------------- posts on CMS updates
+// What changed between two versions, in a language: the release notes (core/changelog.js) of every version after
+// `from` up to `now`; a version without notes gives the descriptions of its migrations (the CMS's own, not a site's).
+function cmsChanges(from, now, lang) {
+  const out = [];
+  const inRange = (v) => (!from || migrator.cmpVersion(v, from) > 0) && migrator.cmpVersion(v, now) <= 0;
+  const noted = changelog.versions().filter(inRange);
+  for (const v of noted.sort((a, b) => migrator.cmpVersion(b, a))) for (const text of changelog.notes(v, lang)) out.push({ text, version: v });
+  try {
+    const own = new Set(require('../../core/modules').list().filter((m) => m.external).flatMap((m) => (m.migrations || []).map((x) => x.id)));
+    d().prepare('SELECT id, version, description FROM _migrations').all()
+      .filter((m) => !own.has(m.id) && m.description && inRange(m.version) && !noted.includes(m.version))
+      .sort((a, b) => migrator.cmpVersion(b.version, a.version))
+      .forEach((m) => out.push({ text: m.description, version: m.version }));
+  } catch { /* no migrations table */ }
+  return out;
+}
+function cmsPostBody(lang, now, changes) {
+  const intro = changes.length ? T(lang, 'HemWeb CMS has been updated to version {}. This is what changed:', now) : T(lang, 'HemWeb CMS has been updated to version {}.', now);
+  return `<p>${esc(intro)}</p>
+${changes.length ? `<ul>${changes.map((m) => `<li>${esc(m.text)}${m.version !== now ? ` <span>(${esc(m.version)})</span>` : ''}</li>`).join('')}</ul>` : ''}
+<p>${esc(T(lang, 'The update is on every site that runs HemWeb CMS.'))}</p>`;
+}
+// A post written before this version had its notes ("This is what changed:" and then nothing, 8 Dec 2026): filled
+// in once the notes are there, unless someone edited it.
+function repairCmsPosts(now) {
+  let rows = [];
+  try { rows = d().prepare("SELECT id, lang, body FROM blog_posts WHERE source = 'cms-update' AND source_ref = ?").all(now); } catch { return; }
+  for (const r of rows) {
+    // untouched: the intro ending in ":" and the closing line, nothing between
+    if (!/^\s*<p>[^<]*:<\/p>\s*<p>[^<]*<\/p>\s*$/.test(String(r.body || ''))) continue;
+    const notes = changelog.notes(now, r.lang).map((text) => ({ text, version: now }));
+    if (!notes.length) continue;
+    d().prepare('UPDATE blog_posts SET body = ? WHERE id = ?').run(cleanBody(cmsPostBody(r.lang, now, notes)), r.id);
+    console.log(`[blog] Filled in what changed in the post on HemWeb CMS ${now} (${r.lang})`);
+  }
+}
+
 function cmsUpdatePost() {
   const s = settings(), now = config.CMS_VERSION;
+  repairCmsPosts(now);
   if (!s.last_cms_version) { saveSettings({ ...s, last_cms_version: now }); return; }   // a new site: nothing to tell yet
   if (migrator.cmpVersion(now, s.last_cms_version) <= 0) return;
   const from = s.last_cms_version;
   saveSettings({ ...s, last_cms_version: now });
   if (!s.cms_posts) return;
-  // what changed: the migrations of the CMS itself (not the site's own modules) newer than the last version
-  const own = new Set(require('../../core/modules').list().filter((m) => m.external).flatMap((m) => (m.migrations || []).map((x) => x.id)));
-  let changes = [];
-  try {
-    changes = d().prepare('SELECT id, version, description FROM _migrations').all()
-      .filter((m) => !own.has(m.id) && m.description && migrator.cmpVersion(m.version, from) > 0 && migrator.cmpVersion(m.version, now) <= 0)
-      .sort((a, b) => migrator.cmpVersion(a.version, b.version));
-  } catch { /* no migrations table */ }
-  // one post in every language of the site
+  // one post in every language of the site, with what changed since the site's last version
   for (const lang of i18n.languages()) {
     if (d().prepare("SELECT 1 FROM blog_posts WHERE source = 'cms-update' AND source_ref = ? AND lang = ?").get(now, lang)) continue;
-    const body = `<p>${esc(T(lang, 'HemWeb CMS has been updated to version {}. This is what changed:', now))}</p>
-${changes.length ? `<ul>${changes.map((m) => `<li>${esc(m.description)}${m.version !== now ? ` <span>(${esc(m.version)})</span>` : ''}</li>`).join('')}</ul>` : ''}
-<p>${esc(T(lang, 'The update is on every site that runs HemWeb CMS.'))}</p>`;
+    const body = cmsPostBody(lang, now, cmsChanges(from, now, lang));
     let slug = slugify(`hemweb-cms-${now}`), k = 2;
     while (d().prepare('SELECT 1 FROM blog_posts WHERE lang = ? AND slug = ?').get(lang, slug)) slug = slugify(`hemweb-cms-${now}-${k++}`);
     d().prepare(`INSERT INTO blog_posts (lang, slug, title, excerpt, body, category, status, published_at, author, source, source_ref) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
