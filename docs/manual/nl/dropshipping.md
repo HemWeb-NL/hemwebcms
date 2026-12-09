@@ -23,7 +23,7 @@ Kies **Shopify** en vul het adres van de winkel in (bijvoorbeeld `https://shop.e
 
 Vink **Import new products by themselves** aan om de hele winkel in je shop te houden. Bij elke update worden nieuwe producten geïmporteerd, producten die de winkel niet meer verkoopt verborgen, en weer getoond als ze terugkomen. Hoe vaak stel je in bij **Update every (hours)**.
 
-Vraag voor bestellingen de eigenaar van de winkel om een **Admin API-toegangstoken** (een eigen app in Shopify met de rechten `write_draft_orders` en `read_orders`). Daarmee wordt een betaalde bestelling een conceptbestelling in die winkel met het adres van je klant, die je hier bevestigt (of **Automatisch**: meteen bevestigd, betaling openstaand, die je met de eigenaar verrekent). Zonder token staat de bestelling er met een winkelwagenlink van de winkel en het adres, en bestel je hem daar zelf.
+Vraag voor bestellingen de eigenaar van de winkel om een **Admin API-toegangstoken** (een eigen app in Shopify met de rechten `read_products`, `write_draft_orders` en `read_orders`). De producten worden dan ook daarmee gelezen, zodat ze beschikbaar blijven als de winkel zijn eigen shop sluit. Daarmee wordt een betaalde bestelling een conceptbestelling in die winkel met het adres van je klant, die je hier bevestigt (of **Automatisch**: meteen bevestigd, betaling openstaand, die je met de eigenaar verrekent). Zonder token staat de bestelling er met een winkelwagenlink van de winkel en het adres, en bestel je hem daar zelf.
 
 Verkoop een winkel alleen door met toestemming van de eigenaar. Jij verkoopt aan je klant, dus retouren binnen de bedenktijd van 14 dagen en de garantie zijn jouw verantwoordelijkheid.
 

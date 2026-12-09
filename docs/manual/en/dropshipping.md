@@ -23,7 +23,7 @@ Choose **Shopify** and fill in the store’s address (for example `https://shop.
 
 Tick **Import new products by themselves** to keep the whole store in your shop. At every update new products are imported, products the store stops selling are hidden, and they are shown again when they come back. Set how often under **Update every (hours)**.
 
-For orders, ask the store owner for an **Admin API access token** (a custom app in Shopify with the scopes `write_draft_orders` and `read_orders`). With it, a paid order becomes a draft order in that store with your customer’s address, which you confirm here (or **Automatic**: confirmed at once, payment pending, for you to settle with the owner). Without a token the order is listed with a cart link of the store and the address, and you order it there yourself.
+For orders, ask the store owner for an **Admin API access token** (a custom app in Shopify with the scopes `read_products`, `write_draft_orders` and `read_orders`). The products are then read through it as well, so they stay available when the store closes its own shop. With it, a paid order becomes a draft order in that store with your customer’s address, which you confirm here (or **Automatic**: confirmed at once, payment pending, for you to settle with the owner). Without a token the order is listed with a cart link of the store and the address, and you order it there yourself.
 
 Only resell a store with the owner’s permission. You sell to your customer, so returns within the 14-day cooling-off period and the warranty are your responsibility.
 

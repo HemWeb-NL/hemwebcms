@@ -180,6 +180,14 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   assert.ok(dm.calls.some((x) => x.path.endsWith('/draft_orders/55/complete.json') && x.query.payment_pending === 'true'));
   const rf = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
   assert.equal(rf.json.order.status, 'shipped'); assert.equal(rf.json.order.tracking[0].code, '9400FROG');
+  // with the token the products are read through the Admin API: the store may close its own shop
+  dm.shopify.closed = true;
+  r = await admin.post('/admin/api/dropship/sync', {});
+  assert.equal(r.json.failed, 0, r.text); assert.equal(r.json.hidden, 0, r.text);
+  assert.ok((await prods()).find((p) => p.id === mugLink.product_id).active);
+  assert.equal((await prods()).find((p) => p.id === medium.product_id).stock, 0, 'still sold out');
+  assert.ok(dm.calls.some((c) => c.path.endsWith('/admin/api/2024-10/products.json')));
+  dm.shopify.closed = false;
 });
 
 test('free images: search (only free licences by default), add to the media library with credit', async () => {

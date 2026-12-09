@@ -1,6 +1,8 @@
 'use strict';
 // Shopify: resell the products of a Shopify store (with the owner's permission). The catalogue is read from the
 // store's public product feed (/products.json and /products/<handle>.js), so listing and importing needs no key.
+// With an Admin API token of the store (scope read_products), the catalogue is read through the Admin API instead, so
+// it keeps working when the store itself is closed or no longer listed.
 // Orders:
 // - with an Admin API token of that store (the owner makes a custom app with the scopes write_draft_orders and
 //   read_orders): a draft order with the customer's address (draft), or a draft that is completed at once as an
@@ -33,13 +35,39 @@ async function meta(cfg) {
 }
 async function admin(cfg, path, opts = {}) {
   if (!cfg.admin_token) throw new SupplierError(`${NAME}: no Admin API token`, 400);
-  const m = await meta(cfg);
+  const m = await meta(cfg).catch(() => ({}));
   const host = /^[a-z0-9-]+\.myshopify\.com$/i.test(String(m.myshopify_domain || '')) ? m.myshopify_domain : new URL(base(cfg)).host;
   return request(NAME, `https://${host}/admin/api/${API}${path}`, { ...opts, headers: { 'X-Shopify-Access-Token': cfg.admin_token, ...(opts.headers || {}) } });
 }
 
-// one page of the public catalogue
+// the Admin API's products in the shape of the public feed (variants with "available", images with "src")
+function fromAdmin(p) {
+  const img = new Map(list(p.images).map((i) => [String(i.id), i.src]));
+  return { id: p.id, handle: p.handle, title: p.title, product_type: p.product_type, vendor: p.vendor, tags: String(p.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
+    body_html: p.body_html || '', images: list(p.images).map((i) => ({ src: i.src })),
+    variants: list(p.variants).map((v) => ({ id: v.id, title: v.title, sku: v.sku, price: v.price, image: img.get(String(v.image_id)) || '',
+      available: !v.inventory_management || v.inventory_policy === 'continue' || +v.inventory_quantity > 0 })) };
+}
+// every active product through the Admin API (by since_id, 250 at a time), kept for ten minutes
+const adminCache = new Map();
+async function adminAll(cfg) {
+  const k = base(cfg), hit = adminCache.get(k);
+  if (hit && Date.now() - hit.at < 600e3) return hit.list;
+  const out = [];
+  let since = 0;
+  for (let n = 0; n < 40; n++) {
+    const r = await admin(cfg, '/products.json', { query: { limit: PAGE, status: 'active', since_id: since || undefined } });
+    const got = list(r && r.products);
+    out.push(...got.map(fromAdmin));
+    if (got.length < PAGE) break;
+    since = got[got.length - 1].id;
+  }
+  adminCache.set(k, { at: Date.now(), list: out });
+  return out;
+}
+// one page of the catalogue: the Admin API with a token, else the store's public feed
 async function page(cfg, n) {
+  if (cfg.admin_token) return (await adminAll(cfg)).slice((n - 1) * PAGE, n * PAGE);
   const r = await request(NAME, base(cfg) + '/products.json', { query: { limit: PAGE, page: n } });
   return list(r && r.products);
 }
@@ -48,17 +76,17 @@ const available = (p) => list(p.variants).some((v) => v.available !== false);
 
 module.exports = {
   id: 'shopify', name: NAME, currency: 'USD', site: 'https://www.shopify.com',
-  help: 'The address of a Shopify store whose products you may resell (for example https://shop.example.com). Listing and importing needs no key. For orders that go to the store by themselves, the store owner makes a custom app (Settings → Apps and sales channels → Develop apps) with the scopes write_draft_orders and read_orders and gives you its Admin API access token; without it you order by hand with the cart link on the order. Tick "Import new products by themselves" to keep the whole store in your shop: new products are added at the next update, and products the store stops selling are hidden.',
+  help: 'The address of a Shopify store whose products you may resell (for example https://shop.example.com). Listing and importing needs no key while the store is open. For orders that go to the store by themselves, the store owner makes a custom app (Settings → Apps and sales channels → Develop apps) with the scopes read_products, write_draft_orders and read_orders and gives you its Admin API access token; the products are then also read through it, so they stay available when the store itself is closed. Without a token you order by hand with the cart link on the order. Tick "Import new products by themselves" to keep the whole store in your shop: new products are added at the next update, and products the store stops selling are hidden.',
   fields: [
     { name: 'store_url', label: 'Store address', placeholder: 'https://shop.example.com' },
     { name: 'currency', label: 'Currency of the store prices (USD, EUR, …)', placeholder: 'USD' },
-    { name: 'admin_token', label: 'Admin API access token (optional, for orders)', secret: true },
+    { name: 'admin_token', label: 'Admin API access token (optional: orders, and products when the store is closed)', secret: true },
     { name: 'auto_import', label: 'Import new products by themselves and hide the ones the store stops selling', type: 'checkbox' },
   ],
   ready: (cfg) => Boolean(base(cfg)),
   currencyFor: cur,
   async test(cfg) {
-    const m = await meta(cfg);
+    const m = await meta(cfg).catch((e) => { if (!cfg.admin_token) throw e; return {}; });
     const n = (await page(cfg, 1)).length;
     const warn = m.currency && String(m.currency).toUpperCase() !== cur(cfg) ? ` Note: the store shows prices in ${m.currency}; set the currency to ${m.currency}.` : '';
     let tok = '';
@@ -87,6 +115,13 @@ module.exports = {
 
   async product(cfg, id) {
     const handle = String(id).replace(/[^A-Za-z0-9_\-%.]/g, '');
+    if (cfg.admin_token) {
+      const p = (await adminAll(cfg)).find((x) => x.handle === handle);
+      if (!p) throw new SupplierError(`${NAME}: product ${id} not found`, 404);
+      const variants = list(p.variants).map((v) => ({ id: String(v.id), sku: text(v.sku, 80), name: variantName(v), cost_cents: v.price !== undefined && v.price !== null ? Math.round(parseFloat(v.price) * 100) : null,
+        stock: v.available ? null : 0, image: httpsUrl(v.image) }));
+      return { id: String(p.handle), title: text(p.title, 150), description: String(p.body_html || ''), images: [...new Set(list(p.images).map((i) => httpsUrl(i.src)).filter(Boolean))].slice(0, 10), currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(p.handle)}`, variants };
+    }
     let r;
     try { r = await request(NAME, `${base(cfg)}/products/${encodeURIComponent(handle)}.js`); }
     catch (e) { if (e.status === 404) throw new SupplierError(`${NAME}: product ${id} not found`, 404); throw e; }

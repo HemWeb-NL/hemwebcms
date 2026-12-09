@@ -77,6 +77,7 @@ function dropshipMock({ port = 0 } = {}) {
     if (p.startsWith('/shop.example.com/')) {
       const q = p.slice('/shop.example.com'.length);
       if (q === '/meta.json') return json(200, { name: 'Frog shop', currency: 'USD', myshopify_domain: 'frog-shop.myshopify.com' });
+      if (shopify.closed) return json(404, { errors: 'Not Found' });   // the store closed: no public product feed
       if (q === '/products.json') { const n = +(call.query.page || 1), lim = +(call.query.limit || 30); return json(200, { products: shopify.products.slice((n - 1) * lim, n * lim) }); }
       const m = /^\/products\/([^/]+)\.js$/.exec(q);
       const pr = m && shopify.products.find((x) => x.handle === decodeURIComponent(m[1]));
@@ -88,6 +89,11 @@ function dropshipMock({ port = 0 } = {}) {
       if (req.headers['x-shopify-access-token'] !== 'shpat-good') return json(401, { errors: '[API] Invalid API key or access token' });
       const q = p.slice('/frog-shop.myshopify.com/admin/api/2024-10'.length);
       if (q === '/shop.json') return json(200, { shop: { name: 'Frog shop' } });
+      if (q === '/products.json') {
+        const since = +(call.query.since_id || 0), lim = +(call.query.limit || 50);
+        return json(200, { products: shopify.products.filter((x) => x.id > since).slice(0, lim).map((x) => ({ id: x.id, handle: x.handle, title: x.title, product_type: x.product_type, vendor: x.vendor, tags: x.tags.join(', '), body_html: '<p>Soft frog merch.</p>', status: 'active',
+          images: x.images.map((im, i) => ({ id: 900 + i, src: im.src })), variants: x.variants.map((v) => ({ id: v.id, title: v.title, sku: v.sku, price: v.price, inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: v.available ? 7 : 0 })) })) });
+      }
       if (q === '/draft_orders.json' && req.method === 'POST') return json(201, { draft_order: { id: 55, name: '#D5', status: 'open', order_id: null } });
       if (q === '/draft_orders/55/complete.json' && req.method === 'PUT') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
       if (q === '/draft_orders/55.json') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
