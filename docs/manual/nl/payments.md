@@ -15,38 +15,70 @@ Onder **Winkel → Betalingen** koppel je betaalproviders en kies je welke betaa
 | **ING Checkout** | De kassa van ING, via Pay. |
 | **Revolut Business** | De kassa van Revolut. |
 | **bunq** | Een bunq.me-link per bestelling. |
-| **Kraken (crypto)** | Crypto vanuit elke wallet, ook MetaMask en andere browserwallets; Kraken verkoopt het en maakt euro’s over naar je bankrekening. Zie [Crypto (Kraken)](#crypto-kraken). |
+| **Kraken (crypto)** | Elke munt die Kraken verhandelt, vanuit elke wallet, ook MetaMask en andere browserwallets; euro’s naar je bankrekening, of euro’s of munten aanhouden. Zie [Crypto (Kraken)](#crypto-kraken). |
 | **Overboeking** | De klant krijgt je IBAN en een kenmerk op de bestelpagina en per e-mail; jij kiest *Markeren als betaald* als het geld binnen is. |
 
 Elke provider heeft eigen **test**- en **live**-gegevens (Kraken heeft geen testgegevens: in testmodus worden de betalingen nagebootst) en een knop **Testen** die ze controleert. Sleutels worden versleuteld bewaard en nooit meer volledig getoond. Begin in testmodus, plaats zelf een bestelling, en schakel naar live als het werkt.
 
 ## Crypto (Kraken)
 
-Met **Kraken (crypto)** betalen klanten in crypto en krijg jij euro’s op je bankrekening. Je hebt alleen een Kraken-account nodig; de CMS doet de rest via de API van Kraken.
+Met **Kraken (crypto)** betalen klanten in crypto. Het geld gaat waarheen jij kiest: euro’s op je bankrekening, euro’s of munten bij Kraken, of munten in je eigen wallet. Je hebt alleen een Kraken-account nodig; de CMS doet de rest via de API van Kraken. Klanten zien de naam Kraken nooit: ze zien crypto, de munt en het netwerk.
 
-**Waarmee klanten kunnen betalen:** Bitcoin, Ether, Litecoin, Dogecoin, Solana, USDC en Tether (elk via Solana of Tron en via Ethereum), en Pepecoin. Munten die een tag of memo bij een storting nodig hebben (zoals XRP) doen bewust niet mee: een storting zonder gaat verloren. Elke munt is een eigen betaalmethode, dus je zet munten los aan of uit; met de eerste methode, *Crypto*, kiest de klant de munt op de bestelpagina.
+**Munten.** Je kiest de munten in **Winkel → Betalingen → Kraken (crypto) → Munten**. De ingebouwde lijst heeft Bitcoin, Ether, Litecoin, Dogecoin, Solana, USDC en Tether (elk via Solana of Tron en via Ethereum), en Pepecoin.
+- **Munten toevoegen uit Kraken** toont elke munt die Kraken verhandelt, met een zoekveld.
+- Een munt zonder euromarkt wordt in twee stappen omgewisseld, bijvoorbeeld ATOM → USDT → euro’s.
+- Kies een munt en daarna het netwerk (de stortingsmethode van Kraken). De markt, de decimalen en het pictogram worden voor je ingevuld.
+- Elke munt kun je uitzetten, verplaatsen, aanpassen (naam, pictogram, hoe klanten betalen, walletlink) of verwijderen.
+- Elke munt is ook een betaalmethode onder **Betaalmethoden en kosten**. Met de eerste methode, *Crypto*, kiest de klant de munt op de bestelpagina.
 
-**Zo gaat een betaling:**
+**Elke munt, automatisch.** Zet *Ook elke andere munt aannemen die Kraken verhandelt* aan, dan kunnen klanten betalen met elke munt die Kraken verhandelt, zolang:
+- de markt open is;
+- de spread tussen de beste koop- en verkoopprijs klein is (standaard 1%);
+- er genoeg per dag in gehandeld wordt (standaard € 100.000).
 
-1. Bij de kassa controleert de CMS of Kraken online is, de stortingen van de munt open zijn en de euromarkt marktorders aanneemt. Zo niet, dan wordt de munt niet aangeboden.
-2. De klant ziet de munt, het **netwerk**, het precieze **bedrag** en een **stortingsadres** van jouw Kraken-account. De prijs geldt 30 minuten; daarna haalt één klik een nieuwe prijs op. Een betaling die later binnenkomt, wordt toch verwerkt.
-3. Klanten kopiëren het bedrag en het adres, openen de betaling in hun wallet-app (Bitcoin, Litecoin, Dogecoin, Solana, Ethereum) of betalen met één knop vanuit een **browserwallet** zoals MetaMask, Rabby of Coinbase Wallet (Ether, USDC en Tether via Ethereum). De wallet wordt eerst op Ethereum mainnet gezet.
-4. Zodra Kraken de storting heeft bijgeschreven, **verkoopt** de CMS die met een marktorder **voor euro’s** (alleen terwijl de markt open is) en **neemt de euro’s via SEPA op** naar je bankrekening.
-5. Pas als die opname zonder fout is verstuurd, telt de bestelling als **betaald**: dan gaat de bevestiging uit en wordt de bestelling verwerkt zoals elke andere.
+Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke betaling controleert de CMS ook het orderboek van Kraken: kost het verkopen van het bedrag meer dan het grootste koersverschil dat je toestaat (standaard 2%), dan kan die munt voor die betaling niet. Het netwerk is het netwerk dat Kraken voor de munt geeft. Munten die een tag of memo nodig hebben, worden vanzelf geweigerd.
 
-**Wat de klant betaalt:** het orderbedrag, plus een **toeslag** (standaard 10%, die stel je zelf in) plus alle kosten van Kraken: de handelskosten, de kosten van de SEPA-opname en eventuele stortingskosten. Waar nodig wordt het bedrag verhoogd tot het minimum van Kraken voor een storting, een order en een opname. De bestelpagina toont de opbouw. De netwerkkosten betaalt de klant in zijn eigen wallet.
+**Pictogrammen.** Elke munt heeft een pictogram. Pictogrammen worden geladen van hemweb.nl; lukt dat niet, dan wordt de eigen kopie van de site gebruikt. Een munt zonder pictogram krijgt een badge met zijn symbool, of je geeft je eigen munt het https-adres van een pictogram.
 
-**Als er iets niet klopt:** stuurt een klant te weinig, dan vraagt de bestelpagina om de rest en krijg je een melding. Mislukt de opname, dan wordt er niets verstuurd, blijft het geld bij Kraken, probeert de CMS het opnieuw (drie keer, een uur na elkaar) en krijg je een melding.
+> **Waarschuwing:** Laat munten weg die een tag of memo bij een storting nodig hebben (zoals XRP): een storting zonder gaat verloren.
+
+**Waar het geld naartoe gaat:**
+
+| Keuze | Wat er gebeurt | Betaald zodra |
+|---|---|---|
+| Naar je bankrekening | Verkocht voor euro’s en via SEPA overgemaakt naar de bankrekening die je in Kraken hebt opgeslagen (de opnamesleutel) | De overboeking zonder fout is verstuurd |
+| Als euro’s bij Kraken | Verkocht voor euro’s | Verkocht |
+| Als munten bij Kraken | Er wordt niets verkocht | De storting binnen is |
+| Naar je eigen wallet | Gestuurd naar je wallet die je in Kraken hebt opgeslagen (een walletsleutel per munt) | Die opname is verstuurd |
+
+**Zo gaat een betaling.** De klant ziet de stappen (munt kiezen, betalen, bevestiging, in behandeling, klaar) en hoeveel tijd er nog is om te betalen.
+1. Munt kiezen. Een munt wordt alleen aangeboden zolang Kraken online is, de stortingen open zijn en, als hij verkocht wordt, de markten marktorders aannemen.
+2. Betalen. De klant ziet het precieze bedrag, het netwerk en een stortingsadres van jouw Kraken-account, met kopieerknoppen, een link voor wallet-apps en een knop voor een **browserwallet** zoals MetaMask, Rabby of Coinbase Wallet (Ether en tokens via Ethereum).
+3. Bevestiging. Het netwerk bevestigt de storting.
+4. In behandeling. De uitbetaling die je koos, wordt uitgevoerd.
+5. Klaar. De bestelling is betaald: de bevestiging gaat uit en de bestelling wordt verwerkt zoals elke andere.
+
+**De tijdslimiet.** De klant betaalt binnen de **tijd om te betalen** (standaard 30 minuten). Is er dan niets binnen, dan verlopen de betaling en de bestelling. Een betaling die binnen een week toch nog binnenkomt, wordt verwerkt als die tegen de koers van dat moment de bestelling dekt; de bestelling wordt dan alsnog betaald.
+
+**Wat de klant betaalt.** Het orderbedrag, plus een **toeslag** (standaard 10%, die stel je zelf in), plus alle kosten onderweg:
+- de handelskosten, bij een munt die via een tweede markt gaat op beide markten;
+- het koersverschil bij het verkopen van dat bedrag: de CMS leest het orderboek van Kraken, dus een groot bedrag of een dunne markt kost meer;
+- de kosten van de uitbetaling;
+- eventuele stortingskosten.
+
+Waar nodig wordt het bedrag verhoogd tot elk minimum onderweg: storting, ordergrootte en orderwaarde, uitbetaling. De bestelpagina toont de opbouw. De netwerkkosten betaalt de klant in zijn eigen wallet.
+
+**Als er iets niet klopt.** Stuurt een klant te weinig, dan wordt om de rest gevraagd en krijg je een melding. Een mislukte opname wordt drie keer opnieuw geprobeerd, een uur na elkaar; ondertussen wordt er niets verstuurd en krijg je een melding.
 
 **Instellen:**
+1. Maak in Kraken een API-sleutel (Settings → API) met *Query Funds*, *Deposit Funds*, *Create & Modify Orders*, *Query Open Orders & Trades*, *Query Closed Orders & Trades* en *Withdraw Funds*.
+2. Sla in Kraken onder een naam op waar het geld naartoe gaat (Funding → Withdraw): je bankrekening (de opnamesleutel), of per munt je eigen wallet.
+3. Vul in **Winkel → Betalingen → Kraken (crypto)** de API-sleutel, de privésleutel en de opnamesleutel in, stel de toeslag en de tijd om te betalen in, en kies de munten en waar het geld naartoe gaat.
+4. Kies **Testen**. Dat controleert de sleutels, de opnamesleutels en welke munten open zijn, zonder geld te verplaatsen.
 
-1. Maak in Kraken een API-sleutel (Settings → API) met: *Query Funds*, *Deposit Funds*, *Create & Modify Orders*, *Query Open Orders & Trades*, *Query Closed Orders & Trades* en *Withdraw Funds*.
-2. Sla je bankrekening in Kraken op onder een naam (Funding → Withdraw → EUR → SEPA). Die naam is de **opnamesleutel**.
-3. Vul in **Winkel → Betalingen → Kraken (crypto)** de API-sleutel, de privésleutel en de opnamesleutel in, stel de toeslag in en kies **Testen**: dat controleert de sleutel en de opnamesleutel zonder geld te verplaatsen.
+In **testmodus** heb je geen sleutel nodig: koersen, orderboeken en marktstatus zijn de echte van Kraken, maar stortingen, verkopen en opnames worden nagebootst. De bestelpagina heeft een knop *De betaling nabootsen*.
 
-In **testmodus** heb je geen sleutel nodig: koersen en marktstatus zijn de echte van Kraken, maar stortingen, verkopen en opnames worden nagebootst. De bestelpagina heeft een knop *De betaling nabootsen*.
-
-> **Let op:** Met de API-sleutel kan gehandeld en opgenomen worden. Hij wordt versleuteld bewaard en alleen voor de stappen hierboven gebruikt, en opnames gaan alleen naar de bankrekening die je in Kraken hebt opgeslagen. Cryptobetalingen kun je niet vanuit de CMS via Kraken terugbetalen: stuur de crypto terug vanuit Kraken, of maak euro’s over naar de klant en leg de terugbetaling met de hand vast.
+> **Let op:** Met de API-sleutel kan gehandeld en opgenomen worden. Hij wordt versleuteld bewaard en alleen voor de stappen hierboven gebruikt, en opnames gaan alleen naar wat je in Kraken hebt opgeslagen. Cryptobetalingen kun je niet vanuit de CMS terugbetalen: stuur de crypto terug vanuit Kraken, of maak euro’s over naar de klant en leg de terugbetaling met de hand vast.
 
 ## Betaalmethoden en kosten
 

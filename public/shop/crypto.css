@@ -1,0 +1,74 @@
+/* Paying in crypto on the order page (public/shop/crypto.js loads it): the steps, the time left, the coins, the
+   amount and address. Colours follow the page (currentColor); the accent is --cx-accent (default the theme's red). */
+.crypto-box { --cx-accent: var(--red, var(--accent, #d0021b)); --cx-line: color-mix(in srgb, currentColor 16%, transparent); --cx-soft: color-mix(in srgb, currentColor 5%, transparent);
+  border: 1px solid var(--cx-line); border-radius: 16px; padding: clamp(1rem, 3vw, 1.6rem); margin: 1.25rem 0; background: var(--card, transparent); }
+.crypto-box.is-busy { opacity: .6; pointer-events: none; }
+.cx-head { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.cx-head h2 { margin: 0; font-size: 1.35rem; line-height: 1.2; flex: 1; }
+.cx-test { font-size: .75rem; font-weight: 600; padding: .2rem .55rem; border-radius: 99px; background: var(--cx-soft); border: 1px dashed var(--cx-line); }
+.cx-icon { width: 32px; height: 32px; flex: none; border-radius: 50%; }
+.cx-icon-lg { width: 44px; height: 44px; }
+/* the steps */
+.cx-steps { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: .25rem; margin: 0 0 1.25rem; padding: 0; counter-reset: s; }
+.cx-steps li { position: relative; display: grid; justify-items: center; gap: .35rem; text-align: center; font-size: .78rem; opacity: .55; }
+.cx-steps li::before { content: ''; position: absolute; top: 14px; left: calc(-50% + 16px); right: calc(50% + 16px); height: 2px; background: var(--cx-line); }
+.cx-steps li:first-child::before { display: none; }
+.cx-steps li.is-done, .cx-steps li.is-now { opacity: 1; }
+.cx-steps li.is-done::before, .cx-steps li.is-now::before { background: var(--cx-accent); }
+.cx-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .8rem; border: 2px solid var(--cx-line); background: var(--bg, #fff); position: relative; z-index: 1; }
+.cx-steps li.is-done .cx-dot { background: var(--cx-accent); border-color: var(--cx-accent); color: #fff; }
+.cx-steps li.is-now .cx-dot { border-color: var(--cx-accent); color: var(--cx-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--cx-accent) 18%, transparent); }
+.cx-steps li.is-now .cx-label { font-weight: 700; }
+@media (max-width: 520px) { .cx-steps .cx-label { display: none; } .cx-steps li.is-now .cx-label { display: block; position: absolute; top: 34px; white-space: nowrap; } .cx-steps { margin-bottom: 2rem; } }
+/* the time left */
+.cx-timer { margin: 0 0 1.25rem; padding: .75rem .9rem; border-radius: 12px; background: var(--cx-soft); }
+.cx-timer-top { display: flex; justify-content: space-between; align-items: baseline; font-size: .9rem; margin-bottom: .45rem; }
+.cx-timer-top b { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
+.cx-bar { display: block; height: 6px; border-radius: 99px; background: var(--cx-line); overflow: hidden; }
+.cx-bar i { display: block; height: 100%; width: 100%; background: var(--cx-accent); border-radius: inherit; transition: width 1s linear; }
+.cx-timer.is-low .cx-timer-top b { color: var(--cx-accent); }
+/* choosing a coin */
+.cx-lead { font-size: 1.05rem; margin: 0 0 .9rem; }
+.cx-coins { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .6rem; margin: .5rem 0; }
+.cx-coin { display: flex; align-items: center; gap: .7rem; padding: .7rem .8rem; border: 1px solid var(--cx-line); border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.cx-coin:hover, .cx-coin:focus-visible { border-color: var(--cx-accent); background: var(--cx-soft); transform: translateY(-1px); }
+.cx-coin[aria-current] { border-color: var(--cx-accent); box-shadow: inset 0 0 0 1px var(--cx-accent); }
+.cx-coin span { display: grid; gap: .1rem; min-width: 0; }
+.cx-coin small { opacity: .7; font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* paying */
+.cx-pay { display: grid; gap: .6rem; }
+.cx-amount { display: flex; align-items: center; gap: .85rem; padding: .9rem 1rem; border-radius: 12px; background: var(--cx-soft); }
+.cx-amount > div { flex: 1; display: grid; }
+.cx-amount small, .cx-row small { opacity: .7; font-size: .8rem; }
+.cx-amount b { font-size: clamp(1.2rem, 4vw, 1.6rem); }
+.cx-row { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: center; gap: .5rem .75rem; padding: .55rem 0; border-bottom: 1px solid var(--cx-line); }
+.cx-address { overflow-wrap: anywhere; font-size: .92rem; }
+.cx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.cx-copy { font: inherit; font-size: .8rem; font-weight: 600; padding: .35rem .75rem; border-radius: 99px; border: 1px solid var(--cx-line); background: transparent; color: inherit; cursor: pointer; }
+.cx-copy:hover { border-color: currentColor; }
+.cx-copy.is-ok { border-color: #1a7f37; color: #1a7f37; }
+.cx-warn { margin: .25rem 0 0; font-size: .88rem; font-weight: 600; color: var(--cx-accent); }
+.cx-wallet { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.cx-btn { display: inline-flex; align-items: center; gap: .4rem; font: inherit; font-weight: 600; padding: .65rem 1.1rem; border-radius: 99px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; text-decoration: none; }
+.cx-btn-main { background: var(--cx-accent); border-color: var(--cx-accent); color: #fff; }
+.cx-btn-small { padding: .3rem .8rem; font-size: .82rem; }
+.cx-btn img { width: 20px; height: 20px; }
+.cx-error { color: var(--cx-accent); margin: .5rem 0 0; }
+.cx-fees, .cx-other { margin-top: 1rem; border-top: 1px solid var(--cx-line); padding-top: .75rem; }
+.cx-fees summary, .cx-other summary { cursor: pointer; font-weight: 600; }
+.cx-fees dl { display: grid; grid-template-columns: 1fr auto; gap: .35rem 1rem; margin: .75rem 0 .25rem; }
+.cx-fees dt { opacity: .75; } .cx-fees dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.cx-fees .cx-total { opacity: 1; font-weight: 700; border-top: 1px solid var(--cx-line); padding-top: .35rem; }
+.cx-note { font-size: .88rem; opacity: .75; margin: .5rem 0 0; }
+.cx-test-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: 1rem; }
+/* waiting */
+.cx-wait { display: flex; gap: 1rem; align-items: flex-start; padding: 1rem; border-radius: 12px; background: var(--cx-soft); }
+.cx-wait p { margin: 0 0 .25rem; }
+.cx-spin { width: 26px; height: 26px; flex: none; border-radius: 50%; border: 3px solid var(--cx-line); border-top-color: var(--cx-accent); animation: cx-spin 1s linear infinite; margin-top: .15rem; }
+@keyframes cx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cx-spin { animation: none; } .cx-bar i { transition: none; } .cx-coin { transition: none; } }
+.cx-search { display: block; margin: 0 0 .6rem; }
+.cx-search input { width: 100%; font: inherit; padding: .6rem .85rem; border-radius: 10px; border: 1px solid var(--cx-line); background: transparent; color: inherit; }
+.cx-search input:focus { outline: 2px solid var(--cx-accent); outline-offset: 1px; }
+.cx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cx-coin[hidden] { display: none; }

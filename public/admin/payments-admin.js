@@ -115,8 +115,165 @@
     });
   }
 
+  // =========================== Kraken (crypto): the coins and where the money goes ===========================
+  // The coins customers can pay with (the built-in list, or your own: any Kraken asset with its deposit method, EUR
+  // market, decimals, wallet type and icon), and the payout: to your bank account, kept as euros or as coins at Kraken,
+  // or to your own wallet per coin. "Load from Kraken" asks Kraken for an asset's deposit methods and EUR markets and
+  // for the withdrawal keys saved there.
+  var kx = null; // { coins, payout, open: index being edited, lookups: { asset: result }, keys: { asset: [..] } }
+  var KX_PAYOUTS = [
+    ['bank', 'Sell for euros and pay them out to your bank account', 'The withdrawal key above names your bank account in Kraken. Paid once the transfer has gone out.'],
+    ['eur', 'Sell for euros and keep them at Kraken', 'Paid once sold.'],
+    ['coin', 'Keep the coins at Kraken', 'Nothing is sold. Paid once the deposit is in.'],
+    ['wallet', 'Keep the coins and send them to your own wallet', 'A wallet key per coin, saved in Kraken under Funding → Withdraw. Paid once that withdrawal has gone out.'],
+  ];
+  var KX_WALLETS = [['', 'Copy and paste only'], ['uri', 'Wallet app link'], ['evm', 'Browser wallet (Ethereum and compatible)'], ['solana', 'Solana wallet link']];
+  function kxIcon(icon, sym) {
+    if (/^https:\/\//.test(icon || '')) return icon;
+    var name = (kx.icons || []).indexOf(icon) >= 0 && icon !== 'generic' ? icon : (kx.icons || []).indexOf(String(sym || '').toLowerCase()) >= 0 ? String(sym).toLowerCase() : 'generic';
+    return (name === 'generic' ? '/shop-assets/coins/' : kx.iconBase) + name + '.svg';
+  }
+  function kxInit(p) { kx = { coins: JSON.parse(JSON.stringify(p.extra.coins)), payout: p.extra.payout, auto: JSON.parse(JSON.stringify(p.extra.auto || { on: false })), custom: p.extra.custom, icons: p.extra.icons, iconBase: p.extra.iconBase || '/shop-assets/coins/', open: -1, lookups: {}, keys: {}, dirty: false, cat: null, q: '', pick: null }; }
+  // Kraken's coins, searchable: a coin with a euro market, or one that goes through USDT, USDC, Bitcoin or Ether
+  function kxRoute(x) { return x.pair + (x.via ? ' → ' + x.via : ''); }
+  function kxResults() {
+    var q = (kx.q || '').trim().toLowerCase();
+    var list = (kx.cat || []).filter(function (x) { return !q || (x.symbol + ' ' + x.name + ' ' + x.asset).toLowerCase().indexOf(q) >= 0; });
+    var have = {}; kx.coins.forEach(function (c) { have[c.asset] = true; });
+    return '<p class="small muted">' + esc(q ? App.t('{} found', list.length) : App.t('{} coins at Kraken', (kx.cat || []).length)) + '</p><ul class="kx-cat-list">' + list.slice(0, 60).map(function (x) {
+      var open = kx.pick && kx.pick.asset === x.asset;
+      return '<li><button type="button" class="kx-cat-item' + (open ? ' is-open' : '') + '" data-kx-asset="' + esc(x.asset) + '"><img src="' + esc(kxIcon(x.icon, x.symbol)) + '" alt="" width="24" height="24"><span><b>' + esc(x.name) + '</b> <span class="small muted">' + esc(x.symbol) + ' · ' + esc(kxRoute(x)) + (x.status !== 'online' ? ' · ' + esc(x.status) : '') + '</span></span>' + (have[x.asset] ? chip(App.t('In your list'), 'ok') : '') + '</button>' +
+        (open ? '<div class="kx-nets">' + (kx.pick.error ? '<p class="small red">' + esc(kx.pick.error) + '</p>' : !(kx.pick.coins || []).length ? '<p class="small muted">' + esc(App.t(kx.pick.methodsError ? kx.pick.methodsError : 'Kraken gives no deposit address for this coin.')) + '</p>' :
+          kx.pick.coins.map(function (c, i) { var taken = kx.coins.some(function (y) { return y.asset === c.asset && y.method === c.method; });
+            return '<div class="kx-net"><span><b>' + esc(c.network) + '</b><span class="small muted">' + (c.minimum && +c.minimum ? ' · ' + esc(App.t('minimum {}', c.minimum + ' ' + c.symbol)) : '') + (c.via ? ' · ' + esc(App.t('converted through {}', c.via)) : '') + '</span></span>' +
+              (taken ? chip(App.t('Added'), 'ok') : '<button type="button" class="btn btn-sm btn-red" data-kx-take="' + i + '">' + I('plus') + esc(App.t('Add')) + '</button>') + '</div>'; }).join('')) + '</div>' : '') + '</li>';
+    }).join('') + '</ul>' + (list.length > 60 ? '<p class="small muted">' + esc(App.t('Search to see more.')) + '</p>' : '');
+  }
+  function kxCatalog() {
+    if (!kx.cat) return '';
+    return '<div class="kx-cat"><div class="row" style="gap:.5rem"><input type="search" data-kx-q value="' + esc(kx.q) + '" placeholder="' + esc(App.t('Search Kraken’s coins: name or code')) + '" style="flex:1"><button type="button" class="btn btn-sm" data-kx-cat-close>' + esc(App.t('Close')) + '</button></div><div data-kx-results>' + kxResults() + '</div></div>';
+  }
+  function kxField(i, k, label, val, attrs) { return '<label class="field"><span>' + esc(App.t(label)) + '</span><input data-kx="' + i + ':' + k + '" value="' + esc(val == null ? '' : val) + '"' + (attrs || '') + '></label>'; }
+  function kxSelect(i, k, label, val, opts) { return '<label class="field"><span>' + esc(App.t(label)) + '</span><select data-kx="' + i + ':' + k + '">' + opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (String(val || '') === String(o[0]) ? ' selected' : '') + '>' + esc(App.t(o[1])) + '</option>'; }).join('') + '</select></label>'; }
+  function kxEditor(c, i) {
+    var lk = kx.lookups[c.asset] || null;
+    var methods = lk && lk.methods ? [['', lk.methods.length ? 'Choose…' : 'None found']].concat(lk.methods.map(function (m) { return [m.method, m.method + (m.minimum && +m.minimum ? ' (min ' + m.minimum + ')' : '')]; })) : null;
+    var pairs = lk && lk.pairs ? lk.pairs.map(function (x) { return [x.pair, kxRoute(x) + (x.status && x.status !== 'online' ? ' (' + x.status + ')' : '')]; }) : null;
+    if (methods && c.method && !methods.some(function (m) { return m[0] === c.method; })) methods.push([c.method, c.method]);
+    if (pairs && c.pair && !pairs.some(function (m) { return m[0] === c.pair; })) pairs.unshift([c.pair, c.pair]);
+    var keys = kx.keys[c.asset];
+    return '<tr class="kx-edit"><td colspan="6"><div class="form kx-form">' +
+      '<div class="grid-3">' + kxField(i, 'name', 'Name customers see', c.name) + kxField(i, 'symbol', 'Symbol', c.symbol) + kxField(i, 'id', 'Code (unique)', c.id) + '</div>' +
+      '<div class="grid-3">' + kxField(i, 'asset', 'Kraken asset', c.asset, ' placeholder="XBT"') +
+        '<div class="field"><span>&nbsp;</span><button type="button" class="btn btn-sm" data-kx-lookup="' + i + '">' + I('search') + esc(App.t('Load from Kraken')) + '</button></div>' +
+        (lk && lk.error ? '<p class="small red">' + esc(lk.error) + '</p>' : '<span></span>') + '</div>' +
+      '<div class="grid-3">' + (pairs ? kxSelect(i, 'pair', 'EUR market', c.pair, pairs.length ? pairs : [['', 'No EUR market']]) : kxField(i, 'pair', 'EUR market', c.pair, ' placeholder="XXBTZEUR"')) +
+        (methods ? kxSelect(i, 'method', 'Deposit method (network)', c.method, methods) : kxField(i, 'method', 'Deposit method (network)', c.method, ' placeholder="' + esc(App.t('Built-in choice')) + '"')) +
+        kxField(i, 'network', 'Network customers see', c.network, ' placeholder="Ethereum (ERC-20)"') + '</div>' +
+      '<div class="grid-3">' + kxField(i, 'via', 'Second market into euros (when the first is not)', c.via, ' placeholder="USDTEUR"') + '</div>' +
+      '<div class="grid-3">' + kxField(i, 'dp', 'Decimals in the amount', c.dp, ' type="number" min="0" max="18"') +
+        kxSelect(i, 'wallet', 'How customers pay', c.wallet, KX_WALLETS) +
+        kxSelect(i, 'icon', 'Icon', (kx.icons.indexOf(c.icon) >= 0 && c.icon !== 'generic' ? c.icon : (/^https:/.test(c.icon || '') ? 'url' : '')), [['', 'Automatic (by symbol)']].concat(kx.icons.filter(function (x) { return x !== 'generic'; }).map(function (x) { return [x, x.toUpperCase()]; })).concat([['url', 'Own icon (https address)']])) + '</div>' +
+      (c.wallet === 'uri' ? '<div class="grid-3">' + kxField(i, 'uri', 'Link scheme', c.uri, ' placeholder="bitcoin"') + '</div>' : '') +
+      (c.wallet === 'evm' ? '<div class="grid-3">' + kxField(i, 'chain', 'Chain id', c.chain || 1, ' type="number" min="1"') + kxField(i, 'token', 'Token contract (empty: the chain’s own coin)', c.token, ' placeholder="0x…"') + kxField(i, 'decimals', 'Token decimals', c.decimals || 18, ' type="number" min="0" max="36"') + '</div>' : '') +
+      (c.wallet === 'solana' ? '<div class="grid-3">' + kxField(i, 'mint', 'Token mint (empty: SOL itself)', c.mint) + '</div>' : '') +
+      (/^https:/.test(c.icon || '') ? '<div class="grid-3">' + kxField(i, 'iconUrl', 'Icon address', c.icon, ' placeholder="https://…/coin.svg"') + '</div>' : '') +
+      (kx.payout === 'wallet' ? '<div class="grid-3">' + (keys && keys.length ? kxSelect(i, 'payout_key', 'Your wallet (withdrawal key)', c.payout_key, [['', 'Choose…']].concat(keys.map(function (k) { return [k.key, k.key + (k.method ? ' · ' + k.method : '') + (k.verified ? '' : ' (not verified)')]; }))) : kxField(i, 'payout_key', 'Your wallet (withdrawal key)', c.payout_key)) +
+        '<div class="field"><span>&nbsp;</span><button type="button" class="btn btn-sm" data-kx-keys="' + esc(c.asset) + '">' + esc(App.t('Load my wallets from Kraken')) + '</button></div></div>' : '') +
+      '<p class="small muted">' + esc(App.t('Only coins without a tag or memo: a deposit without one is lost. Check the deposit method: it decides the network customers send on.')) + '</p>' +
+      '</div></td></tr>';
+  }
+  function krakenExtra(p) {
+    if (!kx) kxInit(p);
+    var rows = kx.coins.map(function (c, i) {
+      return '<tr data-kx-row="' + i + '"' + (c.enabled === false ? ' class="is-off"' : '') + '><td><input type="checkbox" data-kx="' + i + ':enabled"' + (c.enabled === false ? '' : ' checked') + ' aria-label="' + esc(App.t('Offer')) + '"></td>' +
+        '<td><img src="' + esc(kxIcon(c.icon, c.symbol)) + '" alt="" width="28" height="28" class="kx-icon"></td>' +
+        '<td><b>' + esc(c.name) + '</b><br><span class="small muted">' + esc(c.symbol) + ' · ' + esc(c.network) + '</span></td>' +
+        '<td class="small"><span translate="no">' + esc(c.asset) + ' · ' + esc(kxRoute(c)) + '</span><br><span class="muted">' + esc(c.method || App.t('Built-in choice')) + '</span>' + (kx.payout === 'wallet' ? '<br>' + (c.payout_key ? esc(App.t('To')) + ' “' + esc(c.payout_key) + '”' : chip(App.t('Wallet key missing'), 'warn')) : '') + '</td>' +
+        '<td class="nowrap"><button type="button" class="icon-btn" data-kx-move="' + i + ':-1"' + (i ? '' : ' disabled') + ' title="' + esc(App.t('Move up')) + '">' + I('up') + '</button><button type="button" class="icon-btn" data-kx-move="' + i + ':1"' + (i < kx.coins.length - 1 ? '' : ' disabled') + ' title="' + esc(App.t('Move down')) + '">' + I('down') + '</button></td>' +
+        '<td class="nowrap"><button type="button" class="btn btn-sm" data-kx-edit="' + i + '">' + esc(App.t(kx.open === i ? 'Close' : 'Edit')) + '</button> <button type="button" class="icon-btn" data-kx-del="' + i + '" title="' + esc(App.t('Remove')) + '">' + I('trash') + '</button></td></tr>' +
+        (kx.open === i ? kxEditor(c, i) : '');
+    }).join('');
+    return '<section class="kx" data-kx-box><h4>' + esc(App.t('Where the money goes')) + '</h4><div class="kx-payouts">' +
+      KX_PAYOUTS.map(function (o) { return '<label class="kx-payout"><input type="radio" name="kx-payout" value="' + o[0] + '"' + (kx.payout === o[0] ? ' checked' : '') + '><span><b>' + esc(App.t(o[1])) + '</b><small class="muted">' + esc(App.t(o[2])) + '</small></span></label>'; }).join('') + '</div>' +
+      '<h4>' + esc(App.t('Every coin, automatically')) + '</h4>' +
+      '<label class="switch field"><input type="checkbox" data-kx-auto="on"' + (kx.auto.on ? ' checked' : '') + '>' + esc(App.t('Also accept every other coin Kraken trades, while its market is good')) + '</label>' +
+      '<div class="grid-3 kx-auto"' + (kx.auto.on ? '' : ' hidden') + '>' +
+        '<label class="field"><span>' + esc(App.t('Largest spread (%)')) + '</span><input data-kx-auto="max_spread" value="' + esc(kx.auto.max_spread) + '" inputmode="decimal"><small>' + esc(App.t('Between the best buy and sell price.')) + '</small></label>' +
+        '<label class="field"><span>' + esc(App.t('Smallest trade per day (€)')) + '</span><input data-kx-auto="min_volume" value="' + esc(kx.auto.min_volume) + '" inputmode="numeric"><small>' + esc(App.t('So the market is busy enough.')) + '</small></label>' +
+        '<label class="field"><span>' + esc(App.t('Largest price difference when selling (%)')) + '</span><input data-kx-auto="max_impact" value="' + esc(kx.auto.max_impact) + '" inputmode="decimal"><small>' + esc(App.t('Checked in the order book for every payment.')) + '</small></label>' +
+      '</div>' +
+      '<h4>' + esc(App.t('Coins')) + '</h4><p class="small muted">' + esc(App.t('Customers choose from the coins that are on, in this order. Each is also a payment method with its own fees and order amounts under Payment methods and fees.')) + '</p>' +
+      '<div class="table-wrap"><table class="table kx-coins"><tbody>' + rows + '</tbody></table></div>' +
+      kxCatalog() +
+      '<div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.5rem">' + (kx.cat ? '' : '<button type="button" class="btn btn-sm" data-kx-catalog>' + I('search') + esc(App.t('Add coins from Kraken')) + '</button>') +
+      (kx.custom ? '<button type="button" class="btn btn-sm" data-kx-default>' + esc(App.t('Back to the built-in coins')) + '</button>' : '') +
+      '<button type="button" class="btn btn-red btn-sm" data-kx-save>' + esc(App.t('Save coins and payout')) + '</button>' + (kx.dirty ? '<span class="small unsaved-note">' + esc(App.t('Not saved yet')) + '</span>' : '') + '</div></section>';
+  }
+  function kxRead(card) {
+    $$('[data-kx]', card).forEach(function (inp) {
+      var at = inp.getAttribute('data-kx').split(':'), c = kx.coins[+at[0]], k = at[1];
+      if (!c) return;
+      if (k === 'enabled') c.enabled = inp.checked;
+      else if (k === 'icon') { if (inp.value !== 'url') c.icon = inp.value; else if (!/^https:/.test(c.icon || '')) c.icon = 'https://'; }
+      else if (k === 'iconUrl') c.icon = inp.value.trim();
+      else if (k === 'pair') { c.pair = inp.value; var lk = kx.lookups[c.asset], hit = lk && lk.pairs && lk.pairs.filter(function (x) { return x.pair === inp.value; })[0]; if (hit) c.via = hit.via || ''; }
+      else c[k] = inp.value;
+    });
+    var po = $('input[name="kx-payout"]:checked', card); if (po) kx.payout = po.value;
+    $$('[data-kx-auto]', card).forEach(function (inp) { var k = inp.getAttribute('data-kx-auto'); kx.auto[k] = inp.type === 'checkbox' ? inp.checked : inp.value; });
+  }
+  function kxRefreshResults(card) { var r = $('[data-kx-results]', card); if (r) r.innerHTML = kxResults(); }
+  // returns true when the click was for this section
+  function krakenClick(e, card, redraw, s) {
+    var box = e.target.closest('[data-kx-box]'); if (!box) return false;
+    var b = e.target.closest('button'); if (!b) return true;
+    kxRead(card);
+    var at;
+    if ((at = b.getAttribute('data-kx-edit')) !== null) { kx.open = kx.open === +at ? -1 : +at; redraw(); }
+    else if ((at = b.getAttribute('data-kx-del')) !== null) { kx.coins.splice(+at, 1); kx.open = -1; kx.dirty = true; redraw(); }
+    else if ((at = b.getAttribute('data-kx-move')) !== null) { var p = at.split(':'), i = +p[0], j = i + +p[1]; if (j >= 0 && j < kx.coins.length) { kx.coins.splice(j, 0, kx.coins.splice(i, 1)[0]); kx.dirty = true; redraw(); } }
+    else if (b.hasAttribute('data-kx-catalog')) {
+      App.busy(b, App.api('POST', '/shop/payments/kraken/lookup', { catalog: true }).then(function (r) { kx.cat = r.catalog || []; kx.q = ''; kx.pick = null; redraw(); var f = $('[data-kx-q]', card.ownerDocument); if (f) f.focus(); }).catch(App.fail));
+    }
+    else if (b.hasAttribute('data-kx-cat-close')) { kx.cat = null; kx.pick = null; redraw(); }
+    else if ((at = b.getAttribute('data-kx-asset')) !== null) {
+      if (kx.pick && kx.pick.asset === at) { kx.pick = null; kxRefreshResults(card); return true; }
+      kx.pick = { asset: at, loading: true };
+      App.api('POST', '/shop/payments/kraken/lookup', { asset: at }).then(function (r) { kx.pick = r; kxRefreshResults(card); }).catch(function (err) { kx.pick = { asset: at, error: err.message }; kxRefreshResults(card); });
+    }
+    else if ((at = b.getAttribute('data-kx-take')) !== null) {
+      var nc = JSON.parse(JSON.stringify(kx.pick.coins[+at]));
+      delete nc.minimum; delete nc.fee;
+      var ids = {}; kx.coins.forEach(function (y) { ids[y.id] = true; });
+      for (var n = 2; ids[nc.id]; n++) nc.id = nc.id.replace(/_?\d*$/, '') + '_' + n;
+      kx.coins.push(nc); kx.dirty = true; redraw();
+    }
+    else if (b.hasAttribute('data-kx-default')) { App.busy(b, App.api('PUT', '/shop/settings', { provider: { id: 'kraken', coins: 'default' } }).then(function (x) { kx = null; s(x.settings); App.toast('Saved'); }).catch(App.fail)); }
+    else if (b.hasAttribute('data-kx-save')) {
+      var coins = kx.coins.map(function (c) { var o = {}; for (var k in c) if (k !== 'iconUrl') o[k] = c[k]; if (!o.id && o.symbol) o.id = o.symbol; return o; });
+      App.busy(b, App.api('PUT', '/shop/settings', { provider: { id: 'kraken', coins: coins, payout: kx.payout, auto: kx.auto } }).then(function (x) { kx = null; s(x.settings); App.toast('Coins and payout saved'); }).catch(App.fail));
+    }
+    else if ((at = b.getAttribute('data-kx-lookup')) !== null) {
+      var c = kx.coins[+at];
+      if (!c.asset) { App.toast(App.t('Fill in Kraken’s asset code first')); return true; }
+      App.busy(b, App.api('POST', '/shop/payments/kraken/lookup', { asset: c.asset }).then(function (r) {
+        kx.lookups[c.asset] = r;
+        if (!c.pair && r.pairs && r.pairs.length) c.pair = r.pairs[0].pair;
+        if (r.pairs && r.pairs.length && r.pairs[0].lot_decimals != null && (c.dp === '' || c.dp == null || c.dp === 8)) c.dp = Math.min(8, +r.pairs[0].lot_decimals);
+        if (!c.symbol) c.symbol = c.asset; if (!c.name) c.name = c.asset;
+        redraw();
+      }).catch(function (err) { kx.lookups[c.asset] = { error: err.message }; redraw(); }));
+    }
+    else if ((at = b.getAttribute('data-kx-keys')) !== null) {
+      App.busy(b, App.api('POST', '/shop/payments/kraken/lookup', { withdraw: at }).then(function (r) { kx.keys[at] = r.keys || []; if (r.keysError) App.toast(r.keysError); redraw(); }).catch(App.fail));
+    }
+    return true;
+  }
+
   // =========================== providers ===========================
   function providers(c, s) {
+    kx = null;
     App.setTitle('Payments');
     var want = (App.route && App.route.query && App.route.query.open) || '';
     c.innerHTML = tabs('providers') + '<div class="shop-set-head"><p class="small muted">' + esc(App.t('Connect the providers you use. Every provider has its own details for test mode and live mode; the shop is in {} mode (Shop settings).', App.t(s.mode === 'live' ? 'live' : 'test'))) + '</p>' +
@@ -149,10 +306,23 @@
           (p.webhook_url ? '<div class="field"><span>' + esc(App.t('Status address (webhook)')) + '</span><div class="copy"><input readonly value="' + esc(p.webhook_url) + '"></div><small>' + esc(App.t(hooks[p.id] || '')) + '</small></div>' : '') +
           (p.manual ? '<p class="small muted">' + esc(App.t('Orders paid by bank transfer wait until you open the order and choose “Mark as paid”.')) + '</p>' : '') +
           (p.refunds ? '' : p.manual ? '' : '<p class="small muted">' + esc(App.t('Refunds for this provider are made in its own dashboard; then mark the order as refunded.')) + '</p>') +
+          (p.id === 'kraken' && p.extra ? krakenExtra(p) : '') +
           '<div class="row pay-actions"><button type="button" class="btn btn-red btn-sm" data-pay-save>' + esc(App.t('Save')) + '</button>' + (p.manual ? '<button type="button" class="btn btn-sm" data-pay-test="test">' + esc(App.t('Check the details')) + '</button>' : '<button type="button" class="btn btn-sm" data-pay-test="test">' + esc(App.t('Test the test details')) + '</button><button type="button" class="btn btn-sm" data-pay-test="live">' + esc(App.t('Test the live details')) + '</button>') + '</div><div class="pay-result small" data-pay-result></div></div></details>';
       }).join('');
     }
     draw(s);
+    // Kraken's section: a new payout or wallet type shows its own fields
+    $('#ss-providers', c).addEventListener('change', function (e) {
+      var card = e.target.closest('[data-pid]'), t = e.target;
+      if (!card || !kx || !t.closest('[data-kx-box]') || t.hasAttribute('data-kx-q')) return;
+      kxRead(card); kx.dirty = true;
+      if (t.name === 'kx-payout' || t.getAttribute('data-kx-auto') === 'on' || /:(wallet|icon)$/.test(t.getAttribute('data-kx') || '')) draw(s);
+    });
+    // searching Kraken's coins
+    $('#ss-providers', c).addEventListener('input', function (e) {
+      var t = e.target; if (!kx || !t.hasAttribute('data-kx-q')) return;
+      kx.q = t.value; kxRefreshResults(t.closest('[data-pid]'));
+    });
     var order = function () { return s.providers.map(function (p) { return p.id; }); };
     $('#ss-providers', c).addEventListener('click', function (e) {
       var card = e.target.closest('[data-pid]'); if (!card) return;
@@ -166,6 +336,7 @@
         App.api('PUT', '/shop/settings', { provider_order: list }).then(function (x) { s = x.settings; draw(s); }).catch(App.fail);
         return;
       }
+      if (krakenClick(e, card, function () { draw(s); }, function (ns) { s = ns; draw(s); })) return;
       var b = e.target.closest('button'); if (!b) return;
       if (b.hasAttribute('data-pay-save')) {
         var body = { id: id };

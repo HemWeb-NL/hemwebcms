@@ -2158,6 +2158,18 @@
    "query": [],
    "body": []
   },
+  "POST /shop/payments/:id/lookup": {
+   "module": "shop",
+   "en": "Ask a payment provider something for its settings screen. Kraken: every coin with a route to euros (`catalog`), one asset’s networks, markets and ready coins (`asset`), the withdrawal keys saved there (`withdraw`); in the shop’s mode or `mode`.",
+   "nl": "Een betaalprovider iets vragen voor het instellingenscherm. Kraken: elke munt met een weg naar euro’s (`catalog`), de netwerken, markten en kant-en-klare munten van één asset (`asset`), de daar opgeslagen opnamesleutels (`withdraw`); in de modus van de winkel of `mode`.",
+   "query": [],
+   "body": [
+    "asset",
+    "catalog",
+    "mode",
+    "withdraw"
+   ]
+  },
   "GET /shop/products": {
    "module": "shop",
    "en": "All products.",

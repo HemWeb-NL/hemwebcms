@@ -72,7 +72,7 @@ test('test mode: choose a coin, underpaid, simulated payment, paid only after th
   const o = (await admin.get('/admin/api/shop/orders')).json.orders.find((x) => x.status === 'paid');
   const detail = (await admin.get('/admin/api/shop/orders/' + o.id)).json;
   const ev = detail.events.map((e) => e.message).join('\n');
-  assert.match(ev, /selling the crypto/); assert.match(ev, /withdrawal went out: paid/);
+  assert.match(ev, /selling the crypto/); assert.match(ev, /withdrawal is on its way/); assert.match(ev, /Kraken: paid/);
   assert.equal(km.st.calls.filter((c) => c.params).length, 0, 'test mode never signs a call to Kraken');
 });
 
@@ -161,4 +161,127 @@ test('live: a failed withdrawal keeps the order unpaid and tells the owner', asy
   assert.ok(n.some((x) => /Crypto payment/.test(x.title)), JSON.stringify(n.slice(0, 3)));
   km.st.withdrawResult = 'Success';
   await save({ mode: 'test' });
+});
+
+test('the coins and where the money goes are the shop owner’s; customers never see the exchange’s name', async () => {
+  const shopper = client(srv.base);
+  let r = await save({ provider: { id: 'kraken', coins: [{ id: 'X', name: '', symbol: 'X', asset: 'X', pair: 'X', network: '' }] } });
+  assert.equal(r.status, 400); assert.match(r.json.error, /code is 2 to 12/);
+  r = await save({ provider: { id: 'kraken', coins: [{ id: 'LINK', name: 'Chainlink', symbol: 'LINK', asset: 'LINK', pair: 'LINKEUR', network: 'Ethereum (ERC-20)', dp: 5, wallet: 'evm', token: 'nope' }] } });
+  assert.match(r.json.error, /deposit method/);
+  const coins = [
+    { id: 'PEP', name: 'Pepecoin', symbol: 'PEP', asset: 'PEP', pair: 'PEPEUR', network: 'Pepecoin', method: 'Pepecoin', dp: 5, wallet: 'uri', uri: 'pepecoin', icon: 'pep' },
+    { id: 'LINK', name: 'Chainlink', symbol: 'LINK', asset: 'LINK', pair: 'LINKEUR', network: 'Ethereum (ERC-20)', method: 'Chainlink (ERC20)', dp: 5, wallet: 'evm', chain: 1, token: '0x514910771AF9Ca656af840dff83E8264EcF986CA', decimals: 18, icon: 'link' },
+  ];
+  r = await save({ provider: { id: 'kraken', coins, payout: 'coin' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const k = r.json.settings.providers.find((p) => p.id === 'kraken');
+  assert.deepEqual(k.extra.coins.map((c) => c.id), ['PEP', 'LINK']); assert.equal(k.extra.payout, 'coin'); assert.equal(k.extra.custom, true);
+  assert.ok(r.json.settings.payment_methods.some((m) => m.key === 'kraken:link'), 'each coin is a payment method');
+  // asking the exchange from the settings screen
+  let l = await admin.post('/admin/api/shop/payments/kraken/lookup', { asset: 'PEP' });
+  assert.equal(l.status, 200, l.text);
+  assert.ok(l.json.pairs.some((x) => x.pair === 'PEPEUR')); assert.ok(l.json.methods.some((x) => x.method === 'Pepecoin'));
+  l = await admin.post('/admin/api/shop/payments/kraken/lookup', { withdraw: 'EUR' });
+  assert.equal(l.json.keys[0].key, 'Test bank account');
+  // the coin without a market at the exchange is not offered; the rest is
+  await shopper.get('/cart'); await sleep(300);
+  const co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
+  assert.equal(co.status, 200, co.text);
+  const t = tokenOf(co);
+  let page = (await shopper.get('/order/' + t)).text;
+  const box = page.slice(page.indexOf('class="crypto-box"'), page.indexOf('</script>', page.indexOf('class="crypto-box"')));
+  assert.match(box, /data-coin="PEP"/); assert.doesNotMatch(box, /data-coin="LINK"/, 'no LINK/EUR market');
+  assert.match(box, /\/shop-assets\/coins\/pep\.svg/, 'coin icons');
+  assert.match(box, /cx-steps/); assert.match(box, /data-timer/, 'the time left to pay');
+  assert.doesNotMatch(box, /kraken/i, 'the exchange is not named');
+  assert.doesNotMatch(page, /Kraken/, 'nowhere on the page');
+  assert.equal((await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'PEP' })).status, 200);
+  const p = (await status(shopper, t)).payment;
+  assert.equal(p.fees.exchange, 0, 'kept as coins: nothing sold'); assert.equal(p.fees.withdrawal, 0);
+  assert.equal(p.step, 1); assert.ok(Date.parse(p.deadline) > Date.now() + 25 * 60e3, 'thirty minutes to pay');
+  await shopper.post(`/shop-api/order/${t}/pay`, { action: 'simulate' });
+  await until(async () => (await status(shopper, t)).status === 'paid', 'paid once the coins are in');
+  const o = (await admin.get('/admin/api/shop/orders')).json.orders[0];
+  const ev = (await admin.get('/admin/api/shop/orders/' + o.id)).json.events.map((e) => e.message).join('\n');
+  assert.match(ev, /paid/); assert.doesNotMatch(ev, /selling/);
+  // back to the built-in coins and the bank
+  r = await save({ provider: { id: 'kraken', coins: 'default', payout: 'bank' } });
+  assert.equal(r.json.settings.providers.find((x) => x.id === 'kraken').extra.custom, false);
+});
+
+test('any coin: picked from the exchange’s list (searchable), converted through a second market, every conversion cost in the price', async () => {
+  // the exchange's list: coins with a euro market, and ATOM that goes through USDT
+  let l = await admin.post('/admin/api/shop/payments/kraken/lookup', { catalog: true, mode: 'live' });
+  assert.equal(l.status, 200, l.text);
+  const atom = l.json.catalog.find((x) => x.asset === 'ATOM');
+  assert.deepEqual([atom.pair, atom.via], ['ATOMUSDT', 'USDTEUR']);
+  assert.ok(l.json.catalog.some((x) => x.symbol === 'BTC' && x.pair === 'XXBTZEUR' && !x.via));
+  assert.ok(!l.json.catalog.some((x) => /^Z?(EUR|USD)$/.test(x.asset)), 'no fiat money');
+  l = await admin.post('/admin/api/shop/payments/kraken/lookup', { asset: 'ATOM', mode: 'live' });
+  const coin = l.json.coins[0];
+  assert.deepEqual([coin.pair, coin.via, coin.network, coin.symbol], ['ATOMUSDT', 'USDTEUR', 'Cosmos', 'ATOM']);
+  let r = await save({ provider: { id: 'kraken', coins: [coin, { ...l.json.coins[0], id: 'USDCX', name: 'USDC', symbol: 'USDC', asset: 'USDC', pair: 'USDCEUR', via: '', network: 'Ethereum (ERC-20)', method: 'USDC (ERC20)', icon: 'usdc', wallet: '' }], payout: 'bank' } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  r = await save({ methods: { 'kraken:atom': { enabled: true }, 'kraken:usdcx': { enabled: true } }, mode: 'live' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  // a thin order book for USDC: the price impact is counted
+  km.st.depth.USDCEUR = [['0.86', '5', 0], ['0.85', '1000000000', 0]];
+  const shopper = client(srv.base);
+  await shopper.get('/cart'); await sleep(300);
+  let co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken:usdcx' });
+  assert.equal(co.status, 200, co.text);
+  let p = (await status(shopper, tokenOf(co))).payment;
+  assert.ok(p.fees.conversion > 0, 'selling into a thin book costs more: ' + JSON.stringify(p.fees));
+  assert.ok((5 * 0.86 + (Number(p.amount) - 5) * 0.85) * 0.996 >= p.eur * 1.1, 'enough at the prices the book really gives');
+  assert.match((await shopper.get('/order/' + tokenOf(co))).text, /Price difference while selling/);
+  delete km.st.depth.USDCEUR;
+  // ATOM: sold for USDT, the USDT for euros, then to the bank
+  co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken:atom' });
+  assert.equal(co.status, 200, co.text);
+  const tok = tokenOf(co);
+  p = (await status(shopper, tok)).payment;
+  assert.equal(p.fees.via, 'USDT'); assert.ok(p.fees.exchangePct > 0.79, 'two trading fees: ' + p.fees.exchangePct);
+  assert.match((await shopper.get('/order/' + tok)).text, /Exchange fee via USDT/);
+  const before = km.st.calls.length;
+  km.deposit('ATOM', p.address, p.amount);
+  await until(async () => (await status(shopper, tok)).status === 'paid', 'paid after both sales and the transfer');
+  const orders = km.st.calls.slice(before).filter((c) => c.method === 'AddOrder').map((c) => c.params.pair);
+  assert.deepEqual(orders, ['ATOMUSDT', 'USDTEUR']);
+  const w = km.st.calls.slice(before).find((c) => c.method === 'Withdraw').params;
+  assert.ok(Number(w.amount) - 0.09 >= p.eur * 1.1 - 0.02, `€ ${w.amount} covers the order and the surcharge after both sales`);
+  await save({ provider: { id: 'kraken', coins: 'default' }, mode: 'test' });
+});
+
+test('every coin automatically: open market, small spread, enough trade; thin books are refused per payment', async () => {
+  let r = await save({ provider: { id: 'kraken', coins: 'default', payout: 'bank', auto: { on: true, max_spread: '1', min_volume: '1000', max_impact: '2' } }, mode: 'test' });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.deepEqual(r.json.settings.providers.find((x) => x.id === 'kraken').extra.auto, { on: true, max_spread: 1, min_volume: 1000, max_impact: 2 });
+  const shopper = client(srv.base);
+  await shopper.get('/cart'); await sleep(400); await shopper.get('/cart'); await sleep(400);
+  const co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
+  assert.equal(co.status, 200, co.text);
+  const t = tokenOf(co);
+  const coins = (await status(shopper, t)).payment.coins || [];
+  const page = (await shopper.get('/order/' + t)).text;
+  assert.match(page, /data-coin="AUTO_ATOM"/, 'ATOM, not in the list, accepted automatically (through USDT)');
+  assert.match(page, /data-coin-search/, 'many coins: a search field');
+  assert.match(page, /https:\/\/hemweb\.nl\/shop-assets\/coins\/btc\.svg/, 'icons from hemweb.nl');
+  // a thin book: more than 2% price difference → refused for this payment
+  km.st.depth.ATOMUSDT = [['4', '0.1', 0], ['3', '1000000', 0]];
+  r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'AUTO_ATOM' });
+  assert.equal(r.status, 400, 'too much price difference');
+  delete km.st.depth.ATOMUSDT;
+  r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'AUTO_ATOM' });
+  assert.equal(r.status, 200, r.text);
+  const p = (await status(shopper, t)).payment;
+  assert.equal(p.symbol, 'ATOM'); assert.ok(p.network, 'the network comes from the exchange');
+  // a wide spread: the coin is not offered
+  km.st.spread.ATOMUSDT = 0.05;
+  await save({ provider: { id: 'kraken', auto: { on: true, max_spread: '1', min_volume: '1000', max_impact: '2' } } });
+  await shopper.get('/cart'); await sleep(400);
+  const co2 = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
+  assert.doesNotMatch((await shopper.get('/order/' + tokenOf(co2))).text, /data-coin="AUTO_ATOM"/, 'a 5% spread is too wide');
+  delete km.st.spread.ATOMUSDT;
+  await save({ provider: { id: 'kraken', auto: { on: false } } });
 });

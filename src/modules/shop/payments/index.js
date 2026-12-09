@@ -23,6 +23,9 @@
 //   view(order, cfg)           → what the order page shows while the payment waits for the customer (Kraken: coin,
 //                                network, amount, address), also in /shop-api/order/:token/status as `payment`
 //   action(order, cfg, body)   → the customer acting on the order page (POST /shop-api/order/:token/pay)
+//   viewExtra(raw), saveExtra(input, cur) → settings of its own beyond the fields (Kraken: the coins and the payout)
+//   lookup(cfg, mode, body)    → the settings screen asks the provider something (POST /shop/payments/:id/lookup)
+//   publicName                 → the name customers see, where it differs from the provider's (Kraken: Crypto)
 // cfg.mode (not enumerable) is the mode the settings are for.
 // Statuses: paid, open, canceled, expired, failed, refunded.
 // Settings live in the 'shop' setting under payments.<id>; per-mode values are stored as test_<field> / live_<field>,
@@ -198,7 +201,7 @@ function view(s) {
     return { id: p.id, name: p.name, about: p.about, methods: p.methods, manual: !!p.manual, refunds: !!p.refund, enabled: enabled(s, p.id),
       ready_test: p.ready(cfgFor(s, p.id, 'test')), ready_live: p.ready(cfgFor(s, p.id, 'live')), label: raw.label || '',
       fields: p.id === 'mollie' ? [{ name: 'key', label: 'API key', secret: true, mode: true, placeholder: 'test_… / live_…' }] : p.fields.map(({ check, ...f }) => f),
-      values, stored, webhook: p.webhookPath ? true : false, setup: p.setup || '', method_count: methodsOf(p).length };
+      values, stored, webhook: p.webhookPath ? true : false, setup: p.setup || '', method_count: methodsOf(p).length, extra: p.viewExtra ? p.viewExtra(raw) : null };
   });
 }
 
@@ -238,7 +241,7 @@ function save(s, id, input) {
       }
     }
   }
-  next.payments[id] = cur;
+  next.payments[id] = p.saveExtra ? p.saveExtra(input, cur) : cur;
   if (Array.isArray(input.order)) next.payments.order = input.order.filter((x) => byId[x]);
   return next;
 }
@@ -250,7 +253,8 @@ const TO_ORDER = { paid: 'paid', open: 'pending_payment', canceled: 'canceled', 
 function label(key, provider) {
   const k = parseKey(key || provider);
   if (!k) return '';
-  return k.index === 0 ? k.provider.name : `${k.method.name} · ${k.provider.name}`;
+  const name = k.provider.publicName || k.provider.name;
+  return k.index === 0 ? name : `${k.method.name} · ${name}`;
 }
 
 module.exports = { PROVIDERS, get, cfgFor, enabled, ready, available, view, save, TO_ORDER,

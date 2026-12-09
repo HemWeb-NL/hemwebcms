@@ -16,12 +16,14 @@ const PAIRS = {
   USDCEUR: { altname: 'USDCEUR', base: 'USDC', price: 0.86, ordermin: '5', lot_decimals: 8 },
   USDTEUR: { altname: 'USDTEUR', base: 'USDT', price: 0.86, ordermin: '5', lot_decimals: 8 },
   PEPEUR: { altname: 'PEPEUR', base: 'PEP', price: 0.00012, ordermin: '70000', lot_decimals: 5 },
+  // a coin without a euro market: sold for USDT, then USDT for euros
+  ATOMUSDT: { altname: 'ATOMUSDT', base: 'ATOM', quote: 'USDT', price: 4, ordermin: '0.5', lot_decimals: 8 },
 };
-const METHODS = { XBT: ['Bitcoin', 'Bitcoin Lightning'], ETH: ['Ether (Hex)', 'Ethereum (Arbitrum One)'], LTC: ['Litecoin'], XDG: ['Dogecoin'], SOL: ['Solana'], USDC: ['USDC (SPL)', 'USDC (ERC20)'], USDT: ['Tether USD (TRC20)', 'Tether USD (ERC20)'], PEP: ['Pepecoin'] };
-const BASE_OF = { XBT: 'XXBT', ETH: 'XETH', LTC: 'XLTC', XDG: 'XXDG', SOL: 'SOL', USDC: 'USDC', USDT: 'USDT', PEP: 'PEP' };
+const METHODS = { ATOM: ['Cosmos'], XBT: ['Bitcoin', 'Bitcoin Lightning'], ETH: ['Ether (Hex)', 'Ethereum (Arbitrum One)'], LTC: ['Litecoin'], XDG: ['Dogecoin'], SOL: ['Solana'], USDC: ['USDC (SPL)', 'USDC (ERC20)'], USDT: ['Tether USD (TRC20)', 'Tether USD (ERC20)'], PEP: ['Pepecoin'] };
+const BASE_OF = { ATOM: 'ATOM', XBT: 'XXBT', ETH: 'XETH', LTC: 'XLTC', XDG: 'XXDG', SOL: 'SOL', USDC: 'USDC', USDT: 'USDT', PEP: 'PEP' };
 
 function krakenMock({ port = 0, key = 'mock-key', secret = crypto.randomBytes(64).toString('base64') } = {}) {
-  const st = { status: 'online', pairStatus: {}, deposits: [], orders: {}, withdrawals: [], bal: { ZEUR: 0 }, calls: [], n: 0, lastNonce: 0, withdrawResult: 'Success', addresses: {} };
+  const st = { status: 'online', pairStatus: {}, depth: {}, spread: {}, deposits: [], orders: {}, withdrawals: [], bal: { ZEUR: 0 }, calls: [], n: 0, lastNonce: 0, withdrawResult: 'Success', addresses: {} };
   const server = http.createServer(async (req, res) => {
     let body = ''; for await (const ch of req) body += ch;
     const url = new URL(req.url, 'http://x');
@@ -33,9 +35,17 @@ function krakenMock({ port = 0, key = 'mock-key', secret = crypto.randomBytes(64
     if (kind === 'public') {
       st.calls.push({ method });
       if (method === 'SystemStatus') return json({ status: st.status, timestamp: new Date().toISOString() });
-      if (method === 'AssetPairs') { const p = PAIRS[q.pair]; if (!p) return json(null, ['EQuery:Unknown asset pair']); return json({ [q.pair]: { altname: p.altname, base: p.base, quote: 'ZEUR', lot_decimals: p.lot_decimals, ordermin: p.ordermin, costmin: '0.45', fees: [[0, 0.4]], status: st.pairStatus[q.pair] || 'online' } }); }
-      if (method === 'Assets') return json({ [q.asset]: { altname: q.asset, decimals: 10, status: 'enabled' } });
-      if (method === 'Ticker') { const p = PAIRS[q.pair]; return json({ [q.pair]: { a: [String(p.price * 1.001), '1', '1'], b: [String(p.price), '1', '1'] } }); }
+      const pairOf = (name, p) => ({ altname: p.altname, base: p.base, quote: p.quote || 'ZEUR', lot_decimals: p.lot_decimals, ordermin: p.ordermin, costmin: '0.45', fees: [[0, 0.4]], status: st.pairStatus[name] || 'online' });
+      if (method === 'AssetPairs' && !q.pair) return json(Object.fromEntries(Object.entries(PAIRS).map(([n, p]) => [n, pairOf(n, p)])));
+      if (method === 'AssetPairs') { const p = PAIRS[q.pair]; if (!p) return json(null, ['EQuery:Unknown asset pair']); return json({ [q.pair]: pairOf(q.pair, p) }); }
+      if (method === 'Assets' && !q.asset) return json(Object.fromEntries(Object.entries(BASE_OF).map(([alt, k]) => [k, { altname: alt, decimals: 10, display_decimals: 5, status: 'enabled' }])));
+      if (method === 'Depth') { const p = PAIRS[q.pair]; return json({ [q.pair]: { bids: st.depth[q.pair] || [[String(p.price), '1000000000', 0]], asks: [[String(p.price * 1.001), '1000000000', 0]] } }); }
+      if (method === 'Assets') { const k = BASE_OF[q.asset]; if (!k) return json(null, ['EQuery:Unknown asset']); return json({ [k]: { altname: q.asset, decimals: 10, display_decimals: 5, status: 'enabled' } }); }
+      if (method === 'Ticker') {
+        const out = {};
+        for (const n of String(q.pair || '').split(',')) { const p = PAIRS[n]; if (p) out[n] = { a: [String(p.price * (1 + (st.spread[n] ?? 0.001))), '1', '1'], b: [String(p.price), '1', '1'], c: [String(p.price), '1'], v: ['5000', String(p.volume ?? 5000)] }; }
+        return json(out);
+      }
       return json(null, ['EGeneral:Unknown method']);
     }
     // private: checked like Kraken
@@ -65,21 +75,26 @@ function krakenMock({ port = 0, key = 'mock-key', secret = crypto.randomBytes(64
       st.bal[p.base] -= Number(f.volume);
       const cost = Number(f.volume) * p.price, fee = cost * 0.004, txid = `O${++st.n}-MOCK`;
       st.orders[txid] = { status: 'closed', vol: f.volume, vol_exec: f.volume, cost: cost.toFixed(5), fee: fee.toFixed(5), price: String(p.price), oflags: f.oflags, descr: { pair: f.pair, type: 'sell', ordertype: 'market' } };
-      st.bal.ZEUR += cost - fee;
+      const quote = p.quote || 'ZEUR';
+      st.bal[quote] = (st.bal[quote] || 0) + cost - fee;
       return json({ txid: [txid], descr: { order: `sell ${f.volume} ${f.pair} @ market` } });
     }
     if (method === 'QueryOrders') return json({ [f.txid]: st.orders[f.txid] });
     if (method === 'WithdrawMethods') return json([{ asset: 'ZEUR', method: 'SEPA', network: 'SEPA', minimum: '1.00' }]);
-    if (method === 'WithdrawInfo') { if (f.key !== 'My bank') return json(null, ['EFunding:Unknown withdraw key']); return json({ method: 'SEPA', limit: String(st.bal.ZEUR), amount: f.amount, fee: '0.09' }); }
+    const balKey = (asset) => (asset === 'EUR' ? 'ZEUR' : BASE_OF[asset] || asset);
+    const okKey = (asset, key) => (asset === 'EUR' ? key === 'My bank' : key === `My ${asset} wallet`);
+    if (method === 'WithdrawAddresses') return json(f.asset === 'EUR' ? [{ address: 'NL91ABNA0417164300', asset: 'ZEUR', method: 'SEPA', key: 'My bank', verified: true }] : [{ address: 'addr', asset: f.asset, method: f.asset, key: `My ${f.asset} wallet`, verified: true }]);
+    if (method === 'WithdrawInfo') { if (!okKey(f.asset, f.key)) return json(null, ['EFunding:Unknown withdraw key']); return json({ method: f.asset === 'EUR' ? 'SEPA' : f.asset, limit: String(st.bal[balKey(f.asset)] || 0), amount: f.amount, fee: f.asset === 'EUR' ? '0.09' : '0.0001' }); }
     if (method === 'Withdraw') {
-      if (f.key !== 'My bank') return json(null, ['EFunding:Unknown withdraw key']);
-      if (Number(f.amount) > st.bal.ZEUR + 1e-9) return json(null, ['EFunding:Insufficient funds']);
-      st.bal.ZEUR -= Number(f.amount);
+      if (!okKey(f.asset, f.key)) return json(null, ['EFunding:Unknown withdraw key']);
+      const bk = balKey(f.asset);
+      if (Number(f.amount) > (st.bal[bk] || 0) + 1e-9) return json(null, ['EFunding:Insufficient funds']);
+      st.bal[bk] -= Number(f.amount);
       const refid = `W${++st.n}-MOCK`;
-      st.withdrawals.push({ refid, method: 'SEPA', asset: 'ZEUR', amount: f.amount, fee: '0.09', time: Math.floor(Date.now() / 1000), status: st.withdrawResult });
+      st.withdrawals.push({ refid, method: f.asset === 'EUR' ? 'SEPA' : f.asset, asset: bk, aclass: f.asset, amount: f.amount, fee: '0.09', time: Math.floor(Date.now() / 1000), status: st.withdrawResult });
       return json({ refid });
     }
-    if (method === 'WithdrawStatus') return json(st.withdrawals);
+    if (method === 'WithdrawStatus') return json(st.withdrawals.filter((w) => w.aclass === f.asset));
     return json(null, ['EGeneral:Unknown method']);
   });
   return new Promise((resolve) => server.listen(port, () => {

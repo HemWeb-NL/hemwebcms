@@ -329,17 +329,3 @@ html.age-open, html.age-open body { overflow: hidden; }
   .ck-row--3:has(.ck-f-house_number) > :first-child { grid-column: 1 / -1; }
 }
 .ck-form [data-country-wrap] { margin-bottom: .9rem; }
-
-/* paying in crypto (Kraken) on the order page */
-.crypto-coins { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: .5rem; margin: .75rem 0; }
-.crypto-coins .btn { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; height: auto; padding: .6rem .8rem; text-align: left; }
-.crypto-coins .btn small { font-weight: 400; opacity: .75; font-size: .8em; }
-.crypto-coins .btn[aria-current] { outline: 2px solid currentColor; outline-offset: 2px; }
-.crypto-box dd .btn-sm { margin-left: .4rem; vertical-align: middle; }
-.crypto-address { word-break: break-all; }
-.crypto-warn { font-weight: 600; }
-.crypto-wallet { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .75rem 0; }
-.crypto-wallet .btn img { vertical-align: middle; margin-right: .35rem; }
-.crypto-fees, .crypto-other { margin: .75rem 0; }
-.crypto-fees summary, .crypto-other summary { cursor: pointer; font-weight: 600; }
-.crypto-test { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

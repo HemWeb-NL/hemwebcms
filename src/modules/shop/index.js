@@ -701,6 +701,16 @@ module.exports = {
         res.json({ ok: true, mode, provider: id, message: r.message, methods: r.methods || [], settings: r.save && Object.keys(r.save).length ? publicSettings(req) : undefined });
       } catch (e) { next(e); }
     });
+    // the settings screen asks a provider something (Kraken: an asset's deposit methods and EUR markets, the withdrawal
+    // keys saved there), in the shop's current mode
+    api.post('/shop/payments/:id/lookup', gate, rbac.requirePerm('shop.settings'), async (req, res, next) => {
+      try {
+        const p = pay.get(String(req.params.id));
+        if (!p || !p.lookup) throw err(404, 'Nothing to look up for this provider');
+        const s = settings(), mode = req.body.mode === 'live' || req.body.mode === 'test' ? req.body.mode : s.mode;
+        res.json(await p.lookup(pay.cfgFor(s, p.id, mode), mode, req.body || {}));
+      } catch (e) { next(e); }
+    });
 
     // ================= admin: products =================
     api.get('/shop/products', gate, rbac.requirePerm('shop.products', 'shop.orders'), (_req, res) =>
@@ -947,7 +957,8 @@ module.exports = {
       try {
         const s = settings();
         if (pay.enabled(s, 'kraken')) pay.get('kraken').warm(pay.cfgFor(s, 'kraken', s.mode));
-        for (const r of d().prepare("SELECT token FROM orders WHERE payment_provider = 'kraken' AND status = 'pending_payment' AND payment_id IS NOT NULL").all()) {
+        // also orders that expired in the last week: a payment that still arrives makes them paid after all
+        for (const r of d().prepare("SELECT token FROM orders WHERE payment_provider = 'kraken' AND payment_id IS NOT NULL AND (status = 'pending_payment' OR (status = 'expired' AND updated_at > datetime('now', '-8 days')))").all()) {
           await refresh(loadOrder('token', r.token), io);
         }
       } catch (e) { console.warn('[shop] kraken:', e.message); } finally { krakenBusy = false; }

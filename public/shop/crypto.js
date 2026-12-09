@@ -1,15 +1,19 @@
-// The order page of a crypto payment (Shop → Payments → Kraken): choose a coin, copy the amount and the address, pay
-// from a browser wallet on Ethereum (MetaMask, Rabby, Coinbase Wallet… through EIP-6963 or window.ethereum), a new
-// price when the old one ran out, and the page follows the payment until the order is paid.
+// The order page of a crypto payment (Shop → Payments → Kraken): the steps, the time left to pay, choosing a coin,
+// copying the amount and the address, paying from a browser wallet on Ethereum (MetaMask, Rabby, Coinbase Wallet…
+// through EIP-6963 or window.ethereum), and following the payment until the order is paid. Its own look: crypto.css.
 (function () {
   'use strict';
   var box = document.querySelector('[data-crypto]');
   if (!box || box.getAttribute('data-bound')) return;
   box.setAttribute('data-bound', '1');
+  // the look, once per page (the shop's themes and other sites alike)
+  if (!document.querySelector('link[data-crypto-css]')) {
+    var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/shop-assets/crypto.css'; css.setAttribute('data-crypto-css', ''); document.head.appendChild(css);
+  }
   var NL = /^nl/i.test(document.documentElement.lang || ''), D = {
-    'Copied': 'Gekopieerd', 'Something went wrong': 'Er ging iets mis', 'left': 'over', 'expired': 'verlopen',
+    'Copied': 'Gekopieerd', 'Something went wrong': 'Er ging iets mis', 'Time is up': 'De tijd is om',
     'No browser wallet found. Install one (MetaMask, Rabby, Coinbase Wallet) or send it yourself.': 'Geen browserwallet gevonden. Installeer er een (MetaMask, Rabby, Coinbase Wallet) of stuur het zelf.',
-    'Switch your wallet to Ethereum (mainnet) and try again.': 'Zet je wallet op Ethereum (mainnet) en probeer het opnieuw.',
+    'Switch your wallet to the right network and try again.': 'Zet je wallet op het juiste netwerk en probeer het opnieuw.',
     'You cancelled it in your wallet.': 'Je hebt het geannuleerd in je wallet.', 'Pay with {}': 'Betalen met {}', 'Waiting for your wallet…': 'Wachten op je wallet…',
   };
   var T = function (s, a) { var t = (NL && D[s]) || s; return a === undefined ? t : t.replace('{}', a); };
@@ -21,7 +25,11 @@
     return fetch(payUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || T('Something went wrong')); return j; }); });
   }
-  function fail(e) { var el = box.querySelector('[data-wallet-error]') || box.appendChild(Object.assign(document.createElement('p'), { className: 'form-error' })); el.hidden = false; el.textContent = e.message || String(e); }
+  function fail(e) {
+    var el = box.querySelector('[data-wallet-error]');
+    if (!el) { el = document.createElement('p'); el.className = 'cx-error'; box.querySelector('.cx-body').appendChild(el); }
+    el.hidden = false; el.textContent = (e && e.message) || String(e);
+  }
   function busy(b, on) { if (b) { b.disabled = on; b.setAttribute('aria-busy', on ? 'true' : 'false'); } }
 
   box.addEventListener('click', function (e) {
@@ -29,25 +37,43 @@
     if (!b) return;
     if (b.hasAttribute('data-copy')) {
       var v = b.getAttribute('data-copy'), old = b.textContent;
-      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(function () { b.textContent = T('Copied'); setTimeout(function () { b.textContent = old; }, 1600); }).catch(function () {
-        var r = document.createRange(), el = b.previousElementSibling; if (el) { r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(function () { b.textContent = T('Copied'); b.classList.add('is-ok'); setTimeout(function () { b.textContent = old; b.classList.remove('is-ok'); }, 1600); }).catch(function () {
+        var el = b.previousElementSibling; if (el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
       });
       return;
     }
-    var act = b.hasAttribute('data-coin') ? { action: 'coin', coin: b.getAttribute('data-coin') } : b.hasAttribute('data-requote') ? { action: 'requote' } : b.hasAttribute('data-simulate') ? { action: 'simulate' } : null;
-    if (act) { busy(b, true); post(act).then(function () { location.reload(); }).catch(function (err) { busy(b, false); fail(err); }); return; }
+    var act = b.hasAttribute('data-coin') ? { action: 'coin', coin: b.getAttribute('data-coin') } : b.hasAttribute('data-simulate') ? { action: 'simulate' } : null;
+    if (act) { busy(b, true); box.classList.add('is-busy'); post(act).then(function () { location.reload(); }).catch(function (err) { busy(b, false); box.classList.remove('is-busy'); fail(err); }); return; }
     if (b.hasAttribute('data-wallet')) payWithWallet(b);
   });
 
-  // ---- the countdown of the price
-  var exp = box.querySelector('[data-expires]');
-  if (exp) {
-    var until = Date.parse(exp.getAttribute('data-expires')), base = exp.textContent;
-    try { base = new Date(until).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' }); } catch (e) { /* the server's UTC time */ }
+  // ---- coin icons come from hemweb.nl; when that fails, the site's own copy, then nothing
+  box.addEventListener('error', function (e) {
+    var img = e.target; if (!img || img.tagName !== 'IMG') return;
+    var m = /\/shop-assets\/coins\/([a-z0-9-]+\.svg)$/.exec(img.src || '');
+    if (m && !img.getAttribute('data-local')) { img.setAttribute('data-local', '1'); img.src = '/shop-assets/coins/' + m[1]; }
+    else img.style.visibility = 'hidden';
+  }, true);
+
+  // ---- searching the coins
+  var find = box.querySelector('[data-coin-search]');
+  if (find) find.addEventListener('input', function () {
+    var q = find.value.trim().toLowerCase(), any = false;
+    Array.prototype.forEach.call(box.querySelectorAll('.cx-coin[data-find]'), function (b) { var on = !q || b.getAttribute('data-find').indexOf(q) >= 0; b.hidden = !on; any = any || on; });
+    var none = box.querySelector('[data-coin-none]'); if (none) none.hidden = any;
+  });
+
+  // ---- the time left to pay: minutes and seconds, and a bar that runs down
+  var timer = box.querySelector('[data-timer]');
+  if (timer) {
+    var until = Date.parse(timer.getAttribute('data-deadline')), from = Date.parse(timer.getAttribute('data-created')) || (until - 30 * 60e3);
+    var text = timer.querySelector('[data-timer-text]'), bar = timer.querySelector('[data-timer-bar]');
     var tickClock = function () {
-      var s = Math.round((until - Date.now()) / 1000);
-      if (s <= 0) { exp.textContent = base + ' (' + T('expired') + ')'; setTimeout(function () { location.reload(); }, 1500); return; }
-      exp.textContent = base + ' (' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' ' + T('left') + ')';
+      var ms = until - Date.now(), s = Math.max(0, Math.round(ms / 1000));
+      text.textContent = s ? Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') : T('Time is up');
+      bar.style.width = Math.max(0, Math.min(100, (ms / (until - from)) * 100)) + '%';
+      timer.classList.toggle('is-low', ms < 5 * 60e3);
+      if (ms <= 0) { setTimeout(function () { location.reload(); }, 2500); return; }
       setTimeout(tickClock, 1000);
     };
     tickClock();
@@ -62,7 +88,7 @@
       fetch(statusUrl, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         var now = j.payment ? j.payment.status + (j.payment.expired ? '-expired' : '') : null;
         if (j.status && j.status !== 'pending_payment') return location.reload();
-        if (now && now !== state && !(state === 'awaiting' && now === 'awaiting-expired' && exp)) return location.reload();
+        if (now && now !== state) return location.reload();
         poll();
       }).catch(poll);
     }, wait);
@@ -80,10 +106,9 @@
   try { window.dispatchEvent(new Event('eip6963:requestProvider')); } catch (e) { /* old browser */ }
   function show() {
     wbtn.hidden = false;
-    // one button per wallet when there are more
     if (wallets.length > 1 && !wbox.querySelector('[data-wallet-i]')) {
       wallets.forEach(function (w, i) {
-        var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost-dark'; b.setAttribute('data-wallet', ''); b.setAttribute('data-wallet-i', String(i));
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'cx-btn cx-btn-main'; b.setAttribute('data-wallet', ''); b.setAttribute('data-wallet-i', String(i));
         if (w.info && w.info.icon && /^data:image\//.test(w.info.icon)) { var img = new Image(20, 20); img.src = w.info.icon; img.alt = ''; b.appendChild(img); }
         b.appendChild(document.createTextNode(' ' + T('Pay with {}', (w.info && w.info.name) || 'wallet')));
         wbox.insertBefore(b, wbtn);
@@ -92,8 +117,6 @@
     }
   }
   setTimeout(function () { if (!wallets.length && window.ethereum) show(); }, 400);
-
-  // a decimal amount in the token's smallest units, as hex
   function units(amount, d) {
     var p = String(amount).split('.'), f = (p[1] || '') + new Array(d + 1).join('0');
     return '0x' + (BigInt(p[0] || '0') * (BigInt(10) ** BigInt(d)) + BigInt(f.slice(0, d) || '0')).toString(16);
@@ -102,7 +125,7 @@
     var i = b.getAttribute('data-wallet-i'), w = i !== null ? wallets[+i] : wallets[0];
     var eth = (w && w.provider) || window.ethereum;
     if (!eth) return fail(new Error(T('No browser wallet found. Install one (MetaMask, Rabby, Coinbase Wallet) or send it yourself.')));
-    var chain = '0x' + Number(evm.chain).toString(16), from, label = b.textContent;
+    var chain = '0x' + Number(evm.chain).toString(16), from, label = b.innerHTML;
     busy(b, true); b.textContent = T('Waiting for your wallet…');
     eth.request({ method: 'eth_requestAccounts' }).then(function (acc) {
       from = acc && acc[0];
@@ -110,19 +133,18 @@
     }).then(function (c) {
       if (String(c).toLowerCase() === chain) return null;
       return eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: chain }] }).then(function () { return eth.request({ method: 'eth_chainId' }); }).then(function (c2) {
-        if (String(c2).toLowerCase() !== chain) throw new Error(T('Switch your wallet to Ethereum (mainnet) and try again.'));
+        if (String(c2).toLowerCase() !== chain) throw new Error(T('Switch your wallet to the right network and try again.'));
       });
     }).then(function () {
       var tx = evm.token
-        // ERC-20 transfer(address,uint256)
         ? { from: from, to: evm.token, value: '0x0', data: '0xa9059cbb' + evm.to.slice(2).toLowerCase().padStart(64, '0') + units(evm.amount, evm.decimals).slice(2).padStart(64, '0') }
         : { from: from, to: evm.to, value: units(evm.amount, evm.decimals) };
       return eth.request({ method: 'eth_sendTransaction', params: [tx] });
     }).then(function (hash) {
       return post({ action: 'wallet', tx: hash }).catch(function () {}).then(function () { location.reload(); });
     }).catch(function (err) {
-      busy(b, false); b.textContent = label;
-      fail(err && err.code === 4001 ? new Error(T('You cancelled it in your wallet.')) : err && err.code === 4902 ? new Error(T('Switch your wallet to Ethereum (mainnet) and try again.')) : err);
+      busy(b, false); b.innerHTML = label;
+      fail(err && err.code === 4001 ? new Error(T('You cancelled it in your wallet.')) : err && err.code === 4902 ? new Error(T('Switch your wallet to the right network and try again.')) : err);
     });
   }
 })();

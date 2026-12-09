@@ -200,54 +200,68 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
 </div></section>`;
 }
 
-// ---------- paying in crypto (payments/kraken.js): the coin, the network, the amount and the address ----------
+// ---------- paying in crypto (payments/kraken.js) ----------
+// In steps: choose a coin → pay (amount, network, address, wallet) → confirmation by the network → processing → done,
+// with the time left to pay. The customer never sees the name of the exchange.
+const CX_STEPS = ['Choose a coin', 'Pay', 'Confirmation', 'Processing', 'Done'];
 function cryptoBox(v, { T, h, o }) {
-  const money = (eur) => h.money(Math.round(eur * 100), o.currency);
+  const money = (eur) => h.money(Math.round(eur * 100), o.currency || 'EUR');
   const sym = v.symbol ? ` ${h.esc(v.symbol)}` : '';
-  const copy = (val) => `<button type="button" class="btn btn-ghost-dark btn-sm" data-copy="${h.esc(val)}">${T('Copy')}</button>`;
-  const coins = (list) => `<div class="crypto-coins">${list.map((c) => `<button type="button" class="btn btn-ghost-dark" data-coin="${h.esc(c.id)}"${c.id === v.coin ? ' aria-current="true"' : ''}><b>${h.esc(c.name)}</b><small>${h.esc(c.symbol)} · ${h.esc(c.network)}</small></button>`).join('')}</div>`;
+  const pct = (n) => (/^(nl|de|fr|es|it|pt)/.test(v.lang || '') ? String(n).replace('.', ',') : String(n));
+  const copy = (val, label) => `<button type="button" class="cx-copy" data-copy="${h.esc(val)}" aria-label="${h.esc(T('Copy') + ' ' + label)}">${T('Copy')}</button>`;
+  const icon = (src, cls = 'cx-icon') => (src ? `<img class="${cls}" src="${h.esc(src)}" alt="" width="40" height="40" loading="lazy">` : '');
+  // many coins: a search field above them (crypto.js filters as you type)
+  const coins = (list) => (list.length > 8 ? `<label class="cx-search"><span class="cx-sr">${T('Search a coin')}</span><input type="search" data-coin-search placeholder="${h.esc(T('Search a coin'))}" autocomplete="off"></label>` : '') + `<div class="cx-coins">${list.map((c) => `<button type="button" class="cx-coin" data-coin="${h.esc(c.id)}" data-find="${h.esc((c.name + ' ' + c.symbol + ' ' + c.network).toLowerCase())}"${c.id === v.coin ? ' aria-current="true"' : ''}>${icon(c.icon)}<span><b>${h.esc(c.name)}</b><small>${h.esc(c.symbol)} · ${h.esc(c.network)}</small></span></button>`).join('')}</div><p class="cx-note" data-coin-none hidden>${T('No coin found.')}</p>`;
+  const steps = `<ol class="cx-steps">${CX_STEPS.map((s, i) => `<li class="${i < v.step ? 'is-done' : i === v.step ? 'is-now' : ''}"${i === v.step ? ' aria-current="step"' : ''}><span class="cx-dot">${i < v.step ? '✓' : i + 1}</span><span class="cx-label">${T(s)}</span></li>`).join('')}</ol>`;
+  const timer = v.timed && !v.expired ? `<div class="cx-timer" data-timer data-deadline="${h.esc(v.deadline)}" data-created="${h.esc(v.createdAt)}"><div class="cx-timer-top"><span>${T('Time left to pay')}</span><b data-timer-text>${T('{} min', Math.max(0, Math.ceil((Date.parse(v.deadline) - Date.now()) / 60000)))}</b></div><span class="cx-bar"><i data-timer-bar></i></span></div>` : '';
   const f = v.fees;
-  const fees = f ? `<details class="crypto-fees"><summary>${T('What you pay')}</summary><dl>
+  const fees = f ? `<details class="cx-fees"><summary>${T('What you pay')}</summary><dl>
     <dt>${T('Order')}</dt><dd>${money(v.eur)}</dd>
-    ${f.surcharge ? `<dt>${T('Crypto surcharge ({}%)', f.surchargePct)}</dt><dd>${money(f.surcharge)}</dd>` : ''}
-    <dt>${T('Exchange fee ({}%)', f.exchangePct)}</dt><dd>${money(f.exchange)}</dd>
-    <dt>${T('Withdrawal fee')}</dt><dd>${money(f.withdrawal)}</dd>
+    ${f.surcharge ? `<dt>${T('Crypto surcharge ({}%)', pct(f.surchargePct))}</dt><dd>${money(f.surcharge)}</dd>` : ''}
+    ${f.exchange ? `<dt>${f.via ? T('Exchange fee via {} ({}%)', h.esc(f.via), pct(f.exchangePct)) : T('Exchange fee ({}%)', pct(f.exchangePct))}</dt><dd>${money(f.exchange)}</dd>` : ''}
+    ${f.conversion ? `<dt>${T('Price difference while selling')}</dt><dd>${money(f.conversion)}</dd>` : ''}
+    ${f.withdrawal ? `<dt>${T('Payout fee')}</dt><dd>${money(f.withdrawal)}</dd>` : ''}
     ${f.deposit ? `<dt>${T('Deposit fee')}</dt><dd>${money(f.deposit)}</dd>` : ''}
-    ${f.minimum ? `<dt>${T('Raised to Kraken’s minimum')}</dt><dd>${money(f.minimum)}</dd>` : ''}
-    <dt><b>${T('Total')}</b></dt><dd><b>${money(v.total)}</b> = ${h.esc(v.amount)}${sym}</dd></dl>
-    <p class="note">${T('At Kraken’s price of {} per {}.', money(v.price), h.esc(v.symbol))}</p></details>` : '';
-  const sendBox = (amount) => `<dl>
-    <dt>${T('Amount')}</dt><dd><b class="mono">${h.esc(amount)}${sym}</b> ${copy(amount)}</dd>
-    <dt>${T('Network')}</dt><dd><b>${h.esc(v.network)}</b></dd>
-    <dt>${T('Address')}</dt><dd><b class="mono crypto-address">${h.esc(v.address)}</b> ${copy(v.address)}</dd></dl>
-    <p class="note crypto-warn">${T('Send only {} on the {} network to this address. Anything else is lost.', h.esc(v.symbol), h.esc(v.network))}</p>
-    ${v.wallet ? `<div class="crypto-wallet"${v.wallet.evm ? ` data-evm="${h.esc(JSON.stringify(v.wallet.evm))}"` : ''}>
-      ${v.wallet.evm ? `<button type="button" class="btn btn-red" data-wallet hidden>${T('Pay with your browser wallet')}</button>` : ''}
-      ${v.wallet.link ? `<a class="btn btn-ghost-dark" href="${h.esc(v.wallet.link)}" data-wallet-link>${T('Open in your wallet app')}</a>` : ''}
-      <p class="form-error" data-wallet-error hidden></p></div>` : ''}`;
-  let body = '';
-  if (v.status === 'choose') {
-    body = `<p>${T('Choose the coin you want to pay with. You see the exact amount right after.')}</p>${coins(v.coins || [])}`;
-  } else if (v.status === 'awaiting' && v.expired) {
-    body = `<p>${T('The price of {} for this order has expired.', h.esc(v.amount) + sym)}</p>
-      <p><button type="button" class="btn btn-red" data-requote>${T('Get a new price')}</button></p>
-      <p class="note">${T('Already sent it? Then you need not do anything: we still process it.')}</p>`;
+    ${f.minimum ? `<dt>${T('Raised to the minimum amount')}</dt><dd>${money(f.minimum)}</dd>` : ''}
+    <dt class="cx-total">${T('Total')}</dt><dd class="cx-total">${money(v.total)} = ${h.esc(v.amount)}${sym}</dd></dl>
+    <p class="cx-note">${T('At the current price of {} per {}.', money(v.price), h.esc(v.symbol))}</p></details>` : '';
+  const pay = (amount) => `<div class="cx-pay">
+    <div class="cx-amount">${icon(v.icon, 'cx-icon cx-icon-lg')}<div><small>${T('Send exactly')}</small><b class="cx-mono">${h.esc(amount)}${sym}</b></div>${copy(amount, T('Amount'))}</div>
+    <div class="cx-row"><small>${T('Network')}</small><b>${h.esc(v.network)}</b></div>
+    <div class="cx-row cx-row-address"><small>${T('Address')}</small><code class="cx-mono cx-address">${h.esc(v.address)}</code>${copy(v.address, T('Address'))}</div>
+    <p class="cx-warn">${T('Send only {} on the {} network to this address. Anything else is lost.', h.esc(v.symbol), h.esc(v.network))}</p>
+    ${v.wallet ? `<div class="cx-wallet"${v.wallet.evm ? ` data-evm="${h.esc(JSON.stringify(v.wallet.evm))}"` : ''}>
+      ${v.wallet.evm ? `<button type="button" class="cx-btn cx-btn-main" data-wallet hidden>${T('Pay with your browser wallet')}</button>` : ''}
+      ${v.wallet.link ? `<a class="cx-btn" href="${h.esc(v.wallet.link)}" data-wallet-link>${T('Open in your wallet app')}</a>` : ''}
+      <p class="cx-error" data-wallet-error hidden></p></div>` : ''}
+  </div>`;
+  let title = T('Pay with crypto'), body = '';
+  if (v.status === 'choose' && !v.expired) {
+    body = `<p class="cx-lead">${T('Choose the coin you want to pay with. You see the exact amount right after.')}</p>${coins(v.coins || [])}`;
+  } else if (v.expired && !v.received) {
+    body = `<p class="cx-lead">${T('The time to pay has run out and nothing has arrived.')}</p><p class="cx-note">${T('Already sent it? Then you need not do anything: we still process it as soon as it arrives.')}</p>`;
   } else if (v.status === 'awaiting') {
-    body = `<p>${T('Send exactly {} to the address below. The price holds until {}.', `<b>${h.esc(v.amount)}${sym}</b>`, `<time data-expires="${h.esc(v.expiresAt)}">${h.esc(new Date(v.expiresAt).toISOString().slice(11, 16))} UTC</time>`)}</p>
-      ${sendBox(v.amount)}${fees}
-      ${v.txid ? `<p class="note">${T('Your wallet sent transaction {}. We wait for it to arrive.', `<span class="mono">${h.esc(v.txid.slice(0, 18))}…</span>`)}</p>` : ''}
-      ${v.coins && v.coins.length > 1 ? `<details class="crypto-other"><summary>${T('Pay with another coin')}</summary>${coins(v.coins)}</details>` : ''}`;
+    title = T('Pay with {}', h.esc(v.name));
+    body = `${pay(v.amount)}
+      ${v.txid ? `<p class="cx-note">${T('Your wallet sent transaction {}. We wait for it to arrive.', `<span class="cx-mono">${h.esc(v.txid.slice(0, 18))}…</span>`)}</p>` : ''}
+      ${fees}
+      ${v.coins && v.coins.length > 1 ? `<details class="cx-other"><summary>${T('Pay with another coin')}</summary>${coins(v.coins)}</details>` : ''}`;
   } else if (v.status === 'confirming') {
-    body = `<p>${T('We see your payment. It is waiting for confirmations on the {} network; that takes a few minutes up to an hour.', h.esc(v.network))}</p>`;
+    title = T('Pay with {}', h.esc(v.name));
+    body = `<div class="cx-wait"><span class="cx-spin" aria-hidden="true"></span><div><p class="cx-lead">${T('We see your payment.')}</p><p>${T('It is waiting for confirmations on the {} network; that takes a few minutes up to an hour. You can close this page.', h.esc(v.network))}</p></div></div>`;
   } else if (v.status === 'underpaid') {
-    body = `<p>${T('We received {}; {} is still missing. Send the rest to the same address.', `<b>${h.esc(v.received)}${sym}</b>`, `<b>${h.esc(v.left)}${sym}</b>`)}</p>${sendBox(v.left)}`;
+    title = T('Pay with {}', h.esc(v.name));
+    body = `<p class="cx-lead">${T('We received {}; {} is still missing. Send the rest to the same address.', `<b>${h.esc(v.received)}${sym}</b>`, `<b>${h.esc(v.left)}${sym}</b>`)}</p>${pay(v.left)}`;
   } else if (v.processing) {
-    body = `<p>${T('Your payment is in. We are converting it now and confirm your order as soon as that is done; you get an email. You can close this page.')}</p>`;
+    title = T('Pay with {}', h.esc(v.name));
+    body = `<div class="cx-wait"><span class="cx-spin" aria-hidden="true"></span><div><p class="cx-lead">${T('Your payment is in.')}</p><p>${T('We are processing it now and confirm your order as soon as that is done; you get an email. You can close this page.')}</p></div></div>`;
   }
-  return `<div class="card bank-box crypto-box" data-crypto="${h.esc(o.token)}" data-state="${h.esc(v.status + (v.expired ? '-expired' : ''))}">
-  <h2>${v.name && v.status !== 'choose' ? T('Pay with {}', h.esc(v.name)) : T('Pay with crypto')}</h2>
-  ${v.test ? `<p class="note crypto-test">${T('Test mode: nothing is really paid.')}${v.address ? ` <button type="button" class="btn btn-ghost-dark btn-sm" data-simulate>${T('Simulate the payment')}</button>` : ''}</p>` : ''}
-  ${body}
+  return `<div class="crypto-box" data-crypto="${h.esc(o.token)}" data-state="${h.esc(v.status + (v.expired ? '-expired' : ''))}">
+  <div class="cx-head">${v.icon && v.status !== 'choose' ? icon(v.icon) : ''}<h2>${title}</h2>${v.test ? `<span class="cx-test">${T('Test mode')}</span>` : ''}</div>
+  ${steps}
+  ${timer}
+  <div class="cx-body">${body}</div>
+  ${v.test && v.address && ['awaiting', 'underpaid'].includes(v.status) ? `<p class="cx-note cx-test-row">${T('Test mode: nothing is really paid.')} <button type="button" class="cx-btn cx-btn-small" data-simulate>${T('Simulate the payment')}</button></p>` : ''}
   <script src="/shop-assets/crypto.js" defer></script>
 </div>`;
 }

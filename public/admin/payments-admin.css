@@ -42,3 +42,24 @@
 .pm-table td:nth-child(2) { min-width: 15rem; }
 .pm-table td:nth-child(6) { max-width: 13rem; }
 .fin-bar input[type=date] { min-height: 2.6rem; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: var(--card, #fff); color: inherit; }
+
+/* Kraken (crypto): where the money goes and the coins */
+.kx { margin: 1rem 0; padding-top: 1rem; border-top: 1px solid var(--line, #e5e5e5); }
+.kx h4 { margin: .25rem 0 .6rem; }
+.kx-payouts { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); margin-bottom: 1rem; }
+.kx-payout { display: flex; gap: .6rem; align-items: flex-start; padding: .65rem .8rem; border: 1px solid var(--line, #e5e5e5); border-radius: 10px; cursor: pointer; }
+.kx-payout:has(input:checked) { border-color: var(--red, #c8102e); box-shadow: inset 0 0 0 1px var(--red, #c8102e); }
+.kx-payout span { display: grid; gap: .15rem; }
+.kx-coins td { vertical-align: middle; }
+.kx-coins tr.is-off td { opacity: .5; }
+.kx-icon { display: block; border-radius: 50%; }
+.kx-edit td { background: var(--soft, #f7f7f7); }
+.kx-form .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem 1rem; align-items: end; }
+.kx-cat { margin: .75rem 0; padding: .75rem; border: 1px solid var(--line, #e5e5e5); border-radius: 10px; }
+.kx-cat-list { list-style: none; margin: .5rem 0 0; padding: 0; max-height: 26rem; overflow: auto; display: grid; gap: .25rem; }
+.kx-cat-item { width: 100%; display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.kx-cat-item:hover, .kx-cat-item.is-open { border-color: var(--line, #e5e5e5); background: var(--soft, #f7f7f7); }
+.kx-cat-item > span { flex: 1; }
+.kx-cat-item img { border-radius: 50%; }
+.kx-nets { display: grid; gap: .35rem; margin: .25rem 0 .5rem 2.2rem; }
+.kx-net { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .35rem .6rem; border-left: 2px solid var(--line, #e5e5e5); }

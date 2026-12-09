@@ -58,6 +58,7 @@ function createKraken({ key = '', secret = '', base = API(), timeout = 15000 } =
     assetPair: async (pair) => first(await pub('AssetPairs', { pair })),
     asset: async (asset) => first(await pub('Assets', { asset })),
     ticker: async (pair) => first(await pub('Ticker', { pair })),
+    depth: async (pair, count = 200) => first(await pub('Depth', { pair, count })),   // { asks, bids: [[price, volume, time]] }
     depositMethods: (asset) => priv('DepositMethods', { asset }),
     depositAddresses: (asset, method, fresh = false) => priv('DepositAddresses', { asset, method, ...(fresh ? { new: true } : {}) }),
     depositStatus: (asset, method) => priv('DepositStatus', { asset, method }),
@@ -87,10 +88,14 @@ function createFakeKraken(real, { prices = null, load = null, save = null, withd
   const num = (v) => (v == null || v === '' ? 0 : Number(v));
   const fake = {
     configured: true, simulated: true,
+    pub: async (method, params) => (real ? real.pub(method, params) : {}),
+    priv: async () => [],
     systemStatus: async () => (real ? real.systemStatus() : { status: 'online' }),
     assetPair: async (pair) => (real ? real.assetPair(pair) : { altname: pair, status: 'online', ordermin: '0.0001', costmin: '0.45', lot_decimals: 8, base: pair.replace(/Z?EUR$/, ''), fees: [[0, 0.4]] }),
     asset: async (a) => (real ? real.asset(a) : { altname: a, status: 'enabled', decimals: 8 }),
     ticker: async (pair) => (prices && prices[pair] ? { b: [String(prices[pair])], a: [String(prices[pair])] } : real ? real.ticker(pair) : { b: ['1'], a: ['1'] }),
+    // the real order book when there is one; otherwise a deep book at the price
+    depth: async (pair) => { const d = real && real.depth ? await real.depth(pair).catch(() => null) : null; if (d && d.bids && d.bids.length) return d; const t = await fake.ticker(pair); return { bids: [[t.b[0], '1000000000', 0]], asks: [[t.a[0], '1000000000', 0]] }; },
     depositMethods: async (asset) => (SIM_METHOD[asset] || [asset]).map((method) => ({ method, limit: false, fee: '0', minimum: '0', 'gen-address': true })),
     depositAddresses: async (asset) => [{ address: `TEST-${asset}-${crypto.randomBytes(8).toString('hex')}`, expiretm: '0', new: true }],
     depositStatus: async (asset) => st().deposits.filter((d) => d.asset === asset),
