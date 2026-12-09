@@ -24,6 +24,7 @@ const TYPES = {
   tests: { label: 'Nightly tests that find problems', perm: 'tests.run' },
   updates: { label: 'New versions of the CMS', perm: 'system.update' },
   webmail: { label: 'New email in your mailboxes', perm: 'webmail.use' },
+  calendar: { label: 'Calendar: invitations, answers, changes and reminders', perm: 'calendar.use' },
 };
 let io = null;
 const d = () => db.get();

@@ -108,6 +108,7 @@
 .wm-acc-form .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .wm-acc-form .grid3 { display: grid; grid-template-columns: 2fr 1.3fr .8fr; gap: .75rem; }
 .wm-sig { min-height: 4.5rem; border: 1.5px solid var(--line); border-radius: 9px; padding: .55rem .75rem; background: #fff; outline: none; }
+.wm-editor img, .wm-sig img { max-width: 100%; height: auto; }
 .wm-sig:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(225,6,0,.1); }
 .wm-share { display: grid; gap: .3rem; max-height: 12rem; overflow: auto; border: 1px solid var(--line); border-radius: 9px; padding: .5rem .7rem; }
 .wm-test { padding: .7rem .9rem; border-radius: 9px; display: grid; gap: .3rem; font-size: .9rem; }

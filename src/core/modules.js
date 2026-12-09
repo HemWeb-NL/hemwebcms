@@ -67,6 +67,7 @@ const builtIn = [
   require('../modules/tracking'),
   require('../modules/analytics'),
   require('../modules/shop'),
+  require('../modules/calendar'),
   require('../modules/hemweb'),
 ];
 

@@ -7,6 +7,22 @@
  * For a new release: add its version at the top, a few short lines in English and Dutch.
  */
 const CHANGELOG = {
+  '1.15.0': {
+    en: [
+      'Calendar: an agenda for the whole team, with month, week, day and agenda views. Plan by dragging, move and resize events, repeat them, and invite colleagues or anyone by email; guests answer yes, maybe or no.',
+      'The opening hours are shown behind the agenda, with holidays and other exceptions.',
+      'Share calendars with colleagues or roles, to see or to change; private events show as “Busy”. Reminders arrive as a notification, an email or both.',
+      'Sync with your phone and computer: two-way with CalDAV (iPhone, Mac, Android with DAVx⁵, Thunderbird) using app passwords, private subscription addresses for Google Calendar and Outlook, subscribing to other calendars by address, and .ics import and export.',
+      'Other parts of a site can keep their own calendar in it (a school’s lessons, a project’s planning); moving an event there is passed on to them.',
+    ],
+    nl: [
+      'Agenda: een agenda voor het hele team, met maand-, week-, dag- en agendaweergave. Plan door te slepen, verplaats en verleng afspraken, laat ze herhalen en nodig collega’s of wie dan ook per e-mail uit; gasten antwoorden met ja, misschien of nee.',
+      'De openingstijden staan achter de agenda, met feestdagen en andere uitzonderingen.',
+      'Deel agenda’s met collega’s of rollen, om te zien of te wijzigen; privéafspraken zie je als ‘Bezet’. Herinneringen komen als melding, e-mail of allebei.',
+      'Synchroniseren met je telefoon en computer: in twee richtingen met CalDAV (iPhone, Mac, Android met DAVx⁵, Thunderbird) met app-wachtwoorden, privé-abonnementsadressen voor Google Agenda en Outlook, abonneren op andere agenda’s via een adres, en importeren en exporteren als .ics.',
+      'Andere delen van een site kunnen er hun eigen agenda in bijhouden (de lessen van een school, de planning van een project); een afspraak die je daar verplaatst, wordt aan hen doorgegeven.',
+    ],
+  },
   '1.14.0': {
     en: [
       'Install with Docker: an install script sets up the CMS and its own mail server with Docker on any Linux server (amd64 and arm64), with --update, --status and --uninstall.',

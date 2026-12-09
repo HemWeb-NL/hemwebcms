@@ -92,13 +92,63 @@ function editable(p) {
       .replace(/<(td|th)\b[^>]*>/gi, ' ').replace(/<\/(td|th)>/gi, ' &nbsp; ')
       .replace(/<\/(tr|div|table|section|article|header|footer)>/gi, '<br>').replace(/<(div|tr|table|tbody|thead|section|article|header|footer|center)\b[^>]*>/gi, '')
       .replace(/<h1\b[^>]*>/gi, '<h2>').replace(/<\/h1>/gi, '</h2>').replace(/<h[56]\b[^>]*>/gi, '<h4>').replace(/<\/h[56]>/gi, '</h4>')
-      .replace(/<img\b[^>]*\balt="([^"]+)"[^>]*>/gi, '[$1]');
-    return security.sanitizeHtml(h).replace(/(<br>\s*){3,}/g, '<br><br>');
+      // pictures stay, those that came with the message as data: images; remote ones (tracking pixels) go
+      .replace(/<img\b[^>]*\bsrc=["']?(?:https?:)[^>]*>/gi, (m) => { const alt = /\balt="([^"]+)"/i.exec(m); return alt ? `[${alt[1]}]` : ''; });
+    return sanitizeMail(withPictures(h, p)).replace(/(<br>\s*){3,}/g, '<br><br>');
   }
   return esc(p.text || '').split(/\n{2,}/).map((x) => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('');
 }
 
 // ---------- writing ----------
+// What the editor sends, made safe for an email: simple formatting, links, tables, and pictures (pasted or dropped in:
+// data: images, https: images and cid: images of a message being forwarded or a draft). Everything else goes.
+const MAIL_TAGS = { p: [], br: [], div: [], hr: [], strong: [], b: [], em: [], i: [], u: [], s: [], h2: [], h3: [], h4: [], ul: [], ol: [], li: [], blockquote: [], a: ['href', 'target'], span: [], code: [],
+  table: [], thead: [], tbody: [], tr: [], th: [], td: [], img: ['src', 'alt', 'width', 'height'] };
+const IMG_SRC = /^(data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+|https:\/\/\S+|cid:[^\s"'<>]+)$/i;
+function sanitizeMail(html) {
+  return String(html || '')
+    .replace(/<(script|style|iframe|object|embed|template|svg|math)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\/?([a-z0-9]+)([^>]*)>/gi, (m, tag, attrs) => {
+      tag = tag.toLowerCase();
+      if (!MAIL_TAGS[tag]) return '';
+      if (m.startsWith('</')) return tag === 'img' || tag === 'br' || tag === 'hr' ? '' : `</${tag}>`;
+      const keep = [];
+      attrs.replace(/([a-z-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/gi, (_, n, __, a, b, c) => {
+        n = n.toLowerCase(); const v = String(a ?? b ?? c ?? '').trim();
+        if (!MAIL_TAGS[tag].includes(n)) return;
+        if (n === 'href' && !/^(https?:|mailto:|tel:|#)/i.test(v)) return;
+        if (n === 'target' && v !== '_blank') return;
+        if (n === 'src' && !IMG_SRC.test(v)) return;
+        if ((n === 'width' || n === 'height') && !/^\d{1,4}$/.test(v)) return;
+        keep.push(`${n}="${esc(n === 'src' ? v.replace(/\s+/g, '') : v)}"`);
+      });
+      if (tag === 'img' && !keep.some((k) => k.startsWith('src='))) return '';
+      if (tag === 'a' && keep.some((k) => k.startsWith('target'))) keep.push('rel="noopener"');
+      return `<${tag}${keep.length ? ' ' + keep.join(' ') : ''}>`;
+    });
+}
+// pictures in the text go along as inline attachments (cid:): mail programs block data: images
+function inlineImages(html) {
+  const attachments = [], seen = new Map();
+  const out = String(html || '').replace(/(<img\b[^>]*\bsrc=")data:image\/(png|jpe?g|gif|webp);base64,([a-z0-9+/=]+)(")/gi, (m, pre, type, b64, post) => {
+    let cid = seen.get(b64);
+    if (!cid) {
+      const ext = type.toLowerCase() === 'jpeg' ? 'jpg' : type.toLowerCase();
+      cid = `img${attachments.length + 1}.${require('crypto').randomBytes(6).toString('hex')}@hemweb`;
+      seen.set(b64, cid);
+      attachments.push({ filename: `image-${attachments.length + 1}.${ext}`, content: Buffer.from(b64, 'base64'), contentType: `image/${ext === 'jpg' ? 'jpeg' : ext}`, cid, contentDisposition: 'inline' });
+    }
+    return `${pre}cid:${cid}${post}`;
+  });
+  return { html: out, attachments };
+}
+// the pictures of a message (cid:) back into its text as data: images, to edit it again (a draft, a forward)
+function withPictures(html, p) {
+  const byCid = new Map((p.attachments || []).filter((a) => a.cid && /^image\//i.test(a.contentType || '') && a.content && a.content.length < 8 * 1024 * 1024).map((a) => [String(a.cid).replace(/^<|>$/g, ''), a]));
+  return String(html || '').replace(/(<img\b[^>]*\bsrc=["']?)cid:([^"'\s>]+)/gi, (m, pre, cid) => { const a = byCid.get(cid); return a ? `${pre}data:${a.contentType.toLowerCase()};base64,${a.content.toString('base64')}` : m; });
+}
+
 const ADDRESS = /^[^\s@<>,;"]{1,64}@[^\s@<>,;"]{1,255}\.[^\s@<>,;"]{2,}$/;
 const emailOk = (e) => ADDRESS.test(String(e || '').trim());
 // "Name <a@b.nl>, c@d.nl; ..." -> [{ name, address }]
@@ -123,4 +173,4 @@ async function build(msg, { keepBcc = false } = {}) {
   return node.build();
 }
 
-module.exports = { summary, parse, cached, remember, forget, bodyPage, bodyCsp, view, editable, cleanForDisplay, parseList, emailOk, toText, build, addrs };
+module.exports = { summary, parse, cached, remember, forget, bodyPage, bodyCsp, view, editable, cleanForDisplay, parseList, emailOk, toText, build, addrs, sanitizeMail, inlineImages, withPictures };

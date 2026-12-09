@@ -66,6 +66,7 @@ async function send(key, to, vars = {}, opts = {}) {
     const info = await tr.sendMail({
       from: { name: s.from_name || all.site.name, address: fromEmail }, to, subject, html, text: T.toText(html),
       replyTo: opts.replyTo || s.reply_to || undefined, headers: { 'X-Mailer': `HemWeb CMS ${config.CMS_VERSION}` },
+      ...(opts.icalEvent ? { icalEvent: opts.icalEvent } : {}), ...(Array.isArray(opts.attachments) ? { attachments: opts.attachments } : {}),
     });
     log({ ...entry, status: 'sent', messageId: info.messageId });
     return { status: 'sent', messageId: info.messageId };

@@ -4,6 +4,58 @@
 (function () {
   'use strict';
   var App = window.App, $ = App.$, $$ = App.$$, esc = App.esc, V = App.views;
+
+  // Pictures pasted or dropped into the message or the signature: in the text as data: images (made smaller when they
+  // are large; the server sends them along inline). Pictures pasted from other apps as blob: addresses are read in too.
+  function shrink(file) {
+    return new Promise(function (resolve) {
+      var read = function () { var fr = new FileReader(); fr.onload = function () { resolve(fr.result); }; fr.onerror = function () { resolve(null); }; fr.readAsDataURL(file); };
+      if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) return read();   // a GIF keeps its animation
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var max = 1600, w = img.naturalWidth, h = img.naturalHeight;
+        if (w <= max && file.size < 600 * 1024) { URL.revokeObjectURL(url); return read(); }
+        var k = Math.min(1, max / w), c = document.createElement('canvas');
+        c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL(/png/i.test(file.type) && c.width * c.height < 1200 * 900 ? 'image/png' : 'image/jpeg', 0.86));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); read(); };
+      img.src = url;
+    });
+  }
+  function readBlobs(ed) {
+    $$('img[src^="blob:"]', ed).forEach(function (im) {
+      fetch(im.src).then(function (r) { return r.blob(); }).then(function (b) { return shrink(b); }).then(function (d) { if (d) im.src = d; else im.remove(); }).catch(function () { im.remove(); });
+    });
+  }
+  App.pictureEditor = function (ed, onChange) {
+    var add = function (files) {
+      return Promise.all(files.map(shrink)).then(function (list) {
+        ed.focus();
+        list.filter(Boolean).forEach(function (d) { document.execCommand('insertHTML', false, '<img src="' + d + '" alt="">'); });
+        if (onChange) onChange();
+      });
+    };
+    var images = function (dt) { return Array.prototype.filter.call((dt && dt.files) || [], function (x) { return /^image\//.test(x.type); }); };
+    ed.addEventListener('paste', function (e) {
+      var items = (e.clipboardData && e.clipboardData.items) || [], files = [];
+      for (var i = 0; i < items.length; i++) if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { var fl = items[i].getAsFile(); if (fl) files.push(fl); }
+      var html = e.clipboardData && e.clipboardData.getData('text/html');
+      if (files.length && !html) { e.preventDefault(); add(files); return; }
+      setTimeout(function () { readBlobs(ed); if (onChange) onChange(); }, 0);
+    });
+    ed.addEventListener('dragover', function (e) { if (images(e.dataTransfer).length || (e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], 'Files') >= 0)) e.preventDefault(); });
+    ed.addEventListener('drop', function (e) {
+      var files = images(e.dataTransfer);
+      if (!files.length || files.length !== ((e.dataTransfer && e.dataTransfer.files.length) || 0)) return;   // other files: attachments
+      e.preventDefault(); e.stopPropagation();
+      var r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+      if (r) { var sl = window.getSelection(); sl.removeAllRanges(); sl.addRange(r); }
+      add(files);
+    });
+  };
   var T = function () { return window.HemwebLang ? window.HemwebLang.t.apply(null, arguments) : arguments[0]; };
   var EXTRA = {
     reply: 'M9 17l-5-5 5-5M4 12h11a5 5 0 0 1 5 5v2', replyAll: 'M7 17l-5-5 5-5M12 17l-5-5 5-5M7 12h9a5 5 0 0 1 5 5v2', forward: 'M15 17l5-5-5-5M20 12H9a5 5 0 0 0-5 5v2',
@@ -360,6 +412,7 @@
     var md = App.modal(title, body, { wide: true, foot: '<button class="btn btn-ghost" data-c="discard" title="Discard">' + App.icon('trash') + '<span class="wm-lbl">Discard</span></button><span class="grow"></span><span class="small muted" data-c-status></span><button class="btn" data-c="draft">' + icon('drafts') + 'Save draft</button><button class="btn btn-red" data-c="send">' + App.icon('send') + 'Send</button>', onClose: function () { document.removeEventListener('keydown', keyC, true); } });
     md.el.querySelector('.modal').classList.add('wm-compose-modal');
     var f = $('form', md.el), ed = $('.wm-editor', md.el);
+    App.pictureEditor(ed, function () { dirty = true; });
     // mail templates: the message is sent inside the chosen design (where it has {{message}}, else above its footer)
     var tplSel = $('[name=template]', f), tplRow = $('.wm-c-tpl', f), tplList = [];
     (S.templates ? Promise.resolve(S.templates) : App.api('GET', '/webmail/templates', undefined, { quiet: true }).then(function (r) { return (S.templates = r.templates); })).then(function (list) {
@@ -553,6 +606,7 @@
     var md = App.modal(edit ? T('Mailbox: {}', a.name) : 'Add a mailbox', html, { wide: true, foot: (edit ? '<button class="btn btn-danger" data-a="del" title="Remove">' + App.icon('trash') + '<span class="wm-lbl">Remove</span></button>' : '') + '<span class="grow"></span><button class="btn" data-a="test">' + App.icon('check') + 'Test the connection</button><button class="btn btn-red" data-a="save">Save</button>' });
     md.el.querySelector('.modal').classList.add('wm-acc-modal');
     var f = $('form', md.el);
+    App.pictureEditor($('.wm-sig', f));   // a logo in the signature
     var own = function () { $('[data-own]', f).hidden = f.smtp_mode.value !== 'own'; };
     f.smtp_mode.addEventListener('change', own); own();
     f.imap_sec.addEventListener('change', function () { var p = { tls: 993, starttls: 143, none: 143 }[f.imap_sec.value]; if ([993, 143].indexOf(+f.imap_port.value) >= 0 || !f.imap_port.value) f.imap_port.value = p; });

@@ -144,6 +144,25 @@ test('sending: attachments, a copy in Sent, replies, drafts, forwarding, address
   assert.equal((await list('Drafts')).total, 0, 'sent drafts are removed');
   assert.match(mail.sent[mail.sent.length - 1].raw.toString(), /filename=notitie\.txt/);
 
+  // pasted pictures: in the text, sent along inline (cid:), and kept when a draft is opened again
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const pic = await form(admin, `/admin/api/webmail/${acc.id}/send`, { to: PIET, subject: 'Foto van de taart', html: `<p>Kijk:</p><p><img src="data:image/png;base64,${png}" alt="taart" width="120"></p><p><img src="javascript:alert(1)"><img src="data:text/html;base64,PHNjcmlwdD4="></p>` });
+  assert.equal(pic.status, 200, JSON.stringify(pic.json));
+  const picRaw = mail.sent[mail.sent.length - 1].raw.toString();
+  const cid = /src=3D"cid:([^"]+)"|src="cid:([^"]+)"/.exec(picRaw);
+  assert.ok(cid, 'the picture points at an inline attachment');
+  assert.match(picRaw, /Content-Type: multipart\/related/); assert.match(picRaw, /Content-Disposition: inline/); assert.match(picRaw, /Content-ID: <img1\./);
+  assert.doesNotMatch(picRaw, /data:image|javascript:|data:text/, 'no data: or script addresses go out');
+  const dp = await form(admin, `/admin/api/webmail/${acc.id}/drafts`, { to: PIET, subject: 'Concept met foto', html: `<p><img src="data:image/png;base64,${png}"></p>` });
+  const reopened = (await admin.get(`/admin/api/webmail/${acc.id}/messages/${dp.json.uid}?folder=Drafts&edit=1`)).json.message;
+  assert.match(reopened.html, /<img src="data:image\/png;base64,iVBOR/, 'the picture is back in the text to edit');
+  assert.deepEqual(reopened.attachments, [], 'and not listed as an attachment');
+  // a logo in the signature stays
+  const withLogo = await admin.put(`/admin/api/webmail/accounts/${acc.id}`, { signature: `<p>Groet, Jan</p><p><img src="data:image/png;base64,${png}" alt="Bakkerij"></p>` });
+  assert.equal(withLogo.status, 200, withLogo.text);
+  const accNow = (await admin.get('/admin/api/webmail/accounts')).json.accounts.find((x) => x.id === acc.id);
+  assert.match(accNow.signature, /<img src="data:image\/png;base64,iVBOR[^"]+" alt="Bakkerij">/);
+
   // forwarding with the original attachment
   const offer = (await list('INBOX', '&q=Offerte')).messages[0];
   const fw = await form(admin, `/admin/api/webmail/${acc.id}/send`, { to: 'boekhouding@bakkerij.test', subject: 'Fwd: Offerte bruiloft', html: '<p>Ter info</p>', source_uid: offer.uid, source_folder: 'INBOX', source_attachments: '1', mode: 'forward', reply_uid: offer.uid, reply_folder: 'INBOX' });

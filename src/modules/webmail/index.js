@@ -73,7 +73,8 @@ function clean(b, cur = {}) {
     imap_host: v('imap_host', host), imap_port: v('imap_port', port(993)), imap_secure: v('imap_secure', bool), imap_user: v('imap_user', str(200)),
     smtp_mode: v('smtp_mode', (x) => (x === 'site' ? 'site' : 'own')), smtp_host: v('smtp_host', host), smtp_port: v('smtp_port', port(587)),
     smtp_security: v('smtp_security', (x) => (['tls', 'starttls', 'none'].includes(x) ? x : 'starttls')), smtp_user: v('smtp_user', str(200)),
-    signature: v('signature', (x) => security.sanitizeHtml(String(x ?? '')).slice(0, 10000)),
+    // pictures (a logo) may be in it: up to 1.5 MB
+    signature: v('signature', (x) => { const h = M.sanitizeMail(String(x ?? '')); if (h.length > 1500000) throw err(400, 'The signature is too large (1.5 MB at most); use a smaller picture'); return h; }),
     allow_self_signed: v('allow_self_signed', bool), notify: v('notify', bool), save_sent: v('save_sent', bool),
     imap_pass: cur.imap_pass || '', smtp_pass: cur.smtp_pass || '',
   };
@@ -231,7 +232,8 @@ async function compose(a, req, { wrap = false } = {}) {
   const bad = [...to, ...cc, ...bcc].find((x) => !M.emailOk(x.address));
   if (bad) throw err(400, `“${bad.address}” is not a valid email address`);
   if (to.length + cc.length + bcc.length > 100) throw err(400, 'At most 100 recipients');
-  let html = security.sanitizeHtml(String(b.html || '')).slice(0, 2000000);
+  let html = M.sanitizeMail(String(b.html || ''));
+  if (html.length > 20 * 1024 * 1024) throw err(400, 'The message is too large; use smaller pictures or send them as attachments');
   let subj = String(b.subject || '');
   if (wrap && b.template_id) { const w = inTemplate(a, b, html); html = w.html; subj = w.subject; }
   const files = req.files || [];
@@ -252,6 +254,10 @@ async function compose(a, req, { wrap = false } = {}) {
       for (const i of keep) { const x = (p.attachments || [])[i]; if (x) { total += x.content.length; attachments.push({ filename: x.filename || `attachment-${i + 1}`, content: x.content, contentType: x.contentType }); } }
     }
   }
+  // pasted pictures go along inline (cid:)
+  const pics = M.inlineImages(html);
+  html = pics.html;
+  for (const x of pics.attachments) { total += x.content.length; attachments.push(x); }
   if (total > MAX_TOTAL) throw err(400, 'The attachments are larger than 25 MB together');
   return {
     from: { name: a.from_name || '', address: a.email }, to, cc, bcc,
@@ -547,7 +553,7 @@ module.exports = {
     }));
 
     // ----- writing: send and drafts (multipart: fields + files) -----
-    const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 20, fieldSize: 4 * 1024 * 1024 } });
+    const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE, files: 20, fieldSize: 24 * 1024 * 1024 } });   // the text with pasted pictures
     const files = (req, res, next) => upload.array('files', 20)(req, res, (e) => (e ? next(err(400, e.code === 'LIMIT_FILE_SIZE' ? 'An attachment is larger than 20 MB' : e.code === 'LIMIT_FILE_COUNT' ? 'At most 20 attachments' : 'The attachments could not be read')) : next()));
     const dropDraft = async (a, b) => {
       if (!b.draft_uid) return;
@@ -586,7 +592,7 @@ module.exports = {
     });
     api.post(R + '/template-preview', gate, use, files, wrap(async (req, res) => {
       const a = mine(req);
-      const html = security.sanitizeHtml(String((req.body || {}).html || '')).slice(0, 2000000);
+      const html = M.sanitizeMail(String((req.body || {}).html || ''));
       res.json(inTemplate(a, req.body || {}, html));
     }));
     api.post(R + '/drafts', gate, use, files, wrap(async (req, res) => {
