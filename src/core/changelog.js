@@ -7,6 +7,20 @@
  * For a new release: add its version at the top, a few short lines in English and Dutch.
  */
 const CHANGELOG = {
+  '1.16.0': {
+    en: [
+      'Help in the admin: a complete manual in English and Dutch, with search, for everyone who works with the site; the same manual is online at hemweb.nl/docs.',
+      'The API reference: every route of the admin API, what it does, the permission it needs and its fields, in English and Dutch, with examples, also as OpenAPI 3.1 to load into other tools. Routes of the site’s own modules are in it too.',
+      'API keys: other programs can use the API with a key (Help → API keys). A key acts as the user who made it, can be read-only, can expire and can be revoked at any time; keys can’t sign in, change passwords or make other keys.',
+      'Guides for developers: build your own app on the XMS (a complete table reservation module with a form, an admin screen, the API, the calendar, notifications, settings and tests) and make your own theme, with working example code in docs/examples that is tested with every version.',
+    ],
+    nl: [
+      'Help in het beheer: een complete handleiding in het Nederlands en Engels, met zoeken, voor iedereen die met de site werkt; dezelfde handleiding staat online op hemweb.nl/docs.',
+      'De API-referentie: elke route van de beheer-API, wat hij doet, welk recht hij nodig heeft en zijn velden, in het Nederlands en Engels, met voorbeelden, ook als OpenAPI 3.1 om in andere tools te laden. Routes van de eigen modules van de site staan er ook in.',
+      'API-sleutels: andere programma’s kunnen de API gebruiken met een sleutel (Help → API-sleutels). Een sleutel werkt als de gebruiker die hem maakte, kan alleen-lezen zijn, kan verlopen en kan op elk moment ingetrokken worden; sleutels kunnen niet inloggen, geen wachtwoorden wijzigen en geen andere sleutels maken.',
+      'Handleidingen voor ontwikkelaars: bouw je eigen app op de XMS (een complete module voor tafelreserveringen met een formulier, een beheerscherm, de API, de agenda, meldingen, instellingen en tests) en maak je eigen thema, met werkende voorbeeldcode in docs/examples die met elke versie getest wordt.',
+    ],
+  },
   '1.15.1': {
     en: [
       'Calendar: other parts of the site can be planned from the calendar. Drag a time or click a day and choose what to plan: an event, or for example a course with its own form; it opens over the calendar, and the calendar shows it as soon as it is saved.',

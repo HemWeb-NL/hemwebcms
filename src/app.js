@@ -126,6 +126,11 @@ function createApp() {
     } catch { return ''; }
   };
   app.use('/fonts', express.static(path.join(pub, 'fonts'), { maxAge: '365d', immutable: true }));
+  // the syntax highlighter of the manual (core/highlight.js), for the API reference's examples in Help
+  app.get('/admin/assets/highlight.js', (_req, res) => {
+    const src = path.join(__dirname, 'core', 'highlight.js');   // source install; the built dist serves public/admin/highlight.js
+    res.type('js').sendFile(fs.existsSync(src) ? src : path.join(pub, 'admin', 'highlight.js'));
+  });
   app.get('/admin/assets/ops.js', (_req, res) => {
     const src = path.join(__dirname, 'core', 'ops.js');   // source install; the built dist serves public/admin/ops.js
     res.type('js').sendFile(fs.existsSync(src) ? src : path.join(pub, 'admin', 'ops.js'));
@@ -183,7 +188,7 @@ function createApp() {
       const h = require('crypto').createHash('sha1');
       const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else { const st = fs.statSync(p); h.update(`${p}|${st.size}|${st.mtimeMs}\n`); } } };
       walk(path.join(pub, 'admin'));
-      const ops = path.join(__dirname, 'core', 'ops.js'); if (fs.existsSync(ops)) { const st = fs.statSync(ops); h.update(`${st.size}|${st.mtimeMs}`); }
+      for (const shared of ['ops.js', 'highlight.js']) { const f = path.join(__dirname, 'core', shared); if (fs.existsSync(f)) { const st = fs.statSync(f); h.update(`${st.size}|${st.mtimeMs}`); } }
       h.update(i18nJs);
       return `${config.CMS_VERSION}-${h.digest('hex').slice(0, 10)}`;
     } catch { return config.CMS_VERSION; }
@@ -262,7 +267,8 @@ function createApp() {
   });
   app.use('/admin/api', api);
 
-  const ctx = { app, api, io: null, live, render, themes, modules, allMigrations, db, config, rbac, blocks: require('./core/blocks'), i18n: require('./core/i18n'), events: require('./core/events'), security: require('./core/security') };
+  // express: the CMS's own, so a site module needs no packages of its own for routes and body parsers (ctx.express.urlencoded())
+  const ctx = { app, api, io: null, live, render, themes, modules, allMigrations, db, config, rbac, express, blocks: require('./core/blocks'), i18n: require('./core/i18n'), events: require('./core/events'), security: require('./core/security') };
   return { app, api, ctx };
 }
 

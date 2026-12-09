@@ -1,0 +1,3027 @@
+{
+ "modules": {
+  "analytics": {
+   "name": {
+    "en": "Statistics",
+    "nl": "Statistieken"
+   },
+   "en": "The built-in statistics without cookies (visitors, pages, sources, countries on a world map, live visitors) and Google Analytics 4 behind a cookie banner.",
+   "nl": "De ingebouwde statistieken zonder cookies (bezoekers, pagina’s, bronnen, landen op een wereldkaart, live bezoekers) en Google Analytics 4 achter een cookiebanner."
+  },
+  "auth": {
+   "name": {
+    "en": "Sign-in providers",
+    "nl": "Inlogproviders"
+   },
+   "en": "Signing in with Google, Microsoft, Apple (OpenID Connect) or Firebase, the accounts linked to your user, and their settings.",
+   "nl": "Inloggen met Google, Microsoft, Apple (OpenID Connect) of Firebase, de accounts die aan je gebruiker gekoppeld zijn, en de instellingen daarvan."
+  },
+  "blocks": {
+   "name": {
+    "en": "Blocks and fixed blocks",
+    "nl": "Blokken en vaste blokken"
+   },
+   "en": "The kinds of blocks there are, and the fixed blocks that appear on every page: header, footer, announcement bar and closing band.",
+   "nl": "De soorten blokken die er zijn, en de vaste blokken die op elke pagina staan: header, footer, mededelingsbalk en afsluitende band."
+  },
+  "calendar": {
+   "name": {
+    "en": "Calendar",
+    "nl": "Agenda"
+   },
+   "en": "Calendars of the whole team and of each user, events with repeats, guests and reminders, the opening hours, sharing, subscriptions to other calendars and sync with calendar apps (CalDAV app passwords and subscription addresses). CalDAV itself is at /dav/.",
+   "nl": "Agenda’s van het hele team en van elke gebruiker, afspraken met herhalingen, gasten en herinneringen, de openingstijden, delen, abonnementen op andere agenda’s en synchroniseren met agenda-apps (CalDAV-app-wachtwoorden en abonnementsadressen). CalDAV zelf staat op /dav/."
+  },
+  "core": {
+   "name": {
+    "en": "Core",
+    "nl": "Kern"
+   },
+   "en": "The admin itself: its version, the start data for a signed-in user, the dashboard and the settings panels of modules.",
+   "nl": "Het beheer zelf: de versie, de startgegevens van een ingelogde gebruiker, het dashboard en de instellingenpanelen van modules."
+  },
+  "developer": {
+   "name": {
+    "en": "Help and API",
+    "nl": "Help en API"
+   },
+   "en": "The manual and this API reference, searching the manual, and API keys for programs that use the API.",
+   "nl": "De handleiding en deze API-referentie, zoeken in de handleiding, en API-sleutels voor programma’s die de API gebruiken."
+  },
+  "dropship": {
+   "name": {
+    "en": "Dropshipping",
+    "nl": "Dropshipping"
+   },
+   "en": "Products from suppliers (CJdropshipping, BigBuy, Printful, Printify, AliExpress) in the shop: searching and importing, price and stock sync, and paid orders sent on to the supplier.",
+   "nl": "Producten van leveranciers (CJdropshipping, BigBuy, Printful, Printify, AliExpress) in de winkel: zoeken en importeren, prijs en voorraad bijhouden, en betaalde bestellingen doorsturen naar de leverancier."
+  },
+  "forms": {
+   "name": {
+    "en": "Forms",
+    "nl": "Formulieren"
+   },
+   "en": "Forms made with the form builder, and the messages that visitors send with them.",
+   "nl": "Formulieren gemaakt met de formulierbouwer, en de berichten die bezoekers ermee versturen."
+  },
+  "freeimages": {
+   "name": {
+    "en": "Free images",
+    "nl": "Gratis afbeeldingen"
+   },
+   "en": "Searching free photos and illustrations (Openverse and Wikimedia Commons) and putting them in the media library with their maker, licence and source.",
+   "nl": "Gratis foto’s en illustraties zoeken (Openverse en Wikimedia Commons) en in de mediabibliotheek zetten met maker, licentie en bron."
+  },
+  "hemweb": {
+   "name": {
+    "en": "HemWeb",
+    "nl": "HemWeb"
+   },
+   "en": "The link with HemWeb for sites that HemWeb set up: the AI assistant’s chats and the end of the setup.",
+   "nl": "De koppeling met HemWeb voor sites die HemWeb heeft ingericht: de chats van de AI-assistent en het einde van de inrichting."
+  },
+  "mail": {
+   "name": {
+    "en": "Mail and email templates",
+    "nl": "Mail en e-mailsjablonen"
+   },
+   "en": "How the site sends email (its own mail server or SMTP), the email templates with their visual designer, and the log of everything that was sent.",
+   "nl": "Hoe de site e-mail verstuurt (eigen mailserver of SMTP), de e-mailsjablonen met hun visuele ontwerper, en het logboek van alles wat verstuurd is."
+  },
+  "media": {
+   "name": {
+    "en": "Media",
+    "nl": "Media"
+   },
+   "en": "The media library: images (made into WebP, scaled and without location data), video, music and subtitles, YouTube, thumbnails and the processing settings.",
+   "nl": "De mediabibliotheek: afbeeldingen (omgezet naar WebP, geschaald en zonder locatiegegevens), video, muziek en ondertitels, YouTube, miniaturen en de verwerkingsinstellingen."
+  },
+  "navigation": {
+   "name": {
+    "en": "Menus",
+    "nl": "Menu’s"
+   },
+   "en": "The menus of the site (main, footer and the theme’s others, per language), with items that link to pages or addresses.",
+   "nl": "De menu’s van de site (hoofdmenu, footer en de andere van het thema, per taal), met items die naar pagina’s of adressen linken."
+  },
+  "newsletter": {
+   "name": {
+    "en": "Newsletter",
+    "nl": "Nieuwsbrief"
+   },
+   "en": "Lists, subscribers (sign-up with email confirmation, one-click unsubscribe), campaigns that are designed, tested, scheduled and sent at a set pace, and the settings.",
+   "nl": "Lijsten, abonnees (aanmelden met bevestiging per e-mail, afmelden met één klik), campagnes die ontworpen, getest, ingepland en in een vast tempo verstuurd worden, en de instellingen."
+  },
+  "notifications": {
+   "name": {
+    "en": "Notifications",
+    "nl": "Meldingen"
+   },
+   "en": "The notifications of the signed-in user (new orders, messages, builds, security …) and which kinds they want.",
+   "nl": "De meldingen van de ingelogde gebruiker (nieuwe bestellingen, berichten, builds, beveiliging …) en welke soorten hij wil."
+  },
+  "pages": {
+   "name": {
+    "en": "Pages",
+    "nl": "Pagina’s"
+   },
+   "en": "The site’s pages: their structure, drafts and publishing, translations, the order in the tree and earlier versions. A page’s content is a list of blocks.",
+   "nl": "De pagina’s van de site: hun structuur, concepten en publiceren, vertalingen, de volgorde in de boom en eerdere versies. De inhoud van een pagina is een lijst blokken."
+  },
+  "security": {
+   "name": {
+    "en": "Security and maintenance",
+    "nl": "Beveiliging en onderhoud"
+   },
+   "en": "The security report, the check of npm packages for known vulnerabilities, and maintenance of the server: fix packages, rebuild, update npm or Node.js, restart.",
+   "nl": "Het beveiligingsrapport, de controle van npm-pakketten op bekende kwetsbaarheden, en onderhoud van de server: pakketten repareren, opnieuw bouwen, npm of Node.js bijwerken, herstarten."
+  },
+  "settings": {
+   "name": {
+    "en": "Settings and system",
+    "nl": "Instellingen en systeem"
+   },
+   "en": "The site’s settings (name, contact details, languages), themes and the theme editor, switching modules on and off, and backups and migrations.",
+   "nl": "De instellingen van de site (naam, contactgegevens, talen), thema’s en de thema-editor, modules aan en uit zetten, en back-ups en migraties."
+  },
+  "setup": {
+   "name": {
+    "en": "Installation wizard",
+    "nl": "Installatiewizard"
+   },
+   "en": "The installation wizard of a new site. These routes only work as long as the site isn’t set up yet.",
+   "nl": "De installatiewizard van een nieuwe site. Deze routes werken alleen zolang de site nog niet is ingericht."
+  },
+  "shop": {
+   "name": {
+    "en": "Webshop",
+    "nl": "Webwinkel"
+   },
+   "en": "Products, orders and their statuses, refunds, customers, shipments with labels and track & trace, the financial overview and the shop’s settings (payment providers, shipping, local delivery and opening hours).",
+   "nl": "Producten, bestellingen en hun status, terugbetalingen, klanten, zendingen met labels en track & trace, het financieel overzicht en de instellingen van de winkel (betaalproviders, verzending, lokale bezorging en openingstijden)."
+  },
+  "tests": {
+   "name": {
+    "en": "Tests",
+    "nl": "Tests"
+   },
+   "en": "The built-in tests: the parts of the XMS, the site as visitors use it and a crawler for broken links, with reports as HTML or PDF.",
+   "nl": "De ingebouwde tests: de onderdelen van de XMS, de site zoals bezoekers hem gebruiken en een crawler voor kapotte links, met rapporten als HTML of PDF."
+  },
+  "tracking": {
+   "name": {
+    "en": "Delivery tracking",
+    "nl": "Bezorging volgen"
+   },
+   "en": "For shops that deliver themselves: drivers see the orders to deliver, share their position while driving, and the customer follows the delivery on a map.",
+   "nl": "Voor winkels die zelf bezorgen: bezorgers zien de bestellingen die bezorgd moeten worden, delen hun positie tijdens het rijden, en de klant volgt de bezorging op een kaart."
+  },
+  "updates": {
+   "name": {
+    "en": "Updates",
+    "nl": "Updates"
+   },
+   "en": "Updates of the XMS itself and of the site’s own code (website updates), each with a trial start, a check and a way back; and the CI that tests new versions.",
+   "nl": "Updates van de XMS zelf en van de eigen code van de site (website-updates), elk met een proefstart, een controle en een weg terug; en de CI die nieuwe versies test."
+  },
+  "users": {
+   "name": {
+    "en": "Users, roles and signing in",
+    "nl": "Gebruikers, rollen en inloggen"
+   },
+   "en": "Signing in with a password, password reset, your own sessions, and managing users and roles with their permissions.",
+   "nl": "Inloggen met een wachtwoord, wachtwoord herstellen, je eigen sessies, en gebruikers en rollen met hun rechten beheren."
+  },
+  "webmail": {
+   "name": {
+    "en": "Webmail",
+    "nl": "Webmail"
+   },
+   "en": "Reading and sending email from your own mailboxes (IMAP and SMTP) in the admin: mailboxes, folders, messages, flags, attachments, drafts and templates. Mailboxes can be shared with colleagues.",
+   "nl": "E-mail lezen en versturen vanuit je eigen mailboxen (IMAP en SMTP) in het beheer: mailboxen, mappen, berichten, vlaggen, bijlagen, concepten en sjablonen. Mailboxen kun je delen met collega’s."
+  }
+ },
+ "routes": {
+  "GET /analytics/settings": {
+   "module": "analytics",
+   "en": "The statistics settings: Google Analytics ID, cookie banner, how long data is kept.",
+   "nl": "De instellingen van de statistieken: Google Analytics-ID, cookiebanner, hoe lang gegevens bewaard blijven.",
+   "query": [],
+   "body": []
+  },
+  "PUT /analytics/settings": {
+   "module": "analytics",
+   "en": "Change the statistics settings (`ga_id`, `banner_text`, `privacy_url`, `retention_days`).",
+   "nl": "De instellingen van de statistieken wijzigen (`ga_id`, `banner_text`, `privacy_url`, `retention_days`).",
+   "query": [],
+   "body": [
+    "banner_text",
+    "ga_id",
+    "privacy_url",
+    "retention_days"
+   ]
+  },
+  "GET /analytics/summary": {
+   "module": "analytics",
+   "en": "The statistics of a period (`days`): visitors, page views, pages, sources, devices and countries.",
+   "nl": "De statistieken van een periode (`days`): bezoekers, paginaweergaven, pagina’s, bronnen, apparaten en landen.",
+   "query": [
+    "days"
+   ],
+   "body": []
+  },
+  "GET /auth-settings": {
+   "module": "auth",
+   "en": "The sign-in settings: which providers are on, their client IDs (secrets masked) and Firebase.",
+   "nl": "De inloginstellingen: welke providers aan staan, hun client-ID’s (geheimen gemaskeerd) en Firebase.",
+   "query": [],
+   "body": []
+  },
+  "PUT /auth-settings": {
+   "module": "auth",
+   "en": "Change the sign-in settings.",
+   "nl": "De inloginstellingen wijzigen.",
+   "query": [],
+   "body": []
+  },
+  "POST /auth-settings/test/:provider": {
+   "module": "auth",
+   "en": "Test the connection with a sign-in provider (google, microsoft, apple or firebase).",
+   "nl": "De verbinding met een inlogprovider testen (google, microsoft, apple of firebase).",
+   "query": [],
+   "body": []
+  },
+  "POST /auth/firebase": {
+   "module": "auth",
+   "en": "Sign in with a Firebase ID token (`idToken`) from the Firebase SDK in the browser; `link` links it to the signed-in user.",
+   "nl": "Inloggen met een Firebase ID-token (`idToken`) uit de Firebase SDK in de browser; `link` koppelt het aan de ingelogde gebruiker.",
+   "query": [],
+   "body": [
+    "idToken",
+    "link"
+   ]
+  },
+  "GET /auth/providers": {
+   "module": "auth",
+   "en": "The sign-in buttons that are switched on (Google, Microsoft, Apple, Firebase), for the sign-in screen.",
+   "nl": "De inlogknoppen die aan staan (Google, Microsoft, Apple, Firebase), voor het inlogscherm.",
+   "query": [],
+   "body": []
+  },
+  "GET /me/identities": {
+   "module": "auth",
+   "en": "The outside accounts (Google, Microsoft, Apple, Firebase) linked to your user.",
+   "nl": "De externe accounts (Google, Microsoft, Apple, Firebase) die aan je gebruiker gekoppeld zijn.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /me/identities/:id": {
+   "module": "auth",
+   "en": "Unlink an outside account from your user.",
+   "nl": "Een extern account loskoppelen van je gebruiker.",
+   "query": [],
+   "body": []
+  },
+  "GET /block-types": {
+   "module": "blocks",
+   "en": "Every kind of block with its fields and defaults (from the XMS, the theme and the modules).",
+   "nl": "Elke soort blok met zijn velden en standaardwaarden (van de XMS, het thema en de modules).",
+   "query": [],
+   "body": []
+  },
+  "GET /fixed": {
+   "module": "blocks",
+   "en": "The fixed blocks.",
+   "nl": "De vaste blokken.",
+   "query": [],
+   "body": []
+  },
+  "POST /fixed": {
+   "module": "blocks",
+   "en": "Add a fixed block (`key`, `name`, `type`).",
+   "nl": "Een vast blok toevoegen (`key`, `name`, `type`).",
+   "query": [],
+   "body": [
+    "description",
+    "key",
+    "name",
+    "type"
+   ]
+  },
+  "GET /fixed/:key": {
+   "module": "blocks",
+   "en": "One fixed block with its published blocks and draft.",
+   "nl": "Eén vast blok met de gepubliceerde blokken en het concept.",
+   "query": [],
+   "body": []
+  },
+  "PUT /fixed/:key": {
+   "module": "blocks",
+   "en": "Change a fixed block’s name or description.",
+   "nl": "De naam of omschrijving van een vast blok wijzigen.",
+   "query": [],
+   "body": [
+    "description",
+    "name"
+   ]
+  },
+  "DELETE /fixed/:key": {
+   "module": "blocks",
+   "en": "Delete a fixed block.",
+   "nl": "Een vast blok verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /fixed/:key/discard": {
+   "module": "blocks",
+   "en": "Throw the fixed block’s draft away.",
+   "nl": "Het concept van het vaste blok weggooien.",
+   "query": [],
+   "body": []
+  },
+  "PUT /fixed/:key/draft": {
+   "module": "blocks",
+   "en": "Save the fixed block’s draft (`blocks`, `rev`, `force` as with pages).",
+   "nl": "Het concept van het vaste blok opslaan (`blocks`, `rev`, `force` zoals bij pagina’s).",
+   "query": [],
+   "body": [
+    "blocks",
+    "force",
+    "rev"
+   ]
+  },
+  "POST /fixed/:key/publish": {
+   "module": "blocks",
+   "en": "Publish the fixed block’s draft.",
+   "nl": "Het concept van het vaste blok publiceren.",
+   "query": [],
+   "body": []
+  },
+  "POST /calendar/app-passwords": {
+   "module": "calendar",
+   "en": "Make an app password for CalDAV (`name`). It is shown once. (Not with an API key.)",
+   "nl": "Een app-wachtwoord voor CalDAV maken (`name`). Het wordt één keer getoond. (Niet met een API-sleutel.)",
+   "query": [],
+   "body": [
+    "name"
+   ]
+  },
+  "DELETE /calendar/app-passwords/:id": {
+   "module": "calendar",
+   "en": "Revoke an app password. (Not with an API key.)",
+   "nl": "Een app-wachtwoord intrekken. (Niet met een API-sleutel.)",
+   "query": [],
+   "body": []
+  },
+  "GET /calendar/boot": {
+   "module": "calendar",
+   "en": "What the calendar needs at the start: your calendars, their sharing, the settings and whether you manage.",
+   "nl": "Wat de agenda bij de start nodig heeft: je agenda’s, hoe ze gedeeld zijn, de instellingen en of je beheerder bent.",
+   "query": [],
+   "body": []
+  },
+  "POST /calendar/calendars": {
+   "module": "calendar",
+   "en": "Add a calendar (`name`, `color`, `description`; `team` for the whole team, with calendar.manage).",
+   "nl": "Een agenda toevoegen (`name`, `color`, `description`; `team` voor het hele team, met calendar.manage).",
+   "query": [],
+   "body": [
+    "color",
+    "description",
+    "name",
+    "team"
+   ]
+  },
+  "PUT /calendar/calendars/:id": {
+   "module": "calendar",
+   "en": "Change a calendar: name, colour, description, sharing (`shares`), or hide it for yourself (`hidden`).",
+   "nl": "Een agenda wijzigen: naam, kleur, omschrijving, delen (`shares`), of hem voor jezelf verbergen (`hidden`).",
+   "query": [],
+   "body": [
+    "color",
+    "description",
+    "hidden",
+    "name",
+    "shares"
+   ],
+   "fields": {
+    "shares": {
+     "en": "Who may see or change it: a list of { user_id or role_id, access: read | write }.",
+     "nl": "Wie hem mag zien of wijzigen: een lijst van { user_id of role_id, access: read | write }."
+    }
+   }
+  },
+  "DELETE /calendar/calendars/:id": {
+   "module": "calendar",
+   "en": "Delete a calendar with its events.",
+   "nl": "Een agenda met de afspraken verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "GET /calendar/calendars/:id/export.ics": {
+   "module": "calendar",
+   "en": "Download a calendar as an .ics file.",
+   "nl": "Een agenda downloaden als .ics-bestand.",
+   "query": [],
+   "body": []
+  },
+  "POST /calendar/calendars/:id/import": {
+   "module": "calendar",
+   "en": "Import events from an .ics file (`ics`: its text).",
+   "nl": "Afspraken importeren uit een .ics-bestand (`ics`: de tekst ervan).",
+   "query": [],
+   "body": [
+    "ics"
+   ]
+  },
+  "POST /calendar/calendars/:id/refresh": {
+   "module": "calendar",
+   "en": "Fetch a subscribed calendar again now.",
+   "nl": "Een agenda met abonnement nu opnieuw ophalen.",
+   "query": [],
+   "body": []
+  },
+  "GET /calendar/events": {
+   "module": "calendar",
+   "en": "The events between two times (`from`, `to`, ISO), repeats unfolded, of all your calendars or some (`calendars`: ids separated by commas).",
+   "nl": "De afspraken tussen twee tijdstippen (`from`, `to`, ISO), met herhalingen uitgeschreven, van al je agenda’s of enkele (`calendars`: id’s met komma’s).",
+   "query": [
+    "calendars",
+    "from",
+    "to"
+   ],
+   "body": []
+  },
+  "POST /calendar/events": {
+   "module": "calendar",
+   "en": "Add an event.",
+   "nl": "Een afspraak toevoegen.",
+   "query": [],
+   "body": [
+    "all_day",
+    "attendees",
+    "busy",
+    "calendar_id",
+    "color",
+    "description",
+    "end",
+    "exdates",
+    "location",
+    "private",
+    "reminders",
+    "rrule",
+    "start",
+    "status",
+    "title",
+    "tz",
+    "url"
+   ],
+   "fields": {
+    "start": {
+     "en": "Start: an ISO date and time (UTC or with an offset), or YYYY-MM-DD for an all-day event.",
+     "nl": "Begin: een ISO-datum en -tijd (UTC of met een offset), of JJJJ-MM-DD voor een hele dag."
+    },
+    "end": {
+     "en": "End, like start; for an all-day event the day after the last day.",
+     "nl": "Einde, zoals begin; bij een hele dag de dag na de laatste dag."
+    },
+    "rrule": {
+     "en": "Repeat rule (RFC 5545), e.g. FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10.",
+     "nl": "Herhaalregel (RFC 5545), bijvoorbeeld FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10."
+    },
+    "attendees": {
+     "en": "Guests: a list of { email, name } or { user_id }; they get an invitation.",
+     "nl": "Gasten: een lijst van { email, name } of { user_id }; ze krijgen een uitnodiging."
+    },
+    "reminders": {
+     "en": "Reminders: a list of { minutes, method: notification | email }.",
+     "nl": "Herinneringen: een lijst van { minutes, method: notification | email }."
+    }
+   }
+  },
+  "GET /calendar/events/:id": {
+   "module": "calendar",
+   "en": "One event with its guests, reminders and the repeat in words.",
+   "nl": "Eén afspraak met de gasten, herinneringen en de herhaling in woorden.",
+   "query": [],
+   "body": []
+  },
+  "PUT /calendar/events/:id": {
+   "module": "calendar",
+   "en": "Change an event. For a repeating event `scope` says what changes: all, one (`occ`) or following.",
+   "nl": "Een afspraak wijzigen. Bij een herhalende afspraak zegt `scope` wat er verandert: all, one (`occ`) of following.",
+   "query": [
+    "occ",
+    "scope"
+   ],
+   "body": [
+    "all_day",
+    "attendees",
+    "busy",
+    "calendar_id",
+    "color",
+    "description",
+    "end",
+    "exdates",
+    "location",
+    "private",
+    "reminders",
+    "rrule",
+    "start",
+    "status",
+    "title",
+    "tz",
+    "url"
+   ],
+   "fields": {
+    "start": {
+     "en": "Start: an ISO date and time (UTC or with an offset), or YYYY-MM-DD for an all-day event.",
+     "nl": "Begin: een ISO-datum en -tijd (UTC of met een offset), of JJJJ-MM-DD voor een hele dag."
+    },
+    "end": {
+     "en": "End, like start; for an all-day event the day after the last day.",
+     "nl": "Einde, zoals begin; bij een hele dag de dag na de laatste dag."
+    },
+    "rrule": {
+     "en": "Repeat rule (RFC 5545), e.g. FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10.",
+     "nl": "Herhaalregel (RFC 5545), bijvoorbeeld FREQ=WEEKLY;BYDAY=MO,WE;COUNT=10."
+    },
+    "attendees": {
+     "en": "Guests: a list of { email, name } or { user_id }; they get an invitation.",
+     "nl": "Gasten: een lijst van { email, name } of { user_id }; ze krijgen een uitnodiging."
+    },
+    "reminders": {
+     "en": "Reminders: a list of { minutes, method: notification | email }.",
+     "nl": "Herinneringen: een lijst van { minutes, method: notification | email }."
+    },
+    "scope": {
+     "en": "For a repeating event: all, one (only the occurrence `occ`) or following (this one and the ones after).",
+     "nl": "Bij een herhalende afspraak: all, one (alleen de keer `occ`) of following (deze en de volgende)."
+    },
+    "occ": {
+     "en": "The occurrence of a repeating event (its original start).",
+     "nl": "De keer van een herhalende afspraak (het oorspronkelijke begin)."
+    }
+   }
+  },
+  "DELETE /calendar/events/:id": {
+   "module": "calendar",
+   "en": "Delete an event (`scope` and `occ` as with changing).",
+   "nl": "Een afspraak verwijderen (`scope` en `occ` zoals bij wijzigen).",
+   "query": [
+    "occ",
+    "scope"
+   ],
+   "body": [],
+   "fields": {
+    "scope": {
+     "en": "For a repeating event: all, one (only the occurrence `occ`) or following (this one and the ones after).",
+     "nl": "Bij een herhalende afspraak: all, one (alleen de keer `occ`) of following (deze en de volgende)."
+    },
+    "occ": {
+     "en": "The occurrence of a repeating event (its original start).",
+     "nl": "De keer van een herhalende afspraak (het oorspronkelijke begin)."
+    }
+   }
+  },
+  "PUT /calendar/events/:id/reminders": {
+   "module": "calendar",
+   "en": "Set your own reminders for an event (`reminders`).",
+   "nl": "Je eigen herinneringen voor een afspraak instellen (`reminders`).",
+   "query": [],
+   "body": [
+    "reminders"
+   ],
+   "fields": {
+    "reminders": {
+     "en": "Reminders: a list of { minutes, method: notification | email }.",
+     "nl": "Herinneringen: een lijst van { minutes, method: notification | email }."
+    }
+   }
+  },
+  "POST /calendar/events/:id/rsvp": {
+   "module": "calendar",
+   "en": "Answer an invitation (`status`: accepted, tentative or declined).",
+   "nl": "Een uitnodiging beantwoorden (`status`: accepted, tentative of declined).",
+   "query": [],
+   "body": [
+    "status"
+   ]
+  },
+  "POST /calendar/feeds": {
+   "module": "calendar",
+   "en": "Make a private subscription address (.ics) for Google Calendar or Outlook (`name`, `calendars`, `hours`: the opening hours too). The address is shown once.",
+   "nl": "Een privé-abonnementsadres (.ics) maken voor Google Agenda of Outlook (`name`, `calendars`, `hours`: ook de openingstijden). Het adres wordt één keer getoond.",
+   "query": [],
+   "body": [
+    "calendars",
+    "hours",
+    "name"
+   ]
+  },
+  "DELETE /calendar/feeds/:id": {
+   "module": "calendar",
+   "en": "Remove a subscription address: it stops working.",
+   "nl": "Een abonnementsadres verwijderen: het werkt niet meer.",
+   "query": [],
+   "body": []
+  },
+  "GET /calendar/hours": {
+   "module": "calendar",
+   "en": "The opening hours per day between two dates (`from`, `to`), with holidays and exceptions.",
+   "nl": "De openingstijden per dag tussen twee datums (`from`, `to`), met feestdagen en uitzonderingen.",
+   "query": [
+    "from",
+    "to"
+   ],
+   "body": []
+  },
+  "GET /calendar/search": {
+   "module": "calendar",
+   "en": "Search events by title, place or description (`q`).",
+   "nl": "Afspraken zoeken op titel, plaats of omschrijving (`q`).",
+   "query": [
+    "q"
+   ],
+   "body": []
+  },
+  "PUT /calendar/settings": {
+   "module": "calendar",
+   "en": "Change the calendar settings: time zone, first day of the week, working day, default reminder, invitation emails.",
+   "nl": "De agenda-instellingen wijzigen: tijdzone, eerste dag van de week, werkdag, standaardherinnering, uitnodigingsmails.",
+   "query": [],
+   "body": [
+    "day_end",
+    "day_start",
+    "default_reminder",
+    "invite_mail",
+    "tz",
+    "week_start"
+   ]
+  },
+  "POST /calendar/subscriptions": {
+   "module": "calendar",
+   "en": "Subscribe to another calendar by its address (`url`, `name`, `color`, `refresh_minutes`; `team` for everyone).",
+   "nl": "Abonneren op een andere agenda via het adres (`url`, `name`, `color`, `refresh_minutes`; `team` voor iedereen).",
+   "query": [],
+   "body": [
+    "color",
+    "name",
+    "refresh_minutes",
+    "team",
+    "url"
+   ]
+  },
+  "GET /calendar/sync": {
+   "module": "calendar",
+   "en": "Your sync details: the CalDAV address and user name, your subscription addresses and app passwords.",
+   "nl": "Je synchronisatiegegevens: het CalDAV-adres en de gebruikersnaam, je abonnementsadressen en app-wachtwoorden.",
+   "query": [],
+   "body": []
+  },
+  "GET /bootstrap": {
+   "module": "core",
+   "en": "Everything the admin needs at the start: the signed-in user, the CSRF token, the sections this user may open and the site’s name.",
+   "nl": "Alles wat het beheer bij de start nodig heeft: de ingelogde gebruiker, het CSRF-token, de onderdelen die deze gebruiker mag openen en de naam van de site.",
+   "query": [],
+   "body": []
+  },
+  "GET /dashboard": {
+   "module": "core",
+   "en": "The tiles and cards that modules show on the dashboard for the signed-in user.",
+   "nl": "De tegels en kaarten die modules voor de ingelogde gebruiker op het dashboard tonen.",
+   "query": [],
+   "body": []
+  },
+  "GET /module-settings": {
+   "module": "core",
+   "en": "The settings panels of modules for the signed-in user, for a place in the admin (`place`, e.g. integrations).",
+   "nl": "De instellingenpanelen van modules voor de ingelogde gebruiker, voor een plek in het beheer (`place`, bijvoorbeeld integrations).",
+   "query": [
+    "place"
+   ],
+   "body": [],
+   "fields": {
+    "place": {
+     "en": "Where the panels are shown: settings or integrations.",
+     "nl": "Waar de panelen staan: settings of integrations."
+    }
+   }
+  },
+  "PUT /module-settings/:module/:id": {
+   "module": "core",
+   "en": "Save a module’s settings panel. The body holds the panel’s fields.",
+   "nl": "Een instellingenpaneel van een module opslaan. De body bevat de velden van het paneel.",
+   "query": [],
+   "body": []
+  },
+  "POST /module-settings/:module/:id/:action": {
+   "module": "core",
+   "en": "Run an action of a module’s settings panel, such as a connection test.",
+   "nl": "Een actie van een instellingenpaneel uitvoeren, zoals een verbindingstest.",
+   "query": [],
+   "body": []
+  },
+  "GET /version": {
+   "module": "core",
+   "en": "The version of HemWeb XMS on this site.",
+   "nl": "De versie van HemWeb XMS op deze site.",
+   "query": [],
+   "body": []
+  },
+  "GET /developer/inventory": {
+   "module": "developer",
+   "en": "Every route with the request fields its handler reads (for keeping this reference up to date).",
+   "nl": "Elke route met de verzoekvelden die de handler leest (om deze referentie bij te houden).",
+   "query": [],
+   "body": []
+  },
+  "GET /developer/keys": {
+   "module": "developer",
+   "en": "Your API keys (never the keys themselves), with when they were last used; `all=1` everyone’s, with api.manage.",
+   "nl": "Je API-sleutels (nooit de sleutels zelf), met wanneer ze voor het laatst gebruikt zijn; `all=1` die van iedereen, met api.manage.",
+   "query": [
+    "all"
+   ],
+   "body": []
+  },
+  "POST /developer/keys": {
+   "module": "developer",
+   "en": "Make an API key (`name`, `access` read or write, `expires_days` or none). The answer holds the key once: store it then. (Not with an API key.)",
+   "nl": "Een API-sleutel maken (`name`, `access` read of write, `expires_days` of niets). Het antwoord bevat de sleutel één keer: bewaar hem dan. (Niet met een API-sleutel.)",
+   "query": [],
+   "body": [
+    "access",
+    "expires_days",
+    "name"
+   ]
+  },
+  "DELETE /developer/keys/:id": {
+   "module": "developer",
+   "en": "Revoke an API key: it stops working at once. (Not with an API key.)",
+   "nl": "Een API-sleutel intrekken: hij werkt meteen niet meer. (Niet met een API-sleutel.)",
+   "query": [],
+   "body": []
+  },
+  "GET /developer/manual": {
+   "module": "developer",
+   "en": "The chapters of the manual, in groups (`lang`: en or nl; by default the user’s language).",
+   "nl": "De hoofdstukken van de handleiding, in groepen (`lang`: en of nl; standaard de taal van de gebruiker).",
+   "query": [
+    "lang"
+   ],
+   "body": []
+  },
+  "GET /developer/manual/:slug": {
+   "module": "developer",
+   "en": "One chapter of the manual as HTML, with its contents and the chapters before and after.",
+   "nl": "Eén hoofdstuk van de handleiding als HTML, met de inhoud en de hoofdstukken ervoor en erna.",
+   "query": [
+    "lang"
+   ],
+   "body": []
+  },
+  "GET /developer/openapi.json": {
+   "module": "developer",
+   "en": "The API reference of this site as OpenAPI 3.1, with the routes of its own modules (`only=core`: the XMS alone).",
+   "nl": "De API-referentie van deze site als OpenAPI 3.1, met de routes van de eigen modules (`only=core`: alleen de XMS).",
+   "query": [
+    "lang",
+    "only"
+   ],
+   "body": []
+  },
+  "GET /developer/search": {
+   "module": "developer",
+   "en": "Search the manual (`q`); hits say in which chapter and section.",
+   "nl": "Zoeken in de handleiding (`q`); een resultaat zegt in welk hoofdstuk en welke paragraaf.",
+   "query": [
+    "lang",
+    "q"
+   ],
+   "body": []
+  },
+  "GET /dropship/categories": {
+   "module": "dropship",
+   "en": "A supplier’s categories (`provider`).",
+   "nl": "De categorieën van een leverancier (`provider`).",
+   "query": [
+    "provider"
+   ],
+   "body": []
+  },
+  "POST /dropship/import": {
+   "module": "dropship",
+   "en": "Import a supplier’s product into the shop: each variant becomes a product, photos go into the media library, the price comes from the cost and markup (or `price_cents`).",
+   "nl": "Een product van een leverancier in de winkel importeren: elke variant wordt een product, foto’s gaan naar de mediabibliotheek, de prijs komt uit de kosten en opslag (of `price_cents`).",
+   "query": [],
+   "body": [
+    "id",
+    "images",
+    "images_per_product",
+    "markup_pct",
+    "max_variants",
+    "price_cents",
+    "provider",
+    "variants"
+   ]
+  },
+  "GET /dropship/orders": {
+   "module": "dropship",
+   "en": "The orders sent on to suppliers, with their status.",
+   "nl": "De bestellingen die naar leveranciers zijn doorgestuurd, met hun status.",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/orders/:id/confirm": {
+   "module": "dropship",
+   "en": "Confirm an order at the supplier that waits for confirmation (and payment there).",
+   "nl": "Een bestelling bij de leverancier bevestigen die op bevestiging (en betaling daar) wacht.",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/orders/:id/refresh": {
+   "module": "dropship",
+   "en": "Ask the supplier for the order’s status and track & trace.",
+   "nl": "De leverancier vragen naar de status en track & trace van de bestelling.",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/orders/forward": {
+   "module": "dropship",
+   "en": "Send a paid order’s dropshipped lines on to their supplier (`order_id`, optionally `provider`).",
+   "nl": "De dropshipregels van een betaalde bestelling naar de leverancier sturen (`order_id`, eventueel `provider`).",
+   "query": [],
+   "body": [
+    "order_id",
+    "provider"
+   ]
+  },
+  "GET /dropship/product": {
+   "module": "dropship",
+   "en": "One product of a supplier with its variants and costs (`provider`, `id`).",
+   "nl": "Eén product van een leverancier met de varianten en kosten (`provider`, `id`).",
+   "query": [
+    "id",
+    "provider"
+   ],
+   "body": []
+  },
+  "GET /dropship/products": {
+   "module": "dropship",
+   "en": "The imported products with their supplier and cost.",
+   "nl": "De geïmporteerde producten met hun leverancier en kosten.",
+   "query": [],
+   "body": []
+  },
+  "PUT /dropship/products/:id": {
+   "module": "dropship",
+   "en": "Change how an imported product is priced: follow the cost (`auto_price`) and the markup (`markup_pct`).",
+   "nl": "Wijzigen hoe een geïmporteerd product geprijsd wordt: de kosten volgen (`auto_price`) en de opslag (`markup_pct`).",
+   "query": [],
+   "body": [
+    "auto_price",
+    "markup_pct"
+   ]
+  },
+  "GET /dropship/providers": {
+   "module": "dropship",
+   "en": "The suppliers and whether each one is connected.",
+   "nl": "De leveranciers en of ze gekoppeld zijn.",
+   "query": [],
+   "body": []
+  },
+  "GET /dropship/search": {
+   "module": "dropship",
+   "en": "Search a supplier’s products (`provider`, `q`, `category`, `page`).",
+   "nl": "De producten van een leverancier zoeken (`provider`, `q`, `category`, `page`).",
+   "query": [
+    "category",
+    "page",
+    "provider",
+    "q"
+   ],
+   "body": []
+  },
+  "GET /dropship/settings": {
+   "module": "dropship",
+   "en": "The dropshipping settings: keys (masked), markup, rounding, how orders are sent on.",
+   "nl": "De instellingen voor dropshipping: sleutels (gemaskeerd), opslag, afronding, hoe bestellingen worden doorgestuurd.",
+   "query": [],
+   "body": []
+  },
+  "PUT /dropship/settings": {
+   "module": "dropship",
+   "en": "Change the dropshipping settings.",
+   "nl": "De instellingen voor dropshipping wijzigen.",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/sync": {
+   "module": "dropship",
+   "en": "Update stock and costs of imported products now.",
+   "nl": "Nu de voorraad en kosten van geïmporteerde producten bijwerken.",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/test": {
+   "module": "dropship",
+   "en": "Test the connection with a supplier (`provider`).",
+   "nl": "De verbinding met een leverancier testen (`provider`).",
+   "query": [],
+   "body": [
+    "provider"
+   ]
+  },
+  "GET /forms": {
+   "module": "forms",
+   "en": "All forms, with the number of new messages.",
+   "nl": "Alle formulieren, met het aantal nieuwe berichten.",
+   "query": [],
+   "body": []
+  },
+  "POST /forms": {
+   "module": "forms",
+   "en": "Add a form (`name`, optionally `key` and a `template` such as contact).",
+   "nl": "Een formulier toevoegen (`name`, eventueel `key` en een `template` zoals contact).",
+   "query": [],
+   "body": [
+    "key",
+    "name",
+    "template"
+   ]
+  },
+  "GET /forms/:id": {
+   "module": "forms",
+   "en": "One form with its fields and settings.",
+   "nl": "Eén formulier met de velden en instellingen.",
+   "query": [],
+   "body": []
+  },
+  "PUT /forms/:id": {
+   "module": "forms",
+   "en": "Change a form: name, fields (text, email, phone, date, dropdown, multiple choice, consent) and settings (who gets the messages, thank-you text).",
+   "nl": "Een formulier wijzigen: naam, velden (tekst, e-mail, telefoon, datum, keuzelijst, meerkeuze, toestemming) en instellingen (wie de berichten krijgt, bedanktekst).",
+   "query": [],
+   "body": [
+    "fields",
+    "name",
+    "settings"
+   ]
+  },
+  "DELETE /forms/:id": {
+   "module": "forms",
+   "en": "Delete a form and its messages.",
+   "nl": "Een formulier en de berichten verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "GET /forms/:id/export.csv": {
+   "module": "forms",
+   "en": "All messages of a form as CSV (Excel).",
+   "nl": "Alle berichten van een formulier als CSV (Excel).",
+   "query": [],
+   "body": []
+  },
+  "GET /forms/:id/submissions": {
+   "module": "forms",
+   "en": "The messages of a form (`status`: new, read, archived).",
+   "nl": "De berichten van een formulier (`status`: new, read, archived).",
+   "query": [
+    "status"
+   ],
+   "body": [],
+   "fields": {
+    "status": {
+     "en": "new, read or archived",
+     "nl": "new, read of archived"
+    }
+   }
+  },
+  "PUT /forms/:id/submissions/:sid": {
+   "module": "forms",
+   "en": "Change a message’s status (`status`).",
+   "nl": "De status van een bericht wijzigen (`status`).",
+   "query": [],
+   "body": [
+    "status"
+   ]
+  },
+  "DELETE /forms/:id/submissions/:sid": {
+   "module": "forms",
+   "en": "Delete a message.",
+   "nl": "Een bericht verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /forms/preview": {
+   "module": "forms",
+   "en": "The HTML of a form with these fields and settings, without saving.",
+   "nl": "De HTML van een formulier met deze velden en instellingen, zonder op te slaan.",
+   "query": [],
+   "body": [
+    "fields",
+    "settings"
+   ]
+  },
+  "POST /free-images/import": {
+   "module": "freeimages",
+   "en": "Put a search result in the media library (`source`, `id`, optionally `alt` and `name`).",
+   "nl": "Een zoekresultaat in de mediabibliotheek zetten (`source`, `id`, eventueel `alt` en `name`).",
+   "query": [],
+   "body": [
+    "alt",
+    "id",
+    "name",
+    "source"
+   ]
+  },
+  "POST /free-images/import-url": {
+   "module": "freeimages",
+   "en": "Put an image from an address in the media library, with its credit and licence (`url`, `alt`, `name`, `credit`, `license`, `source`).",
+   "nl": "Een afbeelding van een adres in de mediabibliotheek zetten, met naamsvermelding en licentie (`url`, `alt`, `name`, `credit`, `license`, `source`).",
+   "query": [],
+   "body": [
+    "alt",
+    "credit",
+    "license",
+    "name",
+    "source",
+    "url"
+   ]
+  },
+  "GET /free-images/search": {
+   "module": "freeimages",
+   "en": "Search free images (`q`, `source`, `licence`: free or attribution, `page`).",
+   "nl": "Gratis afbeeldingen zoeken (`q`, `source`, `licence`: free of attribution, `page`).",
+   "query": [
+    "licence",
+    "page",
+    "q",
+    "source"
+   ],
+   "body": []
+  },
+  "GET /hemweb/activity": {
+   "module": "hemweb",
+   "en": "What the assistant is doing, step by step (`since`: the last step you have).",
+   "nl": "Wat de assistent aan het doen is, stap voor stap (`since`: de laatste stap die je hebt).",
+   "query": [
+    "since"
+   ],
+   "body": []
+  },
+  "POST /hemweb/chat": {
+   "module": "hemweb",
+   "en": "Send a message to the AI assistant (`message`, in `chat_id` or a `new` chat). It answers with a job: ask GET /hemweb/chat/{job} until it is done.",
+   "nl": "Een bericht naar de AI-assistent sturen (`message`, in `chat_id` of een `new` chat). Het antwoord is een taak: vraag GET /hemweb/chat/{job} tot hij klaar is.",
+   "query": [],
+   "body": [
+    "chat_id",
+    "message",
+    "new"
+   ]
+  },
+  "GET /hemweb/chat/:job": {
+   "module": "hemweb",
+   "en": "Whether the assistant’s answer is ready, and the answer.",
+   "nl": "Of het antwoord van de assistent klaar is, en het antwoord.",
+   "query": [],
+   "body": []
+  },
+  "GET /hemweb/chats": {
+   "module": "hemweb",
+   "en": "The chats with the assistant (`kind`: setup or assistant).",
+   "nl": "De chats met de assistent (`kind`: setup of assistant).",
+   "query": [
+    "kind"
+   ],
+   "body": []
+  },
+  "POST /hemweb/chats": {
+   "module": "hemweb",
+   "en": "Start a new chat with the assistant.",
+   "nl": "Een nieuwe chat met de assistent beginnen.",
+   "query": [],
+   "body": []
+  },
+  "GET /hemweb/chats/:id": {
+   "module": "hemweb",
+   "en": "One chat with its messages.",
+   "nl": "Eén chat met de berichten.",
+   "query": [],
+   "body": []
+  },
+  "PUT /hemweb/chats/:id": {
+   "module": "hemweb",
+   "en": "Rename a chat (`title`).",
+   "nl": "Een chat hernoemen (`title`).",
+   "query": [],
+   "body": [
+    "title"
+   ]
+  },
+  "POST /hemweb/done": {
+   "module": "hemweb",
+   "en": "Close the setup with HemWeb: the setup tools lock.",
+   "nl": "De inrichting met HemWeb afsluiten: de inrichtingstools gaan op slot.",
+   "query": [],
+   "body": []
+  },
+  "POST /hemweb/files": {
+   "module": "hemweb",
+   "en": "Attach files for the assistant (multipart, field `files`): photos, PDF, Word, Excel.",
+   "nl": "Bestanden voor de assistent bijvoegen (multipart, veld `files`): foto’s, pdf, Word, Excel.",
+   "query": [],
+   "body": []
+  },
+  "GET /hemweb/status": {
+   "module": "hemweb",
+   "en": "Whether the site is linked to HemWeb and its setup is done.",
+   "nl": "Of de site aan HemWeb gekoppeld is en de inrichting klaar is.",
+   "query": [],
+   "body": []
+  },
+  "GET /mail/block-types": {
+   "module": "mail",
+   "en": "The kinds of blocks for email templates.",
+   "nl": "De soorten blokken voor e-mailsjablonen.",
+   "query": [],
+   "body": []
+  },
+  "GET /mail/log": {
+   "module": "mail",
+   "en": "The mail log: every email the site sent, with its status.",
+   "nl": "Het maillogboek: elke e-mail die de site verstuurde, met de status.",
+   "query": [],
+   "body": []
+  },
+  "GET /mail/settings": {
+   "module": "mail",
+   "en": "How the site sends email: the mail server or SMTP, the sender (passwords masked).",
+   "nl": "Hoe de site e-mail verstuurt: de mailserver of SMTP, de afzender (wachtwoorden gemaskeerd).",
+   "query": [],
+   "body": []
+  },
+  "PUT /mail/settings": {
+   "module": "mail",
+   "en": "Change how the site sends email.",
+   "nl": "Wijzigen hoe de site e-mail verstuurt.",
+   "query": [],
+   "body": [
+    "pass",
+    "port",
+    "security",
+    "transport"
+   ]
+  },
+  "POST /mail/settings/test": {
+   "module": "mail",
+   "en": "Send a test email (`to`).",
+   "nl": "Een testmail sturen (`to`).",
+   "query": [],
+   "body": [
+    "to"
+   ]
+  },
+  "POST /mail/settings/verify": {
+   "module": "mail",
+   "en": "Check the connection with the mail server.",
+   "nl": "De verbinding met de mailserver controleren.",
+   "query": [],
+   "body": []
+  },
+  "GET /mail/templates": {
+   "module": "mail",
+   "en": "The email templates (order confirmation, password reset, invitation …).",
+   "nl": "De e-mailsjablonen (orderbevestiging, wachtwoord herstellen, uitnodiging …).",
+   "query": [],
+   "body": []
+  },
+  "POST /mail/templates": {
+   "module": "mail",
+   "en": "Add an email template (`key`, `name`, `subject`; `copy_from` copies one).",
+   "nl": "Een e-mailsjabloon toevoegen (`key`, `name`, `subject`; `copy_from` kopieert er een).",
+   "query": [],
+   "body": [
+    "copy_from",
+    "key",
+    "name",
+    "subject"
+   ]
+  },
+  "GET /mail/templates/:id": {
+   "module": "mail",
+   "en": "One email template with its design, variables and sample data.",
+   "nl": "Eén e-mailsjabloon met het ontwerp, de variabelen en voorbeeldgegevens.",
+   "query": [],
+   "body": []
+  },
+  "PUT /mail/templates/:id": {
+   "module": "mail",
+   "en": "Save an email template: subject, preheader, design (blocks), on or off. `rev` and `force` as with pages.",
+   "nl": "Een e-mailsjabloon opslaan: onderwerp, preheader, ontwerp (blokken), aan of uit. `rev` en `force` zoals bij pagina’s.",
+   "query": [],
+   "body": [
+    "design",
+    "enabled",
+    "force",
+    "name",
+    "preheader",
+    "rev",
+    "sample",
+    "subject"
+   ]
+  },
+  "DELETE /mail/templates/:id": {
+   "module": "mail",
+   "en": "Delete an email template you added (the XMS’s own can’t be deleted).",
+   "nl": "Een e-mailsjabloon verwijderen dat je zelf toevoegde (die van de XMS zelf kunnen niet weg).",
+   "query": [],
+   "body": []
+  },
+  "POST /mail/templates/:id/blocks": {
+   "module": "mail",
+   "en": "A new block of a kind (`type`) for the template’s design.",
+   "nl": "Een nieuw blok van een soort (`type`) voor het ontwerp van het sjabloon.",
+   "query": [],
+   "body": [
+    "type"
+   ]
+  },
+  "POST /mail/templates/:id/send-test": {
+   "module": "mail",
+   "en": "Send the template with its sample data to an address (`to`).",
+   "nl": "Het sjabloon met de voorbeeldgegevens naar een adres sturen (`to`).",
+   "query": [],
+   "body": [
+    "to"
+   ]
+  },
+  "GET /media": {
+   "module": "media",
+   "en": "Every file in the media library.",
+   "nl": "Elk bestand in de mediabibliotheek.",
+   "query": [],
+   "body": []
+  },
+  "POST /media": {
+   "module": "media",
+   "en": "Upload images (multipart, field `files`, up to 10). They are made into WebP; the original is kept.",
+   "nl": "Afbeeldingen uploaden (multipart, veld `files`, tot 10). Ze worden omgezet naar WebP; het origineel blijft bewaard.",
+   "query": [],
+   "body": []
+  },
+  "PUT /media/:id": {
+   "module": "media",
+   "en": "Change a file’s alt text (`alt`).",
+   "nl": "De alt-tekst van een bestand wijzigen (`alt`).",
+   "query": [],
+   "body": [
+    "alt"
+   ]
+  },
+  "DELETE /media/:id": {
+   "module": "media",
+   "en": "Delete a file. A file that is still used gives 409, unless `force`.",
+   "nl": "Een bestand verwijderen. Een bestand dat nog gebruikt wordt geeft 409, tenzij `force`.",
+   "query": [
+    "force"
+   ],
+   "body": []
+  },
+  "GET /media/:id/original": {
+   "module": "media",
+   "en": "Download the original of an image, as it was uploaded.",
+   "nl": "Het origineel van een afbeelding downloaden, zoals het geüpload is.",
+   "query": [],
+   "body": []
+  },
+  "POST /media/:id/poster": {
+   "module": "media",
+   "en": "Set a video’s thumbnail: an image file (field `file`) or `url` of an image in the library.",
+   "nl": "De miniatuur van een video instellen: een afbeeldingsbestand (veld `file`) of `url` van een afbeelding in de bibliotheek.",
+   "query": [],
+   "body": [
+    "url"
+   ]
+  },
+  "POST /media/av": {
+   "module": "media",
+   "en": "Upload one video, music or subtitle file (multipart, field `file`).",
+   "nl": "Eén video-, muziek- of ondertitelbestand uploaden (multipart, veld `file`).",
+   "query": [],
+   "body": []
+  },
+  "GET /media/av/settings": {
+   "module": "media",
+   "en": "The settings for video and music (the largest upload and so on).",
+   "nl": "De instellingen voor video en muziek (de grootste upload en dergelijke).",
+   "query": [],
+   "body": []
+  },
+  "PUT /media/av/settings": {
+   "module": "media",
+   "en": "Change the settings for video and music.",
+   "nl": "De instellingen voor video en muziek wijzigen.",
+   "query": [],
+   "body": []
+  },
+  "POST /media/optimise": {
+   "module": "media",
+   "en": "Process every image in the library again with the current settings (runs in the background).",
+   "nl": "Elke afbeelding in de bibliotheek opnieuw verwerken met de huidige instellingen (loopt op de achtergrond).",
+   "query": [],
+   "body": []
+  },
+  "GET /media/processing": {
+   "module": "media",
+   "en": "The image processing settings and whether images are waiting.",
+   "nl": "De instellingen voor beeldverwerking en of er afbeeldingen wachten.",
+   "query": [],
+   "body": []
+  },
+  "PUT /media/processing": {
+   "module": "media",
+   "en": "Change the image processing settings (sizes, quality).",
+   "nl": "De instellingen voor beeldverwerking wijzigen (formaten, kwaliteit).",
+   "query": [],
+   "body": []
+  },
+  "POST /media/youtube": {
+   "module": "media",
+   "en": "The title and thumbnail of a YouTube video (`url`), for a video block.",
+   "nl": "De titel en miniatuur van een YouTube-video (`url`), voor een videoblok.",
+   "query": [],
+   "body": [
+    "url"
+   ]
+  },
+  "GET /nav": {
+   "module": "navigation",
+   "en": "Every menu with its items as a tree.",
+   "nl": "Elk menu met zijn items als boom.",
+   "query": [],
+   "body": []
+  },
+  "PUT /nav/:menu": {
+   "module": "navigation",
+   "en": "Replace a whole menu (`items`: a tree of `label`, `type` page or url, `page_id`, `url`, `new_tab`, `children`; at most three levels).",
+   "nl": "Een heel menu vervangen (`items`: een boom van `label`, `type` page of url, `page_id`, `url`, `new_tab`, `children`; hoogstens drie niveaus).",
+   "query": [],
+   "body": [
+    "items"
+   ]
+  },
+  "GET /newsletter/campaigns": {
+   "module": "newsletter",
+   "en": "The campaigns with their status and numbers sent, opened and clicked.",
+   "nl": "De campagnes met hun status en aantallen verstuurd, geopend en geklikt.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/campaigns": {
+   "module": "newsletter",
+   "en": "Add a campaign (`name`, `subject`, `list_ids`; `copy_from` copies one).",
+   "nl": "Een campagne toevoegen (`name`, `subject`, `list_ids`; `copy_from` kopieert er een).",
+   "query": [],
+   "body": [
+    "copy_from",
+    "list_ids",
+    "name",
+    "subject"
+   ]
+  },
+  "GET /newsletter/campaigns/:id": {
+   "module": "newsletter",
+   "en": "One campaign with its figures and its email template.",
+   "nl": "Eén campagne met de cijfers en het e-mailsjabloon.",
+   "query": [],
+   "body": []
+  },
+  "PUT /newsletter/campaigns/:id": {
+   "module": "newsletter",
+   "en": "Change a campaign: name, subject, preheader, lists. Its design is an email template (`template_id`): PUT /mail/templates/{id}.",
+   "nl": "Een campagne wijzigen: naam, onderwerp, preheader, lijsten. Het ontwerp is een e-mailsjabloon (`template_id`): PUT /mail/templates/{id}.",
+   "query": [],
+   "body": [
+    "list_ids",
+    "name",
+    "preheader",
+    "subject"
+   ]
+  },
+  "DELETE /newsletter/campaigns/:id": {
+   "module": "newsletter",
+   "en": "Delete a campaign.",
+   "nl": "Een campagne verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/campaigns/:id/cancel": {
+   "module": "newsletter",
+   "en": "Stop the sending for good.",
+   "nl": "Het versturen definitief stoppen.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/campaigns/:id/duplicate": {
+   "module": "newsletter",
+   "en": "Copy a campaign.",
+   "nl": "Een campagne kopiëren.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/campaigns/:id/pause": {
+   "module": "newsletter",
+   "en": "Pause the sending.",
+   "nl": "Het versturen pauzeren.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/campaigns/:id/resume": {
+   "module": "newsletter",
+   "en": "Go on sending.",
+   "nl": "Verder versturen.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/campaigns/:id/send": {
+   "module": "newsletter",
+   "en": "Send the campaign now, or at a time (`at`, ISO date and time).",
+   "nl": "De campagne nu versturen, of op een tijdstip (`at`, ISO-datum en -tijd).",
+   "query": [],
+   "body": [
+    "at",
+    "toISOString"
+   ]
+  },
+  "POST /newsletter/campaigns/:id/test": {
+   "module": "newsletter",
+   "en": "Send the campaign as a test to an address (`to`).",
+   "nl": "De campagne als test naar een adres sturen (`to`).",
+   "query": [],
+   "body": [
+    "to"
+   ]
+  },
+  "POST /newsletter/campaigns/:id/unschedule": {
+   "module": "newsletter",
+   "en": "Take a scheduled campaign out of the planning (back to draft).",
+   "nl": "Een ingeplande campagne uit de planning halen (terug naar concept).",
+   "query": [],
+   "body": []
+  },
+  "GET /newsletter/export.csv": {
+   "module": "newsletter",
+   "en": "All subscribers as CSV.",
+   "nl": "Alle abonnees als CSV.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/import": {
+   "module": "newsletter",
+   "en": "Import subscribers from CSV (`csv`) into lists (`lists`).",
+   "nl": "Abonnees importeren uit CSV (`csv`) in lijsten (`lists`).",
+   "query": [],
+   "body": [
+    "confirmed",
+    "csv",
+    "lists"
+   ]
+  },
+  "GET /newsletter/lists": {
+   "module": "newsletter",
+   "en": "The lists with their number of subscribers.",
+   "nl": "De lijsten met hun aantal abonnees.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/lists": {
+   "module": "newsletter",
+   "en": "Add a list (`name`, `description`, `public`: visitors can choose it).",
+   "nl": "Een lijst toevoegen (`name`, `description`, `public`: bezoekers kunnen hem kiezen).",
+   "query": [],
+   "body": [
+    "description",
+    "name",
+    "public"
+   ]
+  },
+  "PUT /newsletter/lists/:id": {
+   "module": "newsletter",
+   "en": "Change a list; `is_default` makes it the list new sign-ups go to.",
+   "nl": "Een lijst wijzigen; `is_default` maakt hem de lijst waar nieuwe aanmeldingen in komen.",
+   "query": [],
+   "body": [
+    "description",
+    "is_default",
+    "name",
+    "public"
+   ]
+  },
+  "DELETE /newsletter/lists/:id": {
+   "module": "newsletter",
+   "en": "Delete a list (the subscribers stay; there is always at least one list).",
+   "nl": "Een lijst verwijderen (de abonnees blijven; er is altijd minstens één lijst).",
+   "query": [],
+   "body": []
+  },
+  "GET /newsletter/settings": {
+   "module": "newsletter",
+   "en": "The newsletter settings: sender name, reply-to address, pace.",
+   "nl": "De instellingen van de nieuwsbrief: naam van de afzender, antwoordadres, tempo.",
+   "query": [],
+   "body": []
+  },
+  "PUT /newsletter/settings": {
+   "module": "newsletter",
+   "en": "Change the newsletter settings (`from_name`, `reply_to`, `rate_per_minute`).",
+   "nl": "De instellingen van de nieuwsbrief wijzigen (`from_name`, `reply_to`, `rate_per_minute`).",
+   "query": [],
+   "body": [
+    "from_name",
+    "rate_per_minute",
+    "reply_to"
+   ]
+  },
+  "GET /newsletter/subscribers": {
+   "module": "newsletter",
+   "en": "The subscribers, filtered by list, status or a search (`list`, `status`, `q`).",
+   "nl": "De abonnees, gefilterd op lijst, status of een zoekopdracht (`list`, `status`, `q`).",
+   "query": [
+    "list",
+    "q",
+    "status"
+   ],
+   "body": []
+  },
+  "POST /newsletter/subscribers": {
+   "module": "newsletter",
+   "en": "Add a subscriber (`email`, `name`, `lists`). Without `confirmed` they get an email to confirm.",
+   "nl": "Een abonnee toevoegen (`email`, `name`, `lists`). Zonder `confirmed` krijgt hij een e-mail om te bevestigen.",
+   "query": [],
+   "body": [
+    "confirmed",
+    "email",
+    "lists",
+    "name"
+   ]
+  },
+  "PUT /newsletter/subscribers/:id": {
+   "module": "newsletter",
+   "en": "Change a subscriber: name, lists, status.",
+   "nl": "Een abonnee wijzigen: naam, lijsten, status.",
+   "query": [],
+   "body": [
+    "confirmed",
+    "lists",
+    "name",
+    "status"
+   ]
+  },
+  "DELETE /newsletter/subscribers/:id": {
+   "module": "newsletter",
+   "en": "Delete a subscriber.",
+   "nl": "Een abonnee verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /newsletter/subscribers/:id/confirm-again": {
+   "module": "newsletter",
+   "en": "Send the confirmation email again.",
+   "nl": "De bevestigingsmail opnieuw sturen.",
+   "query": [],
+   "body": []
+  },
+  "GET /notifications": {
+   "module": "notifications",
+   "en": "Your notifications, newest first, with the number unread and your settings.",
+   "nl": "Je meldingen, de nieuwste eerst, met het aantal ongelezen en je instellingen.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /notifications": {
+   "module": "notifications",
+   "en": "Delete all your notifications.",
+   "nl": "Al je meldingen verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /notifications/read": {
+   "module": "notifications",
+   "en": "Mark notifications as read (`ids`), or all of them (`all`).",
+   "nl": "Meldingen als gelezen markeren (`ids`), of allemaal (`all`).",
+   "query": [],
+   "body": [
+    "all",
+    "ids"
+   ]
+  },
+  "PUT /notifications/settings": {
+   "module": "notifications",
+   "en": "Choose which kinds of notifications you don’t want (`off`: a list of kinds).",
+   "nl": "Kiezen welke soorten meldingen je niet wilt (`off`: een lijst soorten).",
+   "query": [],
+   "body": [
+    "off"
+   ]
+  },
+  "GET /pages": {
+   "module": "pages",
+   "en": "All pages, with title, address, status, language and parent.",
+   "nl": "Alle pagina’s, met titel, adres, status, taal en bovenliggende pagina.",
+   "query": [],
+   "body": []
+  },
+  "POST /pages": {
+   "module": "pages",
+   "en": "Add a page (`title`, optionally `slug`, `parent_id` and `lang`). It starts as a draft.",
+   "nl": "Een pagina toevoegen (`title`, eventueel `slug`, `parent_id` en `lang`). Hij begint als concept.",
+   "query": [],
+   "body": [
+    "lang",
+    "parent_id",
+    "slug",
+    "title"
+   ]
+  },
+  "PUT /pages-order": {
+   "module": "pages",
+   "en": "Save the order and nesting of pages (`items`: `id`, `parent_id`, `sort`).",
+   "nl": "De volgorde en nesting van pagina’s opslaan (`items`: `id`, `parent_id`, `sort`).",
+   "query": [],
+   "body": [
+    "items"
+   ]
+  },
+  "GET /pages/:id": {
+   "module": "pages",
+   "en": "One page with its published blocks, its draft and its translations.",
+   "nl": "Eén pagina met de gepubliceerde blokken, het concept en de vertalingen.",
+   "query": [],
+   "body": []
+  },
+  "PUT /pages/:id": {
+   "module": "pages",
+   "en": "Change a page’s title, address, parent, template or search engine title and description.",
+   "nl": "De titel, het adres, de bovenliggende pagina, de template of de titel en omschrijving voor zoekmachines van een pagina wijzigen.",
+   "query": [],
+   "body": [
+    "meta_description",
+    "meta_title",
+    "parent_id",
+    "slug",
+    "template",
+    "title"
+   ]
+  },
+  "DELETE /pages/:id": {
+   "module": "pages",
+   "en": "Delete a page.",
+   "nl": "Een pagina verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /pages/:id/discard": {
+   "module": "pages",
+   "en": "Throw the draft away and go back to the published version.",
+   "nl": "Het concept weggooien en terug naar de gepubliceerde versie.",
+   "query": [],
+   "body": []
+  },
+  "PUT /pages/:id/draft": {
+   "module": "pages",
+   "en": "Save the page’s draft: the list of blocks (`blocks`). `rev` is the revision you edited; a newer one gives 409 unless `force`.",
+   "nl": "Het concept van de pagina opslaan: de lijst blokken (`blocks`). `rev` is de versie die je bewerkte; bij een nieuwere krijg je 409, tenzij `force`.",
+   "query": [],
+   "body": [
+    "blocks",
+    "force",
+    "rev"
+   ]
+  },
+  "POST /pages/:id/duplicate": {
+   "module": "pages",
+   "en": "Copy a page (as a draft).",
+   "nl": "Een pagina kopiëren (als concept).",
+   "query": [],
+   "body": []
+  },
+  "POST /pages/:id/publish": {
+   "module": "pages",
+   "en": "Publish the draft, with an optional `note` in the version history.",
+   "nl": "Het concept publiceren, met een optionele `note` in de versiegeschiedenis.",
+   "query": [],
+   "body": [
+    "note"
+   ]
+  },
+  "GET /pages/:id/revisions": {
+   "module": "pages",
+   "en": "The earlier published versions of a page.",
+   "nl": "De eerder gepubliceerde versies van een pagina.",
+   "query": [],
+   "body": []
+  },
+  "POST /pages/:id/revisions/:rid/restore": {
+   "module": "pages",
+   "en": "Put an earlier version back as the draft.",
+   "nl": "Een eerdere versie terugzetten als concept.",
+   "query": [],
+   "body": []
+  },
+  "POST /pages/:id/translate": {
+   "module": "pages",
+   "en": "Make a translation of the page in another language (`lang`): a copy linked to the original, to fill in.",
+   "nl": "Een vertaling van de pagina maken in een andere taal (`lang`): een kopie die aan het origineel gekoppeld is, om in te vullen.",
+   "query": [],
+   "body": [
+    "lang"
+   ]
+  },
+  "POST /pages/:id/unpublish": {
+   "module": "pages",
+   "en": "Take the page offline: it becomes a draft again.",
+   "nl": "De pagina offline halen: hij wordt weer een concept.",
+   "query": [],
+   "body": []
+  },
+  "POST /security/audit": {
+   "module": "security",
+   "en": "Check every npm package for known vulnerabilities now.",
+   "nl": "Nu elk npm-pakket controleren op bekende kwetsbaarheden.",
+   "query": [],
+   "body": []
+  },
+  "GET /security/maintenance": {
+   "module": "security",
+   "en": "The state of the server: versions of Node.js and npm, vulnerable packages and what can be fixed.",
+   "nl": "De staat van de server: versies van Node.js en npm, kwetsbare pakketten en wat er te repareren is.",
+   "query": [],
+   "body": []
+  },
+  "POST /security/maintenance/fix": {
+   "module": "security",
+   "en": "Fix vulnerable packages (npm audit fix), with a check afterwards.",
+   "nl": "Kwetsbare pakketten repareren (npm audit fix), met een controle daarna.",
+   "query": [],
+   "body": []
+  },
+  "GET /security/maintenance/job": {
+   "module": "security",
+   "en": "The progress and output of the running maintenance job.",
+   "nl": "De voortgang en uitvoer van de lopende onderhoudstaak.",
+   "query": [],
+   "body": []
+  },
+  "POST /security/maintenance/node": {
+   "module": "security",
+   "en": "Update Node.js to the newest version of its line.",
+   "nl": "Node.js bijwerken naar de nieuwste versie van zijn reeks.",
+   "query": [],
+   "body": []
+  },
+  "POST /security/maintenance/npm": {
+   "module": "security",
+   "en": "Update npm.",
+   "nl": "npm bijwerken.",
+   "query": [],
+   "body": []
+  },
+  "POST /security/maintenance/rebuild": {
+   "module": "security",
+   "en": "Install the packages again from scratch.",
+   "nl": "De pakketten opnieuw installeren vanaf nul.",
+   "query": [],
+   "body": []
+  },
+  "POST /security/maintenance/restart": {
+   "module": "security",
+   "en": "Restart the site.",
+   "nl": "De site herstarten.",
+   "query": [],
+   "body": []
+  },
+  "GET /security/report": {
+   "module": "security",
+   "en": "The security report as HTML: settings, sign-ins, blocked requests, vulnerable packages and the post-quantum status (`days`: the period).",
+   "nl": "Het beveiligingsrapport als HTML: instellingen, inlogpogingen, geblokkeerde verzoeken, kwetsbare pakketten en de post-quantumstatus (`days`: de periode).",
+   "query": [
+    "days"
+   ],
+   "body": []
+  },
+  "GET /security/report.json": {
+   "module": "security",
+   "en": "The security report as JSON.",
+   "nl": "Het beveiligingsrapport als JSON.",
+   "query": [
+    "days"
+   ],
+   "body": []
+  },
+  "PUT /security/settings": {
+   "module": "security",
+   "en": "Switch the weekly security report by email on or off (`weekly_email`).",
+   "nl": "Het wekelijkse beveiligingsrapport per e-mail aan of uit zetten (`weekly_email`).",
+   "query": [],
+   "body": [
+    "weekly_email"
+   ]
+  },
+  "POST /security/weekly-test": {
+   "module": "security",
+   "en": "Send the weekly security report now, as a test.",
+   "nl": "Het wekelijkse beveiligingsrapport nu versturen, als test.",
+   "query": [],
+   "body": []
+  },
+  "PUT /modules/:id": {
+   "module": "settings",
+   "en": "Switch a module on or off (`enabled`). Core modules always stay on.",
+   "nl": "Een module aan of uit zetten (`enabled`). Kernmodules blijven altijd aan.",
+   "query": [],
+   "body": [
+    "enabled"
+   ]
+  },
+  "GET /settings": {
+   "module": "settings",
+   "en": "The site’s settings: name, tagline, contact details, company details, languages and the active theme.",
+   "nl": "De instellingen van de site: naam, slogan, contactgegevens, bedrijfsgegevens, talen en het actieve thema.",
+   "query": [],
+   "body": []
+  },
+  "PUT /settings": {
+   "module": "settings",
+   "en": "Change the site’s settings. Send only the fields you change.",
+   "nl": "De instellingen van de site wijzigen. Stuur alleen de velden die je wijzigt.",
+   "query": [],
+   "body": [
+    "address",
+    "company_id",
+    "email",
+    "language",
+    "languages_extra",
+    "name",
+    "phone",
+    "tagline",
+    "vat_id"
+   ],
+   "fields": {
+    "language": {
+     "en": "The site’s main language (en, nl, …).",
+     "nl": "De hoofdtaal van de site (en, nl, …)."
+    },
+    "languages_extra": {
+     "en": "Extra languages of the site, as a list of codes.",
+     "nl": "Extra talen van de site, als lijst van codes."
+    }
+   }
+  },
+  "GET /system": {
+   "module": "settings",
+   "en": "The database migrations (done and waiting), their history, the database copies and the full backups.",
+   "nl": "De databasemigraties (gedaan en wachtend), hun geschiedenis, de kopieën van de database en de volledige back-ups.",
+   "query": [],
+   "body": []
+  },
+  "POST /system/backup": {
+   "module": "settings",
+   "en": "Make a copy of the database now.",
+   "nl": "Nu een kopie van de database maken.",
+   "query": [],
+   "body": []
+  },
+  "GET /system/backups/:file": {
+   "module": "settings",
+   "en": "Download a copy of the database.",
+   "nl": "Een kopie van de database downloaden.",
+   "query": [],
+   "body": []
+  },
+  "GET /system/full-backup": {
+   "module": "settings",
+   "en": "The progress of the running full backup.",
+   "nl": "De voortgang van de lopende volledige back-up.",
+   "query": [],
+   "body": []
+  },
+  "POST /system/full-backup": {
+   "module": "settings",
+   "en": "Start a full backup (database, uploads and the site’s own files) as a zip file.",
+   "nl": "Een volledige back-up starten (database, uploads en de eigen bestanden van de site) als zipbestand.",
+   "query": [],
+   "body": []
+  },
+  "GET /system/full-backups/:file": {
+   "module": "settings",
+   "en": "Download a full backup.",
+   "nl": "Een volledige back-up downloaden.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /system/full-backups/:file": {
+   "module": "settings",
+   "en": "Delete a full backup.",
+   "nl": "Een volledige back-up verwijderen.",
+   "query": [],
+   "body": []
+  },
+  "POST /system/migrate": {
+   "module": "settings",
+   "en": "Run the database migrations that haven’t run yet (normally done at start).",
+   "nl": "De databasemigraties uitvoeren die nog niet zijn gedraaid (gebeurt normaal bij de start).",
+   "query": [],
+   "body": []
+  },
+  "GET /themes": {
+   "module": "settings",
+   "en": "The installed themes, with the active one.",
+   "nl": "De geïnstalleerde thema’s, met het actieve thema.",
+   "query": [],
+   "body": []
+  },
+  "GET /themes/custom": {
+   "module": "settings",
+   "en": "The theme editor’s values: colours, fonts, effects, edges, buttons, header and your own CSS.",
+   "nl": "De waarden van de thema-editor: kleuren, lettertypen, effecten, randen, knoppen, header en je eigen CSS.",
+   "query": [],
+   "body": []
+  },
+  "PUT /themes/custom": {
+   "module": "settings",
+   "en": "Save the theme editor’s values; `activate` makes the custom theme the active one.",
+   "nl": "De waarden van de thema-editor opslaan; `activate` maakt het eigen thema actief.",
+   "query": [],
+   "body": [
+    "activate",
+    "custom"
+   ]
+  },
+  "POST /themes/custom/preview": {
+   "module": "settings",
+   "en": "The CSS that the theme editor’s values give, without saving them (for a live preview).",
+   "nl": "De CSS die de waarden van de thema-editor opleveren, zonder ze op te slaan (voor een live voorbeeld).",
+   "query": [],
+   "body": [
+    "custom"
+   ]
+  },
+  "PUT /themes/preset": {
+   "module": "settings",
+   "en": "Switch to one of the ready-made themes (`preset`).",
+   "nl": "Overschakelen naar een van de kant-en-klare thema’s (`preset`).",
+   "query": [],
+   "body": [
+    "preset"
+   ]
+  },
+  "POST /setup/finish": {
+   "module": "setup",
+   "en": "Finish the wizard: the first administrator, the site’s details, theme, modules, mail, shop and starting content.",
+   "nl": "De wizard afronden: de eerste beheerder, de gegevens van de site, thema, modules, mail, winkel en de eerste inhoud.",
+   "query": [],
+   "body": [
+    "admin",
+    "analytics",
+    "content",
+    "mail",
+    "mailboxes",
+    "modules",
+    "plan",
+    "shop",
+    "site",
+    "theme_preset"
+   ]
+  },
+  "GET /setup/status": {
+   "module": "setup",
+   "en": "Whether the site still needs to be set up, and what the wizard needs to know.",
+   "nl": "Of de site nog ingericht moet worden, en wat de wizard daarvoor moet weten.",
+   "query": [],
+   "body": []
+  },
+  "POST /setup/verify": {
+   "module": "setup",
+   "en": "Whether the wizard may still be used (answers 410 once the site is set up).",
+   "nl": "Of de wizard nog gebruikt mag worden (geeft 410 zodra de site is ingericht).",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/customers": {
+   "module": "shop",
+   "en": "The customer accounts (`q` to search).",
+   "nl": "De klantaccounts (`q` om te zoeken).",
+   "query": [
+    "q"
+   ],
+   "body": []
+  },
+  "GET /shop/customers/:id": {
+   "module": "shop",
+   "en": "One customer with their addresses and orders.",
+   "nl": "Eén klant met de adressen en bestellingen.",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/customers/:id": {
+   "module": "shop",
+   "en": "Change a customer’s name, or block the account (`disabled`).",
+   "nl": "De naam van een klant wijzigen, of het account blokkeren (`disabled`).",
+   "query": [],
+   "body": [
+    "disabled",
+    "name"
+   ]
+  },
+  "DELETE /shop/customers/:id": {
+   "module": "shop",
+   "en": "Delete a customer account (their orders stay).",
+   "nl": "Een klantaccount verwijderen (de bestellingen blijven).",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/customers/:id/reset": {
+   "module": "shop",
+   "en": "Send the customer a link to set a new password.",
+   "nl": "De klant een link sturen om een nieuw wachtwoord in te stellen.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/finance": {
+   "module": "shop",
+   "en": "Revenue, refunds and transaction costs per payment method and per day or month (`from`, `to` as YYYY-MM-DD, `mode` test, live or all).",
+   "nl": "Omzet, terugbetalingen en transactiekosten per betaalmethode en per dag of maand (`from`, `to` als JJJJ-MM-DD, `mode` test, live of all).",
+   "query": [
+    "from",
+    "mode",
+    "to"
+   ],
+   "body": []
+  },
+  "GET /shop/finance.csv": {
+   "module": "shop",
+   "en": "The financial overview as CSV (the same filters).",
+   "nl": "Het financieel overzicht als CSV (dezelfde filters).",
+   "query": [
+    "from",
+    "mode",
+    "to"
+   ],
+   "body": []
+  },
+  "GET /shop/local/check": {
+   "module": "shop",
+   "en": "Whether a postcode is in the delivery area (`postcode`).",
+   "nl": "Of een postcode in het bezorggebied ligt (`postcode`).",
+   "query": [
+    "postcode"
+   ],
+   "body": []
+  },
+  "GET /shop/local/map": {
+   "module": "shop",
+   "en": "The map of the delivery area (SVG).",
+   "nl": "De kaart van het bezorggebied (SVG).",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/local/status": {
+   "module": "shop",
+   "en": "Whether the shop is open now, and when it opens or closes next.",
+   "nl": "Of de winkel nu open is, en wanneer hij weer opengaat of sluit.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/orders": {
+   "module": "shop",
+   "en": "The orders, newest first (`status` to filter).",
+   "nl": "De bestellingen, de nieuwste eerst (`status` om te filteren).",
+   "query": [
+    "status"
+   ],
+   "body": []
+  },
+  "GET /shop/orders/:id": {
+   "module": "shop",
+   "en": "One order with its lines, customer, payment, shipments and history.",
+   "nl": "Eén bestelling met de regels, klant, betaling, zendingen en geschiedenis.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/orders/:id/refund": {
+   "module": "shop",
+   "en": "Refund an order in full or in part (`amount_cents`) through the payment provider, or record a refund made by hand (`manual`); `notify` emails the customer.",
+   "nl": "Een bestelling geheel of gedeeltelijk terugbetalen (`amount_cents`) via de betaalprovider, of een handmatige terugbetaling vastleggen (`manual`); `notify` mailt de klant.",
+   "query": [],
+   "body": [
+    "amount_cents",
+    "manual",
+    "note",
+    "notify"
+   ]
+  },
+  "GET /shop/orders/:id/refunds": {
+   "module": "shop",
+   "en": "The refunds of an order.",
+   "nl": "De terugbetalingen van een bestelling.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/orders/:id/shipments": {
+   "module": "shop",
+   "en": "Make a shipment with a label for an order (`provider`, `weight_grams`).",
+   "nl": "Een zending met label voor een bestelling maken (`provider`, `weight_grams`).",
+   "query": [],
+   "body": [
+    "provider",
+    "weight_grams"
+   ]
+  },
+  "PUT /shop/orders/:id/status": {
+   "module": "shop",
+   "en": "Change an order’s status, with a `note` and optionally an email to the customer (`notify`).",
+   "nl": "De status van een bestelling wijzigen, met een `note` en eventueel een e-mail aan de klant (`notify`).",
+   "query": [],
+   "body": [
+    "note",
+    "notify",
+    "status"
+   ]
+  },
+  "POST /shop/orders/:id/sync": {
+   "module": "shop",
+   "en": "Ask the payment provider for the payment’s status now.",
+   "nl": "De betaalprovider nu vragen naar de status van de betaling.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/products": {
+   "module": "shop",
+   "en": "All products.",
+   "nl": "Alle producten.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/products": {
+   "module": "shop",
+   "en": "Add a product.",
+   "nl": "Een product toevoegen.",
+   "query": [],
+   "body": [
+    "active",
+    "brand",
+    "category",
+    "compare_cents",
+    "deposit_cents",
+    "description",
+    "featured",
+    "image",
+    "name",
+    "price_cents",
+    "slug",
+    "sort",
+    "stock",
+    "summary",
+    "unit_label",
+    "units",
+    "vat_rate",
+    "weight_grams"
+   ],
+   "fields": {
+    "price_cents": {
+     "en": "Price in cents, including VAT.",
+     "nl": "Prijs in centen, inclusief btw."
+    },
+    "compare_cents": {
+     "en": "The was-price in cents (shown struck through).",
+     "nl": "De van-prijs in centen (doorgestreept getoond)."
+    },
+    "stock": {
+     "en": "Number in stock; empty for unlimited.",
+     "nl": "Aantal op voorraad; leeg voor onbeperkt."
+    },
+    "vat_rate": {
+     "en": "VAT rate in percent (21, 9, 0).",
+     "nl": "Btw-tarief in procenten (21, 9, 0)."
+    },
+    "deposit_cents": {
+     "en": "Deposit per item in cents (e.g. bottles).",
+     "nl": "Statiegeld per stuk in centen (bijvoorbeeld flessen)."
+    }
+   }
+  },
+  "PUT /shop/products/:id": {
+   "module": "shop",
+   "en": "Change a product.",
+   "nl": "Een product wijzigen.",
+   "query": [],
+   "body": [
+    "active",
+    "brand",
+    "category",
+    "compare_cents",
+    "deposit_cents",
+    "description",
+    "featured",
+    "image",
+    "name",
+    "price_cents",
+    "slug",
+    "sort",
+    "stock",
+    "summary",
+    "unit_label",
+    "units",
+    "vat_rate",
+    "weight_grams"
+   ],
+   "fields": {
+    "price_cents": {
+     "en": "Price in cents, including VAT.",
+     "nl": "Prijs in centen, inclusief btw."
+    },
+    "compare_cents": {
+     "en": "The was-price in cents (shown struck through).",
+     "nl": "De van-prijs in centen (doorgestreept getoond)."
+    },
+    "stock": {
+     "en": "Number in stock; empty for unlimited.",
+     "nl": "Aantal op voorraad; leeg voor onbeperkt."
+    },
+    "vat_rate": {
+     "en": "VAT rate in percent (21, 9, 0).",
+     "nl": "Btw-tarief in procenten (21, 9, 0)."
+    },
+    "deposit_cents": {
+     "en": "Deposit per item in cents (e.g. bottles).",
+     "nl": "Statiegeld per stuk in centen (bijvoorbeeld flessen)."
+    }
+   }
+  },
+  "DELETE /shop/products/:id": {
+   "module": "shop",
+   "en": "Delete a product (orders keep their lines).",
+   "nl": "Een product verwijderen (bestellingen houden hun regels).",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/settings": {
+   "module": "shop",
+   "en": "The shop’s settings: payment providers and methods (keys masked), shipping, local delivery, opening hours, VAT.",
+   "nl": "De instellingen van de winkel: betaalproviders en -methoden (sleutels gemaskeerd), verzending, lokale bezorging, openingstijden, btw.",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/settings": {
+   "module": "shop",
+   "en": "Change the shop’s settings. Send only what you change.",
+   "nl": "De instellingen van de winkel wijzigen. Stuur alleen wat je wijzigt.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/settings/address-test": {
+   "module": "shop",
+   "en": "Test looking up an address from a postcode.",
+   "nl": "Het opzoeken van een adres bij een postcode testen.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/settings/shipping-test": {
+   "module": "shop",
+   "en": "Test the connection with a shipping service (`provider`: sendcloud, myparcel, postnl, dhl).",
+   "nl": "De verbinding met een verzenddienst testen (`provider`: sendcloud, myparcel, postnl, dhl).",
+   "query": [],
+   "body": [
+    "provider"
+   ]
+  },
+  "POST /shop/settings/test": {
+   "module": "shop",
+   "en": "Test the connection with a payment provider (`provider`, `mode` test or live).",
+   "nl": "De verbinding met een betaalprovider testen (`provider`, `mode` test of live).",
+   "query": [],
+   "body": [
+    "mode",
+    "provider"
+   ]
+  },
+  "POST /shop/shipments/:sid/cancel": {
+   "module": "shop",
+   "en": "Cancel a shipment at the shipping service.",
+   "nl": "Een zending bij de verzenddienst annuleren.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/shipments/:sid/label": {
+   "module": "shop",
+   "en": "Download a shipment’s label (PDF).",
+   "nl": "Het label van een zending downloaden (pdf).",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/shipments/:sid/refresh": {
+   "module": "shop",
+   "en": "Ask the shipping service for the shipment’s status.",
+   "nl": "De verzenddienst vragen naar de status van de zending.",
+   "query": [],
+   "body": []
+  },
+  "GET /tests": {
+   "module": "tests",
+   "en": "The test suites, the latest runs and the settings (nightly runs).",
+   "nl": "De testsuites, de laatste runs en de instellingen (nachtelijke runs).",
+   "query": [],
+   "body": []
+  },
+  "GET /tests/report": {
+   "module": "tests",
+   "en": "The complete test report (tests, security and vulnerable packages): `format` html or pdf, `lang` en or nl.",
+   "nl": "Het complete testrapport (tests, beveiliging en kwetsbare pakketten): `format` html of pdf, `lang` en of nl.",
+   "query": [
+    "format",
+    "lang"
+   ],
+   "body": []
+  },
+  "POST /tests/run": {
+   "module": "tests",
+   "en": "Run one test suite (`suite`).",
+   "nl": "Eén testsuite draaien (`suite`).",
+   "query": [],
+   "body": [
+    "external",
+    "suite"
+   ]
+  },
+  "POST /tests/run-all": {
+   "module": "tests",
+   "en": "Run all test suites.",
+   "nl": "Alle testsuites draaien.",
+   "query": [],
+   "body": [
+    "external"
+   ]
+  },
+  "GET /tests/runs/:id": {
+   "module": "tests",
+   "en": "One test run with its results.",
+   "nl": "Eén testrun met de resultaten.",
+   "query": [],
+   "body": []
+  },
+  "GET /tests/runs/:id/download": {
+   "module": "tests",
+   "en": "Download the output of a test run.",
+   "nl": "De uitvoer van een testrun downloaden.",
+   "query": [],
+   "body": []
+  },
+  "PUT /tests/settings": {
+   "module": "tests",
+   "en": "Run the tests every night (`nightly`) and include tests against outside services (`external`).",
+   "nl": "De tests elke nacht draaien (`nightly`) en tests tegen externe diensten meenemen (`external`).",
+   "query": [],
+   "body": [
+    "external",
+    "nightly"
+   ]
+  },
+  "GET /tracking/deliveries": {
+   "module": "tracking",
+   "en": "The paid orders to deliver, and the driver’s trip under way.",
+   "nl": "De betaalde bestellingen die bezorgd moeten worden, en de rit van de bezorger die onderweg is.",
+   "query": [],
+   "body": []
+  },
+  "POST /tracking/deliveries/:id/done": {
+   "module": "tracking",
+   "en": "The delivery is done: sharing the position stops and the order is completed.",
+   "nl": "De bezorging is klaar: de positie wordt niet meer gedeeld en de bestelling wordt afgerond.",
+   "query": [],
+   "body": []
+  },
+  "POST /tracking/deliveries/:id/start": {
+   "module": "tracking",
+   "en": "Start a delivery: the customer gets an email with a tracking link.",
+   "nl": "Een bezorging starten: de klant krijgt een e-mail met een link om te volgen.",
+   "query": [],
+   "body": []
+  },
+  "POST /tracking/trips/:id/position": {
+   "module": "tracking",
+   "en": "The driver’s position during a trip (`lat`, `lng`, `accuracy`).",
+   "nl": "De positie van de bezorger tijdens een rit (`lat`, `lng`, `accuracy`).",
+   "query": [],
+   "body": [
+    "accuracy",
+    "lat",
+    "lng"
+   ]
+  },
+  "GET /updates": {
+   "module": "updates",
+   "en": "The installed version of the XMS, the newest one and the update settings.",
+   "nl": "De geïnstalleerde versie van de XMS, de nieuwste en de update-instellingen.",
+   "query": [],
+   "body": []
+  },
+  "POST /updates/check": {
+   "module": "updates",
+   "en": "Check for a new version of the XMS now.",
+   "nl": "Nu controleren of er een nieuwe versie van de XMS is.",
+   "query": [],
+   "body": []
+  },
+  "GET /updates/ci": {
+   "module": "updates",
+   "en": "The continuous integration: which branches are tested and the latest results.",
+   "nl": "De continue integratie: welke branches getest worden en de laatste resultaten.",
+   "query": [],
+   "body": []
+  },
+  "PUT /updates/ci": {
+   "module": "updates",
+   "en": "Change the CI settings.",
+   "nl": "De CI-instellingen wijzigen.",
+   "query": [],
+   "body": []
+  },
+  "POST /updates/ci/run": {
+   "module": "updates",
+   "en": "Run the CI now (`force`: also when nothing changed).",
+   "nl": "De CI nu draaien (`force`: ook als er niets veranderd is).",
+   "query": [],
+   "body": [
+    "force"
+   ]
+  },
+  "POST /updates/install": {
+   "module": "updates",
+   "en": "Install the newest version: first a trial start on a copy of the database, back to the previous version if it fails (`restart` afterwards).",
+   "nl": "De nieuwste versie installeren: eerst een proefstart op een kopie van de database, terug naar de vorige versie als het mislukt (`restart` daarna).",
+   "query": [],
+   "body": [
+    "restart"
+   ]
+  },
+  "GET /updates/job": {
+   "module": "updates",
+   "en": "The progress of the running update.",
+   "nl": "De voortgang van de lopende update.",
+   "query": [],
+   "body": []
+  },
+  "POST /updates/restore": {
+   "module": "updates",
+   "en": "Go back to the version before the last update.",
+   "nl": "Terug naar de versie van vóór de laatste update.",
+   "query": [],
+   "body": []
+  },
+  "PUT /updates/settings": {
+   "module": "updates",
+   "en": "Change how the XMS is updated: check and install automatically, branch, repository and token.",
+   "nl": "Wijzigen hoe de XMS wordt bijgewerkt: automatisch controleren en installeren, branch, repository en token.",
+   "query": [],
+   "body": [
+    "auto_check",
+    "auto_install",
+    "branch",
+    "repo",
+    "token"
+   ]
+  },
+  "GET /updates/site": {
+   "module": "updates",
+   "en": "The site’s own code: its repository, installed and newest version.",
+   "nl": "De eigen code van de site: de repository, de geïnstalleerde en de nieuwste versie.",
+   "query": [],
+   "body": []
+  },
+  "POST /updates/site/check": {
+   "module": "updates",
+   "en": "Check for a new version of the site’s code.",
+   "nl": "Controleren of er een nieuwe versie van de code van de site is.",
+   "query": [],
+   "body": []
+  },
+  "POST /updates/site/install": {
+   "module": "updates",
+   "en": "Install the newest version of the site’s code, with a check and a way back.",
+   "nl": "De nieuwste versie van de code van de site installeren, met een controle en een weg terug.",
+   "query": [],
+   "body": [
+    "restart"
+   ]
+  },
+  "POST /updates/site/link": {
+   "module": "updates",
+   "en": "Link the site to its own repository (with a deploy key).",
+   "nl": "De site koppelen aan zijn eigen repository (met een deploy key).",
+   "query": [],
+   "body": [
+    "restart"
+   ]
+  },
+  "POST /updates/site/restore": {
+   "module": "updates",
+   "en": "Go back to the site’s previous code.",
+   "nl": "Terug naar de vorige code van de site.",
+   "query": [],
+   "body": []
+  },
+  "PUT /updates/site/settings": {
+   "module": "updates",
+   "en": "Change how the site’s code is updated (automatically or by hand).",
+   "nl": "Wijzigen hoe de code van de site wordt bijgewerkt (automatisch of met de hand).",
+   "query": [],
+   "body": []
+  },
+  "POST /auth/forgot": {
+   "module": "users",
+   "en": "Send a password reset link to an email address (the answer is the same whether the address exists or not).",
+   "nl": "Een link om het wachtwoord te herstellen naar een e-mailadres sturen (het antwoord is hetzelfde, of het adres nu bestaat of niet).",
+   "query": [],
+   "body": [
+    "email"
+   ]
+  },
+  "PUT /auth/language": {
+   "module": "users",
+   "en": "Set the admin language of the signed-in user (`lang`: en or nl).",
+   "nl": "De beheertaal van de ingelogde gebruiker instellen (`lang`: en of nl).",
+   "query": [],
+   "body": [
+    "lang"
+   ]
+  },
+  "POST /auth/login": {
+   "module": "users",
+   "en": "Sign in with an email address and the password hashed with the parameters of /auth/params. Answers with the user and the CSRF token, and sets the session cookie.",
+   "nl": "Inloggen met een e-mailadres en het wachtwoord, gehasht met de parameters van /auth/params. Geeft de gebruiker en het CSRF-token terug en zet de sessiecookie.",
+   "query": [],
+   "body": [
+    "accounts",
+    "email",
+    "hash"
+   ]
+  },
+  "POST /auth/logout": {
+   "module": "users",
+   "en": "Sign out: ends this session.",
+   "nl": "Uitloggen: beëindigt deze sessie.",
+   "query": [],
+   "body": []
+  },
+  "GET /auth/me": {
+   "module": "users",
+   "en": "The signed-in user, or null.",
+   "nl": "De ingelogde gebruiker, of null.",
+   "query": [],
+   "body": []
+  },
+  "GET /auth/params": {
+   "module": "users",
+   "en": "The parameters for hashing a password in the browser before it is sent (salt and iterations).",
+   "nl": "De parameters om een wachtwoord in de browser te hashen voordat het wordt verstuurd (salt en iteraties).",
+   "query": [
+    "login"
+   ],
+   "body": []
+  },
+  "POST /auth/password": {
+   "module": "users",
+   "en": "Change your own password (`current` and the new `hash`). Other sessions are signed out.",
+   "nl": "Je eigen wachtwoord wijzigen (`current` en de nieuwe `hash`). Andere sessies worden uitgelogd.",
+   "query": [],
+   "body": [
+    "current",
+    "hash"
+   ]
+  },
+  "POST /auth/reset": {
+   "module": "users",
+   "en": "Set a new password with the token from the reset link.",
+   "nl": "Een nieuw wachtwoord instellen met het token uit de herstellink.",
+   "query": [],
+   "body": [
+    "hash",
+    "token"
+   ]
+  },
+  "GET /me/sessions": {
+   "module": "users",
+   "en": "Your own sessions: device, IP address, how you signed in and when it was last used.",
+   "nl": "Je eigen sessies: apparaat, IP-adres, hoe je inlogde en wanneer de sessie voor het laatst gebruikt is.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /me/sessions/:rid": {
+   "module": "users",
+   "en": "End one of your own sessions.",
+   "nl": "Een van je eigen sessies beëindigen.",
+   "query": [],
+   "body": []
+  },
+  "POST /me/sessions/revoke-others": {
+   "module": "users",
+   "en": "End all your sessions except this one.",
+   "nl": "Al je sessies beëindigen behalve deze.",
+   "query": [],
+   "body": []
+  },
+  "GET /roles": {
+   "module": "users",
+   "en": "The roles with their permissions, and the list of all permissions.",
+   "nl": "De rollen met hun rechten, en de lijst van alle rechten.",
+   "query": [],
+   "body": []
+  },
+  "POST /roles": {
+   "module": "users",
+   "en": "Add a role with a list of permissions (`*` is everything, `shop.*` everything of a part).",
+   "nl": "Een rol toevoegen met een lijst rechten (`*` is alles, `shop.*` alles van een onderdeel).",
+   "query": [],
+   "body": [
+    "description",
+    "name",
+    "permissions"
+   ]
+  },
+  "PUT /roles/:id": {
+   "module": "users",
+   "en": "Change a role’s name, description or permissions.",
+   "nl": "De naam, omschrijving of rechten van een rol wijzigen.",
+   "query": [],
+   "body": [
+    "description",
+    "name",
+    "permissions"
+   ]
+  },
+  "DELETE /roles/:id": {
+   "module": "users",
+   "en": "Delete a role that no user has. The Administrator role can’t be deleted.",
+   "nl": "Een rol verwijderen die geen gebruiker meer heeft. De rol Beheerder kan niet verwijderd worden.",
+   "query": [],
+   "body": []
+  },
+  "GET /security-log": {
+   "module": "users",
+   "en": "The security log: sign-ins, failed attempts, rejected requests and other security events.",
+   "nl": "Het beveiligingslogboek: inlogpogingen, mislukte pogingen, geweigerde verzoeken en andere beveiligingsgebeurtenissen.",
+   "query": [],
+   "body": []
+  },
+  "GET /users": {
+   "module": "users",
+   "en": "All users with their role and whether they are active.",
+   "nl": "Alle gebruikers met hun rol en of ze actief zijn.",
+   "query": [],
+   "body": []
+  },
+  "POST /users": {
+   "module": "users",
+   "en": "Add a user. Without a password (`hash`) the user signs in with Google, Microsoft, Apple or a reset link; `send_welcome` emails them.",
+   "nl": "Een gebruiker toevoegen. Zonder wachtwoord (`hash`) logt de gebruiker in met Google, Microsoft, Apple of een herstellink; `send_welcome` stuurt een welkomstmail.",
+   "query": [],
+   "body": [
+    "email",
+    "hash",
+    "name",
+    "role_id",
+    "send_welcome"
+   ]
+  },
+  "PUT /users/:id": {
+   "module": "users",
+   "en": "Change a user: name, email, role, active. An API key cannot set a password.",
+   "nl": "Een gebruiker wijzigen: naam, e-mail, rol, actief. Een API-sleutel kan geen wachtwoord instellen.",
+   "query": [],
+   "body": [
+    "active",
+    "email",
+    "hash",
+    "name",
+    "role_id"
+   ]
+  },
+  "DELETE /users/:id": {
+   "module": "users",
+   "en": "Delete a user. The last administrator can’t be deleted.",
+   "nl": "Een gebruiker verwijderen. De laatste beheerder kan niet verwijderd worden.",
+   "query": [],
+   "body": []
+  },
+  "POST /users/:id/revoke-sessions": {
+   "module": "users",
+   "en": "Sign a user out everywhere.",
+   "nl": "Een gebruiker overal uitloggen.",
+   "query": [],
+   "body": []
+  },
+  "POST /webmail/:acc(\\d+)/delete": {
+   "module": "webmail",
+   "en": "Delete messages (`uids`): to the trash, or for good when they are already there.",
+   "nl": "Berichten verwijderen (`uids`): naar de prullenbak, of definitief als ze daar al staan.",
+   "query": [],
+   "body": [
+    "folder",
+    "uids"
+   ]
+  },
+  "POST /webmail/:acc(\\d+)/drafts": {
+   "module": "webmail",
+   "en": "Save a message as a draft (the same fields as send).",
+   "nl": "Een bericht als concept opslaan (dezelfde velden als bij versturen).",
+   "query": [],
+   "body": [
+    "attachments",
+    "bcc",
+    "cc",
+    "files",
+    "html",
+    "reply_folder",
+    "reply_uid",
+    "subject",
+    "template_id",
+    "to"
+   ]
+  },
+  "POST /webmail/:acc(\\d+)/empty": {
+   "module": "webmail",
+   "en": "Empty a folder (the trash or spam).",
+   "nl": "Een map leegmaken (de prullenbak of spam).",
+   "query": [],
+   "body": [
+    "folder"
+   ]
+  },
+  "PUT /webmail/:acc(\\d+)/flags": {
+   "module": "webmail",
+   "en": "Mark messages (`uids`) as read, unread, flagged or not (`folder`, `seen`, `flagged`).",
+   "nl": "Berichten (`uids`) markeren als gelezen, ongelezen, met of zonder vlag (`folder`, `seen`, `flagged`).",
+   "query": [],
+   "body": [
+    "flagged",
+    "folder",
+    "seen",
+    "uids"
+   ]
+  },
+  "GET /webmail/:acc(\\d+)/folders": {
+   "module": "webmail",
+   "en": "The folders of a mailbox, with unread counts.",
+   "nl": "De mappen van een mailbox, met het aantal ongelezen.",
+   "query": [],
+   "body": []
+  },
+  "POST /webmail/:acc(\\d+)/folders": {
+   "module": "webmail",
+   "en": "Add a folder (`name`, optionally under `parent`).",
+   "nl": "Een map toevoegen (`name`, eventueel onder `parent`).",
+   "query": [],
+   "body": [
+    "name",
+    "parent"
+   ]
+  },
+  "PUT /webmail/:acc(\\d+)/folders": {
+   "module": "webmail",
+   "en": "Rename a folder (`path`, new `name`).",
+   "nl": "Een map hernoemen (`path`, nieuwe `name`).",
+   "query": [],
+   "body": [
+    "name",
+    "path"
+   ]
+  },
+  "DELETE /webmail/:acc(\\d+)/folders": {
+   "module": "webmail",
+   "en": "Delete a folder (`path`).",
+   "nl": "Een map verwijderen (`path`).",
+   "query": [
+    "path"
+   ],
+   "body": []
+  },
+  "GET /webmail/:acc(\\d+)/messages": {
+   "module": "webmail",
+   "en": "The messages in a folder, newest first, a page at a time (`folder`, `page`, `q` to search, `filter`: unread, flagged).",
+   "nl": "De berichten in een map, de nieuwste eerst, per pagina (`folder`, `page`, `q` om te zoeken, `filter`: unread, flagged).",
+   "query": [
+    "filter",
+    "folder",
+    "page",
+    "q"
+   ],
+   "body": []
+  },
+  "GET /webmail/:acc(\\d+)/messages/:uid(\\d+)": {
+   "module": "webmail",
+   "en": "One message: headers, addresses, attachments; it is marked as read.",
+   "nl": "Eén bericht: kopregels, adressen, bijlagen; het wordt als gelezen gemarkeerd.",
+   "query": [
+    "folder"
+   ],
+   "body": []
+  },
+  "GET /webmail/:acc(\\d+)/messages/:uid(\\d+)/attachments/:i(\\d+)": {
+   "module": "webmail",
+   "en": "Download an attachment of a message.",
+   "nl": "Een bijlage van een bericht downloaden.",
+   "query": [
+    "folder"
+   ],
+   "body": []
+  },
+  "GET /webmail/:acc(\\d+)/messages/:uid(\\d+)/body": {
+   "module": "webmail",
+   "en": "The message’s text, made safe to show (scripts and tracking removed).",
+   "nl": "De tekst van het bericht, veilig gemaakt om te tonen (scripts en tracking verwijderd).",
+   "query": [
+    "folder"
+   ],
+   "body": []
+  },
+  "GET /webmail/:acc(\\d+)/messages/:uid(\\d+)/source": {
+   "module": "webmail",
+   "en": "The message’s source (the raw email).",
+   "nl": "De bron van het bericht (de ruwe e-mail).",
+   "query": [
+    "folder"
+   ],
+   "body": []
+  },
+  "POST /webmail/:acc(\\d+)/move": {
+   "module": "webmail",
+   "en": "Move messages (`uids`) from `folder` to another folder (`to`).",
+   "nl": "Berichten (`uids`) van `folder` naar een andere map verplaatsen (`to`).",
+   "query": [],
+   "body": [
+    "folder",
+    "to",
+    "uids"
+   ]
+  },
+  "POST /webmail/:acc(\\d+)/read-all": {
+   "module": "webmail",
+   "en": "Mark every message in a folder as read.",
+   "nl": "Elk bericht in een map als gelezen markeren.",
+   "query": [],
+   "body": [
+    "folder"
+   ]
+  },
+  "POST /webmail/:acc(\\d+)/send": {
+   "module": "webmail",
+   "en": "Send an email (multipart: `to`, `cc`, `bcc`, `subject`, `html`, attachments in `files`). Pictures in the text go along as inline attachments; a reply keeps the thread (`reply_folder`, `reply_uid`).",
+   "nl": "Een e-mail versturen (multipart: `to`, `cc`, `bcc`, `subject`, `html`, bijlagen in `files`). Afbeeldingen in de tekst gaan mee als inline bijlagen; een antwoord houdt de draad (`reply_folder`, `reply_uid`).",
+   "query": [],
+   "body": [
+    "attachments",
+    "bcc",
+    "cc",
+    "files",
+    "html",
+    "reply_folder",
+    "reply_uid",
+    "subject",
+    "template_id",
+    "to"
+   ]
+  },
+  "POST /webmail/:acc(\\d+)/template-preview": {
+   "module": "webmail",
+   "en": "Preview a message in a template.",
+   "nl": "Een voorbeeld van een bericht in een sjabloon.",
+   "query": [],
+   "body": [
+    "html",
+    "template_id"
+   ]
+  },
+  "GET /webmail/accounts": {
+   "module": "webmail",
+   "en": "The mailboxes you may open (your own and those shared with you).",
+   "nl": "De mailboxen die je mag openen (je eigen en die met je gedeeld zijn).",
+   "query": [],
+   "body": []
+  },
+  "POST /webmail/accounts": {
+   "module": "webmail",
+   "en": "Add a mailbox with its IMAP and SMTP details. With webmail.manage also for another user (`owner_id`).",
+   "nl": "Een mailbox toevoegen met de IMAP- en SMTP-gegevens. Met webmail.manage ook voor een andere gebruiker (`owner_id`).",
+   "query": [],
+   "body": [
+    "address",
+    "allow_self_signed",
+    "from_name",
+    "imap_host",
+    "imap_pass",
+    "imap_port",
+    "imap_secure",
+    "imap_user",
+    "name",
+    "owner_id",
+    "save_sent",
+    "shared",
+    "signature",
+    "smtp_host",
+    "smtp_mode",
+    "smtp_pass",
+    "smtp_port",
+    "smtp_security",
+    "smtp_user"
+   ]
+  },
+  "PUT /webmail/accounts/:acc(\\d+)": {
+   "module": "webmail",
+   "en": "Change a mailbox: details, signature, sharing.",
+   "nl": "Een mailbox wijzigen: gegevens, handtekening, delen.",
+   "query": [],
+   "body": [
+    "address",
+    "allow_self_signed",
+    "from_name",
+    "imap_host",
+    "imap_pass",
+    "imap_port",
+    "imap_secure",
+    "imap_user",
+    "name",
+    "owner_id",
+    "save_sent",
+    "shared",
+    "signature",
+    "smtp_host",
+    "smtp_mode",
+    "smtp_pass",
+    "smtp_port",
+    "smtp_security",
+    "smtp_user"
+   ]
+  },
+  "DELETE /webmail/accounts/:acc(\\d+)": {
+   "module": "webmail",
+   "en": "Remove a mailbox from the webmail (the mailbox itself stays on the mail server).",
+   "nl": "Een mailbox uit de webmail halen (de mailbox zelf blijft op de mailserver).",
+   "query": [],
+   "body": []
+  },
+  "POST /webmail/accounts/test": {
+   "module": "webmail",
+   "en": "Test the IMAP and SMTP details of a mailbox before saving.",
+   "nl": "De IMAP- en SMTP-gegevens van een mailbox testen voor het opslaan.",
+   "query": [],
+   "body": [
+    "address",
+    "allow_self_signed",
+    "from_name",
+    "id",
+    "imap_host",
+    "imap_pass",
+    "imap_port",
+    "imap_secure",
+    "imap_user",
+    "name",
+    "owner_id",
+    "save_sent",
+    "shared",
+    "signature",
+    "smtp_host",
+    "smtp_mode",
+    "smtp_pass",
+    "smtp_port",
+    "smtp_security",
+    "smtp_user"
+   ]
+  },
+  "GET /webmail/contacts": {
+   "module": "webmail",
+   "en": "Addresses you wrote to or received from, for filling in a recipient (`q`).",
+   "nl": "Adressen waar je naar schreef of van ontving, om een ontvanger in te vullen (`q`).",
+   "query": [
+    "q"
+   ],
+   "body": []
+  },
+  "GET /webmail/templates": {
+   "module": "webmail",
+   "en": "The templates you can lay out a message with.",
+   "nl": "De sjablonen waarmee je een bericht kunt opmaken.",
+   "query": [],
+   "body": []
+  },
+  "GET /webmail/unread": {
+   "module": "webmail",
+   "en": "The number of unread messages per mailbox.",
+   "nl": "Het aantal ongelezen berichten per mailbox.",
+   "query": [],
+   "body": []
+  }
+ }
+}

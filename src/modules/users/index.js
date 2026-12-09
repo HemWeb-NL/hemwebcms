@@ -201,7 +201,7 @@ module.exports = {
     api.post('/users/:id/revoke-sessions', rbac.requirePerm('users.manage'), (req, res) => {
       const u = d().prepare('SELECT id, email FROM users WHERE id = ?').get(+req.params.id);
       if (!u) return res.status(404).json({ error: 'User not found' });
-      const r = d().prepare('DELETE FROM sessions WHERE user_id = ? AND rowid != ?').run(u.id, req.session.rid);
+      const r = d().prepare('DELETE FROM sessions WHERE user_id = ? AND rowid != ?').run(u.id, req.session.rid ?? -1);   // an API key has no session of its own
       security.audit('sessions_revoked', { userId: u.id, email: u.email, ip: req.ip, ua: req.get('user-agent'), detail: `by ${req.user.email}: ${r.changes}` });
       res.json({ ok: true, revoked: r.changes });
     });
@@ -218,6 +218,7 @@ module.exports = {
     api.post('/users', rbac.requirePerm('users.manage'), async (req, res, next) => {
       try {
         const { email, name = '', role_id, hash } = req.body;
+        if (hash && req.session.apiKey) throw err(403, 'An API key cannot set a password: do that in the admin');
         if (!emailOk(email)) throw err(400, 'Enter a valid email address');
         if (!d().prepare('SELECT 1 FROM roles WHERE id = ?').get(role_id)) throw err(400, 'Choose a role');
         if (d().prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw err(409, 'A user with this email already exists');
@@ -242,6 +243,7 @@ module.exports = {
         const user = d().prepare('SELECT * FROM users WHERE id = ?').get(id);
         if (!user) throw err(404, 'User not found');
         const { email = user.email, name = user.name, role_id = user.role_id, active = !!user.active, hash } = req.body;
+        if (hash && req.session.apiKey) throw err(403, 'An API key cannot set a password: do that in the admin');
         if (!emailOk(email)) throw err(400, 'Enter a valid email address');
         const role = d().prepare('SELECT * FROM roles WHERE id = ?').get(role_id);
         if (!role) throw err(400, 'Choose a role');
@@ -253,7 +255,7 @@ module.exports = {
           const h = await security.hashPassword(hash);
           d().prepare('UPDATE users SET pass_hash = ?, pass_salt = ? WHERE id = ?').run(h.pass_hash, h.pass_salt, id);
         }
-        if (hash || !active || role_id !== user.role_id) d().prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(id, req.session.sid);
+        if (hash || !active || role_id !== user.role_id) d().prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(id, req.session.sid ?? '');
         res.json({ ok: true });
       } catch (e) { next(e); }
     });

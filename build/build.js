@@ -84,6 +84,7 @@ function walk(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap
   }
   // shared operation logic (served at /admin/assets/ops.js in the build)
   write('public/admin/ops.js', await minifyJs(path.join(ROOT, 'src', 'core', 'ops.js'))); stats.js++;
+  write('public/admin/highlight.js', await minifyJs(path.join(ROOT, 'src', 'core', 'highlight.js'))); stats.js++;
 
   // ---- themes ----
   for (const f of walk(path.join(ROOT, 'themes'))) {
@@ -99,6 +100,8 @@ function walk(dir) { return fs.readdirSync(dir, { withFileTypes: true }).flatMap
     scripts: { start: 'node server.js', migrate: 'node scripts/migrate.js' }, dependencies: pkg.dependencies, ...(pkg.overrides ? { overrides: pkg.overrides } : {}),
   }, null, 2) + '\n');
   for (const f of ['.env.example', 'README.md']) if (fs.existsSync(path.join(ROOT, f))) copy(path.join(ROOT, f), f);
+  // the manual and the API reference (Help in the admin, hemweb.nl/docs): docs/manual/<lang>/*.md, docs/api/*
+  if (fs.existsSync(path.join(ROOT, 'docs'))) for (const f of walk(path.join(ROOT, 'docs'))) { copy(f, path.relative(ROOT, f)); stats.copied++; }
   // the test reporter the CMS starts for its own test runs and CI (src/modules/tests: path.join(__dirname, …), which is dist/ in the bundle)
   copy(path.join(ROOT, 'src', 'modules', 'tests', 'node-reporter.mjs'), 'node-reporter.mjs');
   fs.mkdirSync(path.join(DIST, 'modules'), { recursive: true });

@@ -271,6 +271,7 @@ module.exports = {
     const flush = (key) => Promise.resolve(live && live.flush ? live.flush(key) : null).catch(() => {});
     const perm0 = rbac.requirePerm('newsletter.manage');
     const perm = (req, res, next) => { remember(req); perm0(req, res, next); };
+    perm.perms = perm0.perms;   // the API reference shows the permission (core/apidocs.js)
     const mail = require('../mail');
 
     // ================= admin: lists =================

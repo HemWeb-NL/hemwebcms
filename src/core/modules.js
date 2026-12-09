@@ -33,7 +33,7 @@
  *     adminAssets: { scripts: [], styles: [] },        // files in assetsDir, loaded by the admin app
  *     assetsDir,                                       // served at /module-assets/<id>/
  *     crossSiteAllowed: [/^\/webhooks\//],              // paths other sites may post to (webhooks, server APIs)
- *     setup(ctx)   // ctx: { api, app, io, events, db, config, rbac, blocks, screens, security, isEnabled }
+ *     setup(ctx)   // ctx: { api, app, io, events, db, config, rbac, blocks, screens, security, render, modules, express, isEnabled }
  *   }
  * Built-in modules are listed below; extra modules are picked up from <site>/modules/<name>/index.js.
  */
@@ -70,6 +70,7 @@ const builtIn = [
   require('../modules/analytics'),
   require('../modules/shop'),
   require('../modules/calendar'),
+  require('../modules/developer'),
   require('../modules/hemweb'),
 ];
 
@@ -119,7 +120,10 @@ function setupAll(ctx) {
     // server-rendered admin screens at /admin/screen/<id> (core/screens.js)
     const screens = require('./screens').create(m);
     if (ctx.app) ctx.app.use(`/admin/screen/${m.id}`, gate, screens.outer);
+    const before = ctx.api && ctx.api.stack ? ctx.api.stack.length : 0;
     m.setup({ ...ctx, gate, screens: screens.router, module: m, isEnabled: () => isEnabled(m.id) });
+    // the routes this module added to the admin API, for the API reference (core/apidocs.js)
+    if (ctx.api && ctx.api.stack) for (const layer of ctx.api.stack.slice(before)) layer.hemwebModule ||= m.id;
   }
 }
 
@@ -132,6 +136,7 @@ function info() {
 // Their routes go through one middleware that sits before the site's pages, so a module can be
 // loaded or replaced without a restart. A replaced module's old routes disappear with its router.
 const runtime = new Map();   // id → express router
+const runtimeApis = new Map();   // id → its admin API router (for the API reference)
 let runtimeCtx = null;
 function attachRuntime(app, ctx) {
   runtimeCtx = ctx;
@@ -164,12 +169,14 @@ function loadRuntime(id) {
   router.use(`/admin/screen/${id}`, gate, screens.outer);
   if (typeof mod.setup === 'function') mod.setup({ ...runtimeCtx, app: router, api, gate, screens: screens.router, module: mod, isEnabled: () => isEnabled(id) });
   runtime.set(id, router);
+  runtimeApis.set(id, api);
   // module: the loaded module itself (not enumerable, so it never ends up in a JSON answer)
   return Object.defineProperty({ id, name: mod.name || id, blocks: Object.keys(mod.blocks || {}), permissions: Object.keys(mod.permissions || {}) }, 'module', { value: mod, enumerable: false, configurable: true });
 }
 function unloadRuntime(id) {
   try { require('../modules/hemweb/apps').stopApp(id); } catch {}
   runtime.delete(id);
+  runtimeApis.delete(id);
   all = list().filter((m) => m.id !== id || m.core);
 }
 
@@ -178,4 +185,6 @@ function runtimeRoute(p) {
   for (const [id, router] of runtime) if (isEnabled(id) && (router.stack || []).some((l) => l.route && [].concat(l.route.path).includes(p))) return id;
   return null;
 }
-module.exports = { list, isEnabled, migrations, registerStatic, setupAll, info, disabledIds, attachRuntime, loadRuntime, unloadRuntime, runtimeRoute };
+// the admin API routers of the modules added at runtime: [{ id, router }]
+const runtimeRouters = () => [...runtimeApis].filter(([id]) => isEnabled(id)).map(([id, router]) => ({ id, router }));
+module.exports = { list, isEnabled, migrations, registerStatic, setupAll, info, disabledIds, attachRuntime, loadRuntime, unloadRuntime, runtimeRoute, runtimeRouters };
