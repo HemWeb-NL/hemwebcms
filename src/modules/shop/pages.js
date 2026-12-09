@@ -58,7 +58,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
         <div data-when-guest>
           <p class="ck-hint">${T('Have an account? Sign in to use your saved addresses and see your orders.')}</p>
           ${socialButtons(social, T, h, '/cart#details')}
-          <form class="ck-signin" data-ck-login novalidate>
+          <form class="ck-signin" data-ck-login data-captcha="login" novalidate>
             <div class="grid2">${field('login_email', T('Email'), 'type="email" autocomplete="email"')}${field('login_password', T('Password'), 'type="password" autocomplete="current-password"')}</div>
             <p class="ck-err" data-err="login"></p>
             <div class="ck-row"><button class="btn btn-ghost-dark btn-sm">${T('Sign in')}</button><a class="small" href="/account?forgot=1">${T('Forgot your password?')}</a></div>
@@ -134,7 +134,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     <section class="ck-step card" data-step="review" hidden aria-labelledby="ck-h-review">
       <h2 id="ck-h-review">${T('Check and pay')}</h2>
       <div class="ck-review" data-review></div>
-      <form class="ck-form" data-form="review" novalidate>
+      <form class="ck-form" data-form="review" data-captcha="checkout" novalidate>
         <label class="ck-field"><span>${T('Note (optional)')}</span><textarea name="note" rows="2" maxlength="1000"></textarea></label>
         ${cfg.accounts ? `<div data-create-account hidden class="ck-create">
           <label class="check"><input type="checkbox" name="create_account"> ${T('Create an account with these details, so you can follow your orders')}</label>
@@ -209,13 +209,13 @@ function signIn({ T, h, social, error, next, names }) {
     <div class="card acct-card">
       <h2>${T('Sign in')}</h2>
       ${socialButtons(social, T, h, next)}
-      <form data-account-form="login" novalidate${names ? ' data-names' : ''}>
+      <form data-captcha="login" data-account-form="login" novalidate${names ? ' data-names' : ''}>
         ${names ? f('email', T('Email or name'), 'type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required') : f('email', T('Email'), 'type="email" autocomplete="email" required')}
         ${f('password', T('Password'), 'type="password" autocomplete="current-password" required')}
         <p class="form-error" data-error hidden></p>
         <div class="ck-row"><button class="btn btn-red">${T('Sign in')}</button><button type="button" class="linklike" data-show-forgot>${T('Forgot your password?')}</button></div>
       </form>
-      <form data-account-form="forgot" hidden novalidate>
+      <form data-captcha="login" data-account-form="forgot" hidden novalidate>
         <p class="note">${T('Enter your email address and we will send you a link to choose a new password.')}</p>
         ${f('email', T('Email'), 'type="email" autocomplete="email" required')}
         <p class="form-error" data-error hidden></p><p class="form-ok" data-ok hidden></p>
@@ -224,7 +224,7 @@ function signIn({ T, h, social, error, next, names }) {
     </div>
     <div class="card acct-card">
       <h2>${T('New here?')}</h2>
-      <form data-account-form="register" novalidate>
+      <form data-captcha="login" data-account-form="register" novalidate>
         ${f('name', T('Name'), 'autocomplete="name" required')}
         ${f('email', T('Email'), 'type="email" autocomplete="email" required')}
         ${f('password', T('Choose a password (at least 8 characters)'), 'type="password" autocomplete="new-password" minlength="8" required')}
@@ -240,7 +240,7 @@ function signIn({ T, h, social, error, next, names }) {
 function reset({ T, h, token }) {
   return `<section class="page-head"><div class="wrap"><h1>${T('Choose a new password')}</h1></div></section>
 <section class="sec"><div class="wrap wrap-narrow acct" data-account-page data-next="/account">
-  <form class="card acct-card" data-account-form="reset" novalidate>
+  <form class="card acct-card" data-captcha="login" data-account-form="reset" novalidate>
     <input type="hidden" name="token" value="${h.esc(token)}">
     <label class="ck-field"><span>${T('New password (at least 8 characters)')}</span><input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
     <p class="form-error" data-error hidden></p>

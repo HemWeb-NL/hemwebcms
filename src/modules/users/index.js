@@ -1,6 +1,7 @@
 'use strict';
 // Authentication, users and roles (RBAC administration).
 const db = require('../../core/db');
+const captcha = require('../../core/captcha');   // Integrations → Captcha: "Signing in to the CMS" (1.15.1)
 const security = require('../../core/security');
 const rbac = require('../../core/rbac');
 
@@ -56,6 +57,7 @@ module.exports = {
     api.get('/auth/params', (req, res) => {
       const login = String(req.query.login || '').trim().slice(0, 254);
       const out = { ...security.clientParams() };
+      if (captcha.needed('admin')) out.captcha = captcha.publicConfig();
       const mods = accountModules();
       if (mods.length) out.usernames = true; // the sign-in field takes a user name too
       if (login) {
@@ -70,6 +72,7 @@ module.exports = {
         const email = String(req.body.email || '').trim().toLowerCase();
         const t1 = security.throttle('ip:' + req.ip, 30), t2 = security.throttle('email:' + email, 8);
         if (t1.blocked || t2.blocked) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
+        { const c = await captcha.check(req, 'admin'); if (!c.ok) return res.status(c.status).json({ error: c.error, captcha: true }); }
         let user = d().prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(email);
         let ok = await security.verifyPassword(req.body.hash, user);
         let method = 'password';
@@ -106,6 +109,7 @@ module.exports = {
         const email = String(req.body.email || '').trim().toLowerCase();
         const t1 = security.throttle('reset-ip:' + req.ip, 10), t2 = security.throttle('reset:' + email, 3);
         if (t1.blocked || t2.blocked) return res.status(429).json({ error: 'Too many requests. Try again in 15 minutes.' });
+        { const c = await captcha.check(req, 'admin'); if (!c.ok) return res.status(c.status).json({ error: c.error, captcha: true }); }
         t1.hit(); t2.hit();
         // the same answer whether or not the address has an account
         const done = () => res.json({ ok: true });

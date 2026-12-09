@@ -197,6 +197,22 @@ module.exports = {
   admin: [],
   audit, report, weekly, parse,
 
+  // Captcha (1.15.1, src/core/captcha.js): its settings on Integrations, the provider's sources in the CSP, and the
+  // script that puts the widget in the forms that ask for it
+  settingsPanels: [require('../../core/captcha').panel],
+  cspExtras(req) {
+    const c = require('../../core/captcha');
+    if (/^\/admin(\/|$)/.test(req.path || '')) return c.needed('admin') ? c.csp() : null;
+    return c.csp();
+  },
+  pageFoot(ctx) {
+    if (ctx.draft || (ctx.req && ctx.req.query && ctx.req.query.cms_theme)) return '';
+    const cfg = require('../../core/captcha').publicConfig();
+    if (!cfg) return '';
+    const attr = JSON.stringify(cfg).replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/</g, '&lt;');
+    return `<script src="/site-assets/captcha.js?v=${encodeURIComponent(config.CMS_VERSION)}" defer data-config='${attr}'></script>`;
+  },
+
   setup({ api }) {
     if (process.env.HEMWEB_AUDIT !== 'off' && process.env.NODE_ENV !== 'test') {
       const hours = Math.max(1, +process.env.HEMWEB_AUDIT_HOURS || 24);

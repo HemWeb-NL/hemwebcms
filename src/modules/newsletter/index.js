@@ -3,6 +3,7 @@
 // email designer (a campaign's design is a mail template with the key campaign_<id>), sent in batches in the
 // background with an unsubscribe link and the List-Unsubscribe headers mail programs show as a button.
 const crypto = require('crypto');
+const captcha = require('../../core/captcha');   // Integrations → Captcha (1.15.1)
 const express = require('express');
 const db = require('../../core/db');
 const config = require('../../core/config');
@@ -181,7 +182,7 @@ const BLOCKS = {
       const lists = dd.choose ? listOptions() : [];
       const id = 'hwn-' + crypto.randomBytes(3).toString('hex');
       const field = (name, label, input) => `<div class="hw-field hw-field--full" data-field="${name}"><label for="${id}-${name}">${label}</label>${input}</div>`;
-      const formHtml = `<form class="hw-form b-news__form" id="${id}" action="/newsletter/subscribe" method="post" data-hw-form novalidate>
+      const formHtml = `<form class="hw-form b-news__form" id="${id}" action="/newsletter/subscribe" method="post" data-hw-form data-captcha="newsletter" novalidate>
     <div class="hw-form__grid">
       ${dd.show_name ? field('name', T('Name'), `<input id="${id}-name" name="name" autocomplete="name">`) : ''}
       ${field('email', T('Email address') + '<span class="hw-req" aria-hidden="true">*</span>', `<input id="${id}-email" type="email" name="email" autocomplete="email" required${dd.layout === 'inline' ? ` placeholder="${h.esc(T('Your email address'))}"` : ''}>`)}
@@ -514,6 +515,7 @@ module.exports = {
         const age = forms().tokenAge(b._t);
         if (b.website_url || age === null) { security.audit('newsletter_spam', { ip: req.ip, reason: b.website_url ? 'honeypot' : 'token' }); return json ? res.json(ok) : page(req, res, T('Thank you'), `<p>${security.esc(ok.message)}</p>`); }
         if (age < 2000) throw err(400, T('That was quick! Please wait a moment and send the form again.'));
+        { const c = await captcha.check(req, 'newsletter'); if (!c.ok) throw err(c.status, c.error); }
         const t = security.throttle('newsletter:' + req.ip, 6, 15 * 60 * 1000);
         if (t.blocked) throw err(429, T('Too many requests. Please try again later.'));
         const fields = {};

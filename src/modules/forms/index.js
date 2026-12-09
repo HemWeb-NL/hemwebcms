@@ -8,6 +8,7 @@ const config = require('../../core/config');
 const rbac = require('../../core/rbac');
 const security = require('../../core/security');
 const ui = require('../../core/ui-i18n');
+const captcha = require('../../core/captcha');   // Integrations → Captcha (1.15.1)
 
 const err = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
 const d = () => db.get();
@@ -282,6 +283,7 @@ module.exports = {
         if (b.website_url || age === null) { security.audit('form_spam', { form: form.key, ip: req.ip, reason: b.website_url ? 'honeypot' : 'token' }); return json ? res.json({ ok: true, message: form.settings.success_message }) : back(`?form_sent=${form.key}`); }
         if (age < 2500) throw err(400, T('That was quick! Please wait a moment and send the form again.'));
         if (age > 24 * 3600 * 1000) throw err(400, T('This page was open for a long time. Reload the page and send the form again.'));
+        { const c = await captcha.check(req, 'forms'); if (!c.ok) throw err(c.status, c.error); }
         const t = security.throttle('form:' + req.ip, 8, 15 * 60 * 1000);
         if (t.blocked) throw err(429, T('You sent several forms in a short time. Please try again in 15 minutes.'));
         const { values, errors } = validate(form, b, lang);

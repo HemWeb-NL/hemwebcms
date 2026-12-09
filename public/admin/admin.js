@@ -591,6 +591,13 @@
       var prov = r[0], params = r[1], form = $('#login-form');
       if (!form) return; // the screen changed in the meantime
       form.hidden = !prov.password;
+      // a captcha on signing in (Integrations → Captcha, 1.15.1): the same script as on the site
+      if (params.captcha) {
+        form.setAttribute('data-captcha', 'admin');
+        if (window.HemwebCaptcha) window.HemwebCaptcha.scan(form);
+        else { var cs = document.createElement('script'); cs.src = '/site-assets/captcha.js'; cs.setAttribute('data-config', JSON.stringify(params.captcha)); document.head.appendChild(cs); }
+      }
+      var capToken = function () { return window.HemwebCaptcha ? window.HemwebCaptcha.token(form) : undefined; };
       var box = $('#providers'), links = prov.links || [];
       if (prov.buttons.length || links.length) {
         // a module's own sign-in page (module.loginLinks) comes first: on such a site that is how most people sign in
@@ -612,7 +619,7 @@
         e.preventDefault();
         var email = $('input[name=email]', form);
         if (!email.value || !email.checkValidity()) { email.focus(); var er = $('#login-err'); er.textContent = 'Enter your email address first, then click "Forgot your password?" again.'; er.hidden = false; return; }
-        App.api('POST', '/auth/forgot', { email: email.value }, { quiet: true }).then(function () {
+        App.api('POST', '/auth/forgot', { email: email.value, captcha: capToken() }, { quiet: true }).then(function () {
           form.innerHTML = '<p>' + esc(App.t('If {} has an account, we sent it an e-mail with a link to choose a new password. The link works for an hour.', email.value)) + '</p><a class="btn" href="#/">Back to sign in</a>';
           $('a', form).addEventListener('click', function (ev) { ev.preventDefault(); showLogin(); });
         }).catch(function (x) { var er = $('#login-err'); er.textContent = x.message; er.hidden = false; });
@@ -627,7 +634,7 @@
         e.preventDefault();
         var err = $('#login-err'); err.hidden = true;
         var fd = new FormData(form), btn = $('button', form);
-        var who = String(fd.get('email') || '').trim(), pw = fd.get('password');
+        var who = String(fd.get('email') || '').trim(), pw = fd.get('password'), cap = capToken();
         if (params.usernames) {
           // the CMS's hash (for an e-mail address) and each module's, for this name; the server tries them in turn
           App.busy(btn, App.api('GET', '/auth/params?login=' + encodeURIComponent(who), undefined, { quiet: true }).then(function (p) {
@@ -635,12 +642,12 @@
             return Promise.all([mine].concat((p.accounts || []).map(function (a) { return HemwebHash(pw, a).then(function (h) { return [a.via, h]; }); })));
           }).then(function (r) {
             var accounts = {}; r.slice(1).forEach(function (x) { accounts[x[0]] = x[1]; });
-            return App.api('POST', '/auth/login', { email: who, hash: r[0], accounts: accounts }, { quiet: true });
+            return App.api('POST', '/auth/login', { email: who, hash: r[0], accounts: accounts, captcha: cap }, { quiet: true });
           }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
           return;
         }
         App.busy(btn, HemwebHash(fd.get('password'), params).then(function (hash) {
-          return App.api('POST', '/auth/login', { email: fd.get('email'), hash: hash }, { quiet: true });
+          return App.api('POST', '/auth/login', { email: fd.get('email'), hash: hash, captcha: cap }, { quiet: true });
         }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
       });
     });

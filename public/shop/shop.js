@@ -232,7 +232,7 @@
       var em = $('[name=login_email]', login).value.trim(), pw = $('[name=login_password]', login).value;
       if (!fieldError(login, 'login_email', EMAIL.test(em) ? '' : T('Enter a valid email address')) || !fieldError(login, 'login_password', pw ? '' : T('Enter your password'))) return firstError(login);
       var b = $('button', login); b.disabled = true;
-      post('/shop-api/account/login', { email: em, password: pw }).then(function (r) {
+      post('/shop-api/account/login', { email: em, password: pw, captcha: window.HemwebCaptcha ? HemwebCaptcha.token(login) : undefined }).then(function (r) {
         me = { name: r.customer.name, email: r.customer.email, phone: r.customer.phone, addresses: r.customer.addresses };
         st.details.email = me.email; if (!st.details.name) st.details.name = me.name;
         if (me.addresses[0] && !st.address.street) st.address = me.addresses[0];
@@ -565,10 +565,11 @@
         (!idc || fieldError(rform, 'id_check', idc.checked ? '' : T('Confirm that you will show your ID at delivery')));
       if (!ok) return firstError(rform);
       var b = $('[data-pay]', rform), label = b.textContent; b.disabled = true; b.textContent = T('Please wait…');
+      var captchaToken = window.HemwebCaptcha ? HemwebCaptcha.token(rform) : undefined;   // read now: the widget resets after a send
       var customer = Object.assign({}, st.details, st.delivery === 'ship' ? st.address : {});
       var pt = st.delivery === 'point' && st.point ? { id: st.point.id, postal_code: st.point.postal_code, number: st.point.number, country: st.point.country } : undefined;
       post('/shop-api/checkout', { items: read(), customer: customer, delivery: st.delivery, point: pt, provider: (provider() || {}).id, note: st.note || '', when: wbox && st.when ? st.when : undefined, terms: terms ? terms.checked : undefined,
-        create_account: create, password: pw || undefined, marketing: create && $('[name=marketing]', rform).checked, id_check: idc ? idc.checked : undefined })
+        create_account: create, password: pw || undefined, marketing: create && $('[name=marketing]', rform).checked, id_check: idc ? idc.checked : undefined, captcha: captchaToken })
         .then(function (r) { location.href = r.redirect || r.checkoutUrl || r.orderUrl; })
         .catch(function (err) {
           errEl.textContent = err.message; errEl.hidden = false; b.disabled = false; b.textContent = label;

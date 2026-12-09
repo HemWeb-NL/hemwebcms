@@ -3,6 +3,7 @@
 // Mollie, Stripe, PayPal, Skrill or bank transfer (./payments), and shipping labels, track & trace and pick-up points
 // through Sendcloud, MyParcel, PostNL or DHL (./shipping, ./shipments.js).
 const crypto = require('crypto');
+const captcha = require('../../core/captcha');   // Integrations → Captcha (1.15.1)
 const express = require('express');
 const blocks = require('../../core/blocks');
 const db = require('../../core/db');
@@ -1089,6 +1090,7 @@ module.exports = {
 
     shopApi.post('/checkout', async (req, res, next) => {
       try {
+        { const c = await captcha.check(req, 'checkout'); if (!c.ok) throw err(c.status, c.error); }
         const s = settings();
         if (!s.checkout_enabled) throw err(503, 'Checkout is closed at the moment');
         const win = orderWindow(s);
@@ -1221,6 +1223,7 @@ module.exports = {
     shopApi.get('/account', needAccounts, (req, res) => res.json(meJson(req)));
     shopApi.post('/account/login', needAccounts, async (req, res, next) => {
       try {
+        { const c = await captcha.check(req, 'login'); if (!c.ok) throw err(c.status, c.error); }
         const login = String(req.body.email || '').trim();
         const t = security.throttle('shoplogin:' + req.ip + ':' + login.toLowerCase(), 8), t2 = security.throttle('shoplogin-ip:' + req.ip, 30);
         if (t.blocked || t2.blocked) throw err(429, 'Too many attempts. Wait a few minutes or ask for a new password.');
@@ -1239,6 +1242,7 @@ module.exports = {
     });
     shopApi.post('/account/register', needAccounts, async (req, res, next) => {
       try {
+        { const c = await captcha.check(req, 'login'); if (!c.ok) throw err(c.status, c.error); }
         const t = security.throttle('shopregister:' + req.ip, 10, 60 * 60 * 1000);
         if (t.blocked) throw err(429, 'Too many new accounts from this address. Please try again later.');
         t.hit();
@@ -1252,6 +1256,7 @@ module.exports = {
     shopApi.post('/account/logout', (req, res) => { customers.signOut(req, res); res.json({ ok: true }); });
     shopApi.post('/account/forgot', needAccounts, async (req, res, next) => {
       try {
+        { const c = await captcha.check(req, 'login'); if (!c.ok) throw err(c.status, c.error); }
         const email = String(req.body.email || '').trim().toLowerCase();
         const t = security.throttle('shopforgot:' + req.ip, 6);
         if (t.blocked) throw err(429, 'Too many requests. Please try again later.');
@@ -1266,6 +1271,7 @@ module.exports = {
     });
     shopApi.post('/account/reset', needAccounts, async (req, res, next) => {
       try {
+        { const c = await captcha.check(req, 'login'); if (!c.ok) throw err(c.status, c.error); }
         const p = await customers.hash(req.body.password); // checks the length before the link is used up
         const c = customers.useToken(req.body.token, 'reset');
         if (!c) throw err(400, 'This link has expired or was used already. Ask for a new one.');
