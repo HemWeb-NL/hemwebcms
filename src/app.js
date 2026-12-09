@@ -139,11 +139,13 @@ function createApp() {
   app.use('/admin/assets', (req, res, next) => (req.query.v ? adminStatic : adminFresh)(req, res, next));
   app.use('/shop-assets', express.static(path.join(pub, 'shop'), longCache));
   app.use('/site-assets', express.static(path.join(pub, 'site'), longCache));
-  // a module's own files (module.assetsDir): its admin scripts and styles, images, …
+  // a module's own files (module.assetsDir): its admin scripts and styles, images, …; kept for a week only when the
+  // address names a version (?v=), like the admin's: a module's browser script imports its other files by plain
+  // addresses, and those were kept for a week after an update (9 Dec 2026), so without ?v= the browser asks every time
   app.use('/module-assets/:id', (req, res, next) => {
     const m = modules.list().find((x) => x.id === req.params.id && x.assetsDir);
     if (!m || !modules.isEnabled(m.id)) return next();
-    express.static(m.assetsDir, longCache)(req, res, next);
+    express.static(m.assetsDir, req.query.v ? longCache : { maxAge: 0, index: false })(req, res, next);
   });
   app.use('/theme/:id', (req, res, next) => {
     const t = themes.load(String(req.params.id).replace(/[^a-z0-9_-]/gi, ''));
