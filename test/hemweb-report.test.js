@@ -8,20 +8,20 @@ const http = require('http');
 const { startServer, client, wait } = require('./helpers');
 
 function mockHemweb(token) {
-  const reports = [], results = {}, queue = [];
+  const reports = [], results = {}, queue = [], systems = [];
   const server = http.createServer((req, res) => {
     let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
       res.setHeader('content-type', 'application/json');
       if (req.headers.authorization !== 'Bearer ' + token) { res.statusCode = 401; return res.end('{"ok":false}'); }
       const body = b ? JSON.parse(b) : {};
       if (req.url === '/api/cms/report') { reports.push(body); return res.end('{"ok":true}'); }
-      if (req.url === '/api/cms/commands') return res.end(JSON.stringify({ commands: queue.splice(0) }));
+      if (req.url === '/api/cms/commands') { if (req.headers['x-hemweb-system']) systems.push(JSON.parse(req.headers['x-hemweb-system'])); return res.end(JSON.stringify({ commands: queue.splice(0) })); }
       const m = /^\/api\/cms\/commands\/([\w-]+)$/.exec(req.url);
       if (m) { results[m[1]] = body; return res.end('{"ok":true}'); }
       res.statusCode = 404; res.end('{}');
     });
   });
-  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, reports, results, queue, url: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, reports, results, queue, systems, url: `http://127.0.0.1:${server.address().port}` })));
 }
 const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await wait(100); } throw new Error('timed out'); };
 
@@ -36,6 +36,13 @@ test('HemWeb reports: tests and security sent, commands run, maintenance key ope
     assert.ok(r.security && Array.isArray(r.security.checks) && r.security.checks.length, 'the security checks');
     assert.ok(r.tests && ['none', 'pass', 'warn', 'fail'].includes(r.tests.status));
     assert.equal(r.maintenance, true);
+
+    // every ask for commands says what the server is doing (1.15.1): processor, memory, disk, uptime
+    const sys = await until(() => hw.systems.find((x) => x.cpu != null));
+    assert.ok(sys.cpu >= 0 && sys.cpu <= 100); assert.ok(sys.cores >= 1);
+    assert.ok(sys.mem.total > 0 && sys.mem.used > 0 && sys.mem.used <= sys.mem.total);
+    if (sys.disk) assert.ok(sys.disk.total > 0 && sys.disk.used <= sys.disk.total);
+    assert.ok(sys.uptime > 0);
 
     // a test run shows up in the next report
     const admin = client(srv.base); await admin.login();

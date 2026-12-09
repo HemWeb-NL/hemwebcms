@@ -9,6 +9,8 @@
  *              { site, versions, tests: the newest run of every suite with its problems, security: the checks and every
  *                vulnerable package, updates: a newer CMS? }
  *   commands   GET  <HEMWEB_URL>/api/cms/commands  every minute → { commands: [{ id, type }] }
+ *              with the X-HemWeb-System header: what the server is doing (processor %, memory and disk used and total
+ *              in bytes, uptime, load), for the server page in My HemWeb (1.15.1)
  *                report      a report right away
  *                run-tests   the full test suite (every suite after the other); { wait: true }: answers when it is done,
  *                            with the results (HemWeb's test gate before promoting or publishing)
@@ -29,6 +31,8 @@
  * Every command is written to the security log (hemweb_command).
  */
 const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
 const db = require('../../core/db');
 const config = require('../../core/config');
 const internal = require('../../core/internal');
@@ -136,10 +140,38 @@ function build() {
   };
 }
 
+// ------------------------------------------------------------------ the server's processor, memory and disk
+// processor: the share of time the cores were busy since the last poll; memory: MemAvailable on Linux (what programs
+// can still get, not counting the file cache), free memory elsewhere; disk: the system disk (/ or C:\)
+let lastCpu = null;
+function cpuTimes() {
+  let busy = 0, idle = 0;
+  for (const c of os.cpus()) for (const [k, v] of Object.entries(c.times)) { if (k === 'idle') idle += v; else busy += v; }
+  return { busy, idle };
+}
+function systemPart() {
+  const now = cpuTimes();
+  let cpu = null;
+  if (lastCpu) { const b = now.busy - lastCpu.busy, i = now.idle - lastCpu.idle; if (b + i > 0) cpu = Math.round((b / (b + i)) * 1000) / 10; }
+  lastCpu = now;
+  let total = os.totalmem(), avail = os.freemem();
+  try {
+    const m = fs.readFileSync('/proc/meminfo', 'utf8');
+    const kb = (k) => Number((new RegExp('^' + k + ':\\s+(\\d+)', 'm').exec(m) || [])[1]) * 1024;
+    if (kb('MemTotal')) { total = kb('MemTotal'); avail = kb('MemAvailable') || avail; }
+  } catch { /* not Linux */ }
+  let disk = null;
+  try {
+    const s = fs.statfsSync(process.platform === 'win32' ? (process.env.SystemDrive || 'C:') + '\\' : '/');
+    disk = { total: s.blocks * s.bsize, used: (s.blocks - s.bfree) * s.bsize };
+  } catch { /* not available */ }
+  return { cpu, cores: os.cpus().length, mem: { total, used: Math.max(0, total - avail) }, disk, uptime: Math.round(os.uptime()), load: process.platform === 'win32' ? null : os.loadavg().map((x) => Math.round(x * 100) / 100) };
+}
+
 // ------------------------------------------------------------------ talking to HemWeb
-async function call(method, pathname, body) {
+async function call(method, pathname, body, extra = {}) {
   const r = await fetch(env().url + pathname, {
-    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().token}`, 'User-Agent': `HemwebCMS/${config.CMS_VERSION}` },
+    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env().token}`, 'User-Agent': `HemwebCMS/${config.CMS_VERSION}`, ...extra },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(30e3),
   });
   const j = await r.json().catch(() => ({}));
@@ -220,7 +252,8 @@ async function poll() {
   if (!enabled() || polling) return;
   polling = true;
   try {
-    const j = await call('GET', '/api/cms/commands');
+    let sys = ''; try { sys = JSON.stringify(systemPart()); } catch { /* skip */ }
+    const j = await call('GET', '/api/cms/commands', undefined, sys ? { 'X-HemWeb-System': sys } : {});
     for (const c of (Array.isArray(j.commands) ? j.commands : []).slice(0, 10)) {
       const id = String(c.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64), run = COMMANDS[c.type];
       if (!id) continue;
@@ -266,4 +299,4 @@ function tools(tool) {
   scoped('maintenance_job', 'The current or last maintenance job (package fixes, rebuilds): state, step, result and the end of its log.', {}, null, async () => api('GET', '/security/maintenance/job'));
 }
 
-module.exports = { enabled, maintenanceAllowed, build, send, poll, start, tools, state };
+module.exports = { enabled, maintenanceAllowed, build, send, poll, start, tools, state, systemPart };
