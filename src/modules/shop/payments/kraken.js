@@ -420,7 +420,14 @@ function notifyOwner(rec, kind, text) {
 }
 const STEP_TEXT = { awaiting: 'waiting for the crypto payment', confirming: 'the crypto payment was seen, waiting for the network', underpaid: 'not enough crypto received yet', credited: 'the crypto is in at Kraken', selling: 'selling the crypto for euros', sold: 'sold, waiting until the euros can be withdrawn', withdrawing: 'the euros are on their way to the bank account', attention: 'the withdrawal failed: see the notifications', paid: 'the withdrawal went out: paid', expired: 'no crypto payment arrived: expired' };
 
-// one engine per mode and set of keys (live: the real Kraken; test: simulated, with Kraken's real public data)
+// the Kraken client of a mode: live the real one with the keys; test a simulated one with Kraken's real public data
+// (its deposits, orders and withdrawals kept in the setting 'shop_kraken_sim'). hemweb.nl makes its own engine on it.
+function clientFor(cfg, mode) {
+  const live = mode === 'live';
+  const real = createKraken({ key: live ? cfg.api_key : '', secret: live ? cfg.api_secret : '' });
+  return live ? real : createFakeKraken(real, { load: () => db.getSetting(SIM, null), save: (s) => db.setSetting(SIM, s) });
+}
+// one engine per mode and set of keys
 const engines = new Map();
 const SCALE = () => (process.env.HEMWEB_KRAKEN_CACHE_SCALE !== undefined ? Number(process.env.HEMWEB_KRAKEN_CACHE_SCALE) : 1);
 function engineFor(cfg, mode) {
@@ -429,8 +436,7 @@ function engineFor(cfg, mode) {
   const k = `${mode}:${sig}`;
   if (engines.has(k)) { const e = engines.get(k); e.cfgRef.cfg = cfg; return e; }
   const cfgRef = { cfg };
-  const real = createKraken({ key: live ? cfg.api_key : '', secret: live ? cfg.api_secret : '' });
-  const kraken = live ? real : createFakeKraken(real, { load: () => db.getSetting(SIM, null), save: (s) => db.setSetting(SIM, s) });
+  const kraken = clientFor(cfg, mode);
   const e = createCryptoPay({
     kraken, store, live, log: (m) => console.warn(m), scale: SCALE(),
     conf: () => ({ coins: coinsOf(cfgRef.cfg), surcharge: num(cfgRef.cfg.surcharge === '' ? 10 : cfgRef.cfg.surcharge), minutes: cfgRef.cfg.minutes, withdrawKey: cfgRef.cfg.withdraw_key || (live ? '' : 'Test bank account') }),
@@ -480,7 +486,7 @@ module.exports = {
     { name: 'surcharge', label: 'Surcharge (%)', default: '10', hint: 'On top of the order amount, besides Kraken’s fees.', check: (v) => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 50 ? null : 'the surcharge is between 0 and 50%'; } },
     { name: 'minutes', label: 'Price holds (minutes)', default: '30', check: (v) => { const n = Number(v); return Number.isInteger(n) && n >= 10 && n <= 180 ? null : 'between 10 and 180 minutes'; } },
   ],
-  COINS, createCryptoPay, engineFor, store,
+  COINS, createCryptoPay, engineFor, clientFor, liveReady, store,
 
   // test mode: always (simulated); live: the API key, the private key and the withdrawal key, and Kraken not known to be down
   ready(cfg) {
@@ -530,6 +536,14 @@ module.exports = {
         .map(([id, c]) => ({ id, name: c.name, symbol: c.symbol, network: c.network }));
     }
     return v;
+  },
+  // the box of the order page for another page (hemweb.nl's order status), in the page's language; payUrl and
+  // statusUrl: that site's own addresses for the actions and the status ({ status, payment })
+  renderBox(v, { lang = 'en', token = '', payUrl = '', statusUrl = '', currency = 'EUR' } = {}) {
+    const ui = require('../../../core/ui-i18n'), h = require('../../../core/blocks').helpers;
+    const T = (x, ...a) => ui.t(lang, x, ...a);
+    const html = require('../pages').cryptoBox(v, { T, h, o: { token, currency } });
+    return payUrl ? html.replace('<div class="card bank-box crypto-box"', `<div class="card bank-box crypto-box" data-pay-url="${h.esc(payUrl)}" data-status-url="${h.esc(statusUrl)}"`) : html;
   },
   // the customer on the order page: { action: 'coin', coin } | { action: 'requote' } | { action: 'wallet', tx } | { action: 'simulate' } (test mode)
   async action(order, cfg, body) {

@@ -13,9 +13,12 @@
     'You cancelled it in your wallet.': 'Je hebt het geannuleerd in je wallet.', 'Pay with {}': 'Betalen met {}', 'Waiting for your wallet…': 'Wachten op je wallet…',
   };
   var T = function (s, a) { var t = (NL && D[s]) || s; return a === undefined ? t : t.replace('{}', a); };
+  // the webshop's own addresses, or a site's own (hemweb.nl: data-pay-url, data-status-url)
   var token = box.getAttribute('data-crypto'), state = box.getAttribute('data-state');
+  var payUrl = box.getAttribute('data-pay-url') || '/shop-api/order/' + encodeURIComponent(token) + '/pay';
+  var statusUrl = box.getAttribute('data-status-url') || '/shop-api/order/' + encodeURIComponent(token) + '/status';
   function post(body) {
-    return fetch('/shop-api/order/' + encodeURIComponent(token) + '/pay', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
+    return fetch(payUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || T('Something went wrong')); return j; }); });
   }
   function fail(e) { var el = box.querySelector('[data-wallet-error]') || box.appendChild(Object.assign(document.createElement('p'), { className: 'form-error' })); el.hidden = false; el.textContent = e.message || String(e); }
@@ -40,6 +43,7 @@
   var exp = box.querySelector('[data-expires]');
   if (exp) {
     var until = Date.parse(exp.getAttribute('data-expires')), base = exp.textContent;
+    try { base = new Date(until).toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' }); } catch (e) { /* the server's UTC time */ }
     var tickClock = function () {
       var s = Math.round((until - Date.now()) / 1000);
       if (s <= 0) { exp.textContent = base + ' (' + T('expired') + ')'; setTimeout(function () { location.reload(); }, 1500); return; }
@@ -55,7 +59,7 @@
     var wait = Date.now() - started < 10 * 60e3 ? 8000 : 30000;
     setTimeout(function () {
       if (document.hidden) return poll();
-      fetch('/shop-api/order/' + encodeURIComponent(token) + '/status', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+      fetch(statusUrl, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         var now = j.payment ? j.payment.status + (j.payment.expired ? '-expired' : '') : null;
         if (j.status && j.status !== 'pending_payment') return location.reload();
         if (now && now !== state && !(state === 'awaiting' && now === 'awaiting-expired' && exp)) return location.reload();

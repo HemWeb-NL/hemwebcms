@@ -359,4 +359,4 @@ function account({ data, T, h, s, countries, lang }) {
 </div></section>`;
 }
 
-module.exports = { checkout, order, signIn, reset, account, ICON };
+module.exports = { checkout, order, signIn, reset, account, cryptoBox, ICON };
