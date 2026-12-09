@@ -21,6 +21,8 @@
  *                        It returns { info, instructions, images: [{ mediaType, data (base64) }] } or nothing.
  *                        `info` is more site data; `instructions` are the site's own rules for the AI (from its code,
  *                        never from a visitor); images go with the visitor's last message (Claude and ChatGPT see them).
+ *   supportVisitor(req), supportEscalate(job)  a signed-in customer of the site: the chat can become a ticket in
+ *                        their account (see "the visitor's own account" below; the AI ends with [[TICKET: subject]])
  *   AI only              (setting "handover" off) visitors cannot ask for a person in the chat: no button for it, the AI
  *                        never hands over, and points to the contact options in the site's information instead.
  *   own chat buttons     an element with data-hw-chat-open on the page opens the chat (the round button then stays
@@ -253,11 +255,58 @@ async function aiReply(lang, history, pageInfo, t = null) {
     .map((m) => ({ role: m.role === 'visitor' ? 'user' : 'assistant', content: String(m.text || '').slice(0, 4000) }));
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return { offline: true };
-  const extra = await moduleContext({ lang, page: (pageInfo && pageInfo.path) || '', context: t ? String(t.context || '') : '', thread: t ? t.id : 0,
+  const extra = await moduleContext({ lang, page: (pageInfo && pageInfo.path) || '', context: t ? String(t.context || '') : '', thread: t ? t.id : 0, visitor: visitorOf(t),
     history: msgs.map((m) => ({ role: m.role === 'user' ? 'visitor' : 'ai', text: m.content })) });
   if (s.provider === 'anthropic') { const k = keyFor('anthropic', s); if (!k) return { offline: true }; return { reply: await callAnthropic(k, s.model, systemPrompt(lang, await siteDigest(lang), extra), withImages(msgs, extra.images, 'anthropic')) }; }
   if (s.provider === 'openai') { const k = keyFor('openai', s); if (!k) return { offline: true }; return { reply: await callOpenAI(k, s.model, systemPrompt(lang, await siteDigest(lang), extra), withImages(msgs, extra.images, 'openai')) }; }
   return callBridge(lang, msgs, pageInfo, extra);
+}
+
+// ------------------------------------------------------------------ the visitor's own account on the site (9 Dec 2026)
+// A site module may know who a visitor is (signed in to the site's own customer accounts) and turn an escalation into
+// a ticket in that account:
+//   supportVisitor(req)      → an opaque reference for the visitor (or nothing); asked with every visitor request
+//   supportEscalate(job)     job = { thread, visitor, subject, transcript, lang, ticket, reason }; makes a ticket (or adds
+//                            to `ticket`, the one it made earlier in this chat) → { ok, ticket, message }; message is
+//                            shown in the chat
+// supportContext gets job.visitor too, so the module can tell the AI who it is talking to. For a known visitor the AI
+// may end an answer with [[TICKET: subject]]: the chat then becomes a ticket.
+const visitors = new Map();      // thread id -> { ref, at }
+const ticketsOf = new Map();     // thread id -> the module's ticket reference
+function siteModules(fn) {
+  try { const m = require('../../core/modules'); return m.list().filter((x) => typeof x[fn] === 'function' && m.isEnabled(x.id)); } catch { return []; }
+}
+async function rememberVisitor(t, req) {
+  if (!t) return null;
+  for (const mod of siteModules('supportVisitor')) {
+    try {
+      const ref = await Promise.race([Promise.resolve(mod.supportVisitor(req)), new Promise((res) => setTimeout(() => res(null), 2000).unref?.())]);
+      if (ref) { const v = { ref: String(ref).slice(0, 200), at: Date.now() }; visitors.set(t.id, v); return v.ref; }
+    } catch (e) { console.warn(`[support] ${mod.id} visitor: ${e.message}`); }
+  }
+  visitors.delete(t.id);
+  return null;
+}
+const visitorOf = (t) => (t && visitors.get(t.id)?.ref) || null;
+// the chat as text, for the ticket
+const transcriptOf = (t) => msgsOf(t.id).slice(-30).filter((m) => m.role !== 'system')
+  .map((m) => `${m.role === 'visitor' ? 'Visitor' : m.role === 'ai' ? 'Assistant' : (m.author || 'HemWeb')}: ${String(m.text || '').slice(0, 2000)}`).join('\n\n');
+// a ticket for a known visitor; true when a module made (or added to) one
+async function ticketFor(t, { subject = '', reason = '' } = {}) {
+  const ref = visitorOf(t);
+  if (!ref) return false;
+  for (const mod of siteModules('supportEscalate')) {
+    try {
+      const r = await Promise.race([Promise.resolve(mod.supportEscalate({ thread: t.id, visitor: ref, subject: String(subject || '').slice(0, 160), transcript: transcriptOf(t), lang: t.lang || i18n.defaultLang(), ticket: ticketsOf.get(t.id) || null, reason })),
+        new Promise((res) => setTimeout(() => res(null), 10000).unref?.())]);
+      if (r && r.ok) {
+        if (r.ticket) ticketsOf.set(t.id, String(r.ticket));
+        if (r.message) addMsg(t.id, 'system', String(r.message).slice(0, 1000));
+        return true;
+      }
+    } catch (e) { console.warn(`[support] ${mod.id} ticket: ${e.message}`); }
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ threads + messages
@@ -329,6 +378,7 @@ function escalateThread(t, reason) {
   notifyAgents(t, T('', 'A visitor wants to talk to a person'), reason, { email: true });
 }
 const PERSON = /\s*\[\[PERSON\]\]\s*/g;
+const TICKET = /\s*\[\[TICKET(?::\s*([^\]\n]{0,160}))?\]\]\s*/;
 async function answerWithAi(t) {
   typingNow.add(t.id);
   try {
@@ -344,7 +394,13 @@ async function answerWithAi(t) {
       return;
     }
     const wantsPerson = PERSON.test(r.reply); PERSON.lastIndex = 0;
-    addMsg(t.id, 'ai', r.reply.replace(PERSON, ' ').trim());
+    const tk = TICKET.exec(r.reply);
+    addMsg(t.id, 'ai', r.reply.replace(PERSON, ' ').replace(TICKET, ' ').trim());
+    // a signed-in customer: the AI makes a ticket of it ([[TICKET: subject]]), and asking for a person makes one too
+    if (tk || wantsPerson) {
+      const made = await ticketFor(now, { subject: tk ? (tk[1] || '').trim() : '', reason: tk ? 'ticket' : 'person' });
+      if (tk && !made && now.status === 'ai' && handover()) escalateThread(now, lastVisitorText(now));
+    }
     if (wantsPerson && now.status === 'ai' && handover()) escalateThread(now, lastVisitorText(now));
   } catch (e) {
     console.warn('[support] AI failed:', e.message);
@@ -475,6 +531,7 @@ module.exports = {
       const context = typeof req.body?.context === 'string' ? req.body.context.slice(0, MAX_CONTEXT) : '';
       const tok = token();
       const id = d().prepare("INSERT INTO support_threads (token, status, lang, page, context) VALUES (?, 'ai', ?, ?, ?)").run(tok, lang, page, context).lastInsertRowid;
+      rememberVisitor({ id }, req).catch(() => {});
       res.json({ thread: id, token: tok, greeting: greetingFor(lang), online: visibleOnline() });
     });
 
@@ -493,6 +550,7 @@ module.exports = {
       const said = guessLang(text, langs) || (first && langs.includes(req.body?.lang) && !guessLang(text, langs.concat(Object.keys(WORDS))) ? req.body.lang : null);
       if (said && said !== t.lang) { d().prepare('UPDATE support_threads SET lang = ? WHERE id = ?').run(said, t.id); t.lang = said; }
       const m = addMsg(t.id, 'visitor', text);
+      await rememberVisitor(t, req).catch(() => null);
       const s = settings();
       // a person has joined (replied): from now on they answer, the AI stays quiet
       if (t.status === 'open') {
@@ -520,7 +578,7 @@ module.exports = {
       res.json({ status: t.status, online: visibleOnline(), typing: typingNow.has(t.id), hasEmail: !!t.email, messages: msgsOf(t.id, req.query.after).map(publicMsg) });
     });
 
-    pub.post('/escalate', (req, res) => {
+    pub.post('/escalate', async (req, res) => {
       const t = thread(req.body?.thread);
       if (!ok(t, req.body?.token)) return res.status(403).json({ error: 'no' });
       if (!handover()) return res.status(404).json({ error: 'ai only' });   // the AI only: no person in this chat
@@ -533,7 +591,12 @@ module.exports = {
         addMsg(t.id, 'system', T(t.lang, 'Thanks, we\u2019ll reply to {}.').replace('{}', email));
         lastNotified.delete(t.id);
         notifyAgents(t, T('', 'A visitor wants to talk to a person'), lastVisitorText(t), { email: true });
-      } else if (t.status === 'ai') escalateThread(t, lastVisitorText(t));
+      } else {
+        // a signed-in customer who asks for a person gets a ticket too, so nothing is lost when no one is online
+        await rememberVisitor(t, req).catch(() => null);
+        await ticketFor(t, { reason: 'person' }).catch(() => false);
+        if (t.status === 'ai') escalateThread(t, lastVisitorText(t));
+      }
       res.json({ ok: true, status: t.status === 'ai' ? 'escalated' : t.status, online: visibleOnline(), hasEmail: !!t.email });
     });
 
