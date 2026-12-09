@@ -154,6 +154,16 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   assert.equal(r.json.shown, 1, r.text); assert.equal(r.json.added, 0);
   assert.ok((await prods()).find((p) => p.id === mugLink.product_id).active);
 
+  // before payment: the store's countries and its own shipping rates for the address
+  assert.equal((await admin.put('/admin/api/shop/settings', { countries: 'NL,BE,DE,FR' })).status, 200);
+  const shopper = client(srv.base);
+  let co = await shopper.post('/shop-api/checkout', { items: [{ id: small.product_id, qty: 1 }], customer: { ...customer, street: '1 Rue de Rivoli', postal_code: '75001', city: 'Paris', country: 'FR' }, provider: 'bank' });
+  assert.equal(co.status, 400, co.text); assert.match(co.json.error, /cannot be shipped to this country/);
+  co = await shopper.post('/shop-api/checkout', { items: [{ id: small.product_id, qty: 1 }], customer: { ...customer, postal_code: '9999 ZZ' }, provider: 'bank' });
+  assert.equal(co.status, 400, co.text); assert.match(co.json.error, /postal code is not valid/);
+  const rateCall = dm.calls.filter((c) => c.path.endsWith('/cart/shipping_rates.json')).at(-1);
+  assert.equal(rateCall.query['shipping_address[country]'], 'Netherlands');
+  assert.deepEqual(dm.calls.filter((c) => c.path.endsWith('/cart/add.js')).at(-1).json.items, [{ id: 101, quantity: 1 }]);
   // without a token: an order by hand with the store's cart link
   const buy = async () => {
     await client(srv.base).post('/shop-api/checkout', { items: [{ id: small.product_id, qty: 2 }], customer, provider: 'bank' });

@@ -382,6 +382,10 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
       createdAt: p.createdAt, deadline: new Date(dl).toISOString(), timed: ['choose', 'awaiting'].includes(p.status) && !p.received,
       expired: p.status === 'expired' || (['choose', 'awaiting'].includes(p.status) && !p.received && Date.now() > dl),
       received: p.received ? String(p.received) : null, left, wallet: q && c ? walletInfo(p, c, q) : null, txid: p.walletTx || null,
+      // what the customer's wallet adds on top when sending (to the network, not to the shop): an estimate
+      networkFee: q && c ? require('./network-fee').estimate({ ...c, network: p.network || c.network }) : null,
+      // what a wallet app scans (live only: a test payment's address is not real): the payment link with the amount, or the address
+      qr: p.mode === 'live' && q && c && p.address ? ((walletInfo(p, c, q) || {}).link || p.address) : null,
       processing: ['credited', 'selling', 'sold', 'withdrawing', 'attention'].includes(p.status),
     };
   }

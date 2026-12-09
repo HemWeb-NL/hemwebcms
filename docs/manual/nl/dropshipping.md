@@ -25,6 +25,8 @@ Vink **Import new products by themselves** aan om de hele winkel in je shop te h
 
 Vraag voor bestellingen de eigenaar van de winkel om een **Admin API-toegangstoken** (een eigen app in Shopify met de rechten `read_products`, `write_draft_orders` en `read_orders`). De producten worden dan ook daarmee gelezen, zodat ze beschikbaar blijven als de winkel zijn eigen shop sluit. Daarmee wordt een betaalde bestelling een conceptbestelling in die winkel met het adres van je klant, die je hier bevestigt (of **Automatisch**: meteen bevestigd, betaling openstaand, die je met de eigenaar verrekent). Zonder token staat de bestelling er met een winkelwagenlink van de winkel en het adres, en bestel je hem daar zelf.
 
+Voordat een klant betaalt, wordt de winkel gevraagd of hij naar het adres verzendt: zijn lijst met landen, en zijn eigen verzendtarieven voor dat adres. Kan hij daar niet heen verzenden, dan zegt het afrekenen dat en wordt er geen bestelling gemaakt. Zet de landen van je winkel (Winkel → Instellingen) op de landen waar de winkel naartoe verzendt, en je verzendkosten op minstens wat de winkel jou rekent.
+
 Verkoop een winkel alleen door met toestemming van de eigenaar. Jij verkoopt aan je klant, dus retouren binnen de bedenktijd van 14 dagen en de garantie zijn jouw verantwoordelijkheid.
 
 ## Bestellingen

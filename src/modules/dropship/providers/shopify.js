@@ -9,11 +9,28 @@
 //   order with payment pending (automatic), which the owner then ships;
 // - without a token: the order is listed here with a cart link of that store and the address to fill in (by hand).
 // The store's own prices are the cost; the shop price adds the margin and VAT from the dropshipping settings.
-const { request, list, text, httpsUrl, SupplierError } = require('./common');
+const { request, mockUrl, list, text, httpsUrl, SupplierError } = require('./common');
 
 const NAME = 'Shopify';
 const API = '2024-10';
 const PAGE = 250;
+
+// the store's public feed is rate limited: a short pause between calls, and a few tries when it says "too many requests"
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let lastCall = 0;
+async function pub(url, opts) {
+  const test = process.env.NODE_ENV === 'test';
+  for (let i = 0; ; i++) {
+    const wait = lastCall + 700 - Date.now();
+    if (wait > 0 && !test) await sleep(wait);
+    lastCall = Date.now();
+    try { return await request(NAME, url, opts); }
+    catch (e) {
+      if (i < 3 && (e.status === 429 || /too many requests/i.test(e.message))) { await sleep(test ? 5 : 4000 * (i + 1)); continue; }
+      throw e;
+    }
+  }
+}
 
 const base = (cfg) => {
   let u = String(cfg.store_url || '').trim();
@@ -28,7 +45,7 @@ const metas = new Map();
 async function meta(cfg) {
   const b = base(cfg), hit = metas.get(b);
   if (hit && Date.now() - hit.at < 3600e3) return hit.m;
-  const m = await request(NAME, b + '/meta.json');
+  const m = await pub(b + '/meta.json');
   if (!m || typeof m !== 'object') throw new SupplierError(`${NAME}: ${b} does not look like a Shopify store`, 502);
   metas.set(b, { at: Date.now(), m });
   return m;
@@ -68,7 +85,7 @@ async function adminAll(cfg) {
 // one page of the catalogue: the Admin API with a token, else the store's public feed
 async function page(cfg, n) {
   if (cfg.admin_token) return (await adminAll(cfg)).slice((n - 1) * PAGE, n * PAGE);
-  const r = await request(NAME, base(cfg) + '/products.json', { query: { limit: PAGE, page: n } });
+  const r = await pub(base(cfg) + '/products.json', { query: { limit: PAGE, page: n } });
   return list(r && r.products);
 }
 const variantName = (v) => (/^default title$/i.test(String(v.title || '')) ? '' : text(v.title, 150));
@@ -123,7 +140,7 @@ module.exports = {
       return { id: String(p.handle), title: text(p.title, 150), description: String(p.body_html || ''), images: [...new Set(list(p.images).map((i) => httpsUrl(i.src)).filter(Boolean))].slice(0, 10), currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(p.handle)}`, variants };
     }
     let r;
-    try { r = await request(NAME, `${base(cfg)}/products/${encodeURIComponent(handle)}.js`); }
+    try { r = await pub(`${base(cfg)}/products/${encodeURIComponent(handle)}.js`); }
     catch (e) { if (e.status === 404) throw new SupplierError(`${NAME}: product ${id} not found`, 404); throw e; }
     if (!r || !r.id) throw new SupplierError(`${NAME}: product ${id} not found`, 404);
     // the .js feed gives prices in cents and whether a variant is in stock
@@ -131,6 +148,42 @@ module.exports = {
       stock: v.available === false ? 0 : null, image: httpsUrl(v.featured_image && v.featured_image.src) }));
     const images = [...new Set(list(r.images).map(httpsUrl).filter(Boolean))].slice(0, 10);
     return { id: String(r.handle || handle), title: text(r.title, 150), description: String(r.description || ''), images, currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(r.handle || handle)}`, variants };
+  },
+
+  // before payment: does the store ship to this address? Its countries (meta.json ships_to_countries), then its own
+  // shipping rates for the address through the store's cart (a cart with these variants, rates for the address). A store
+  // that cannot be asked (closed, unreachable) only has the country check.
+  async checkShipping(cfg, { address = {}, lines = [] }) {
+    const m = await meta(cfg).catch(() => null);
+    const to = m && Array.isArray(m.ships_to_countries) ? m.ships_to_countries.map((c) => String(c).toUpperCase()) : null;
+    const cc = String(address.country || '').toUpperCase();
+    if (to && to.length && !to.includes('*') && !to.includes(cc)) return { ok: false, reason: 'country' };
+    if (!lines.length) return { ok: true };
+    const b = base(cfg);
+    const ua = { 'User-Agent': 'HemwebCMS dropshipping', Accept: 'application/json' };
+    let res;
+    try {
+      res = await fetch(mockUrl(b + '/cart/add.js'), { method: 'POST', headers: { ...ua, 'Content-Type': 'application/json' }, body: JSON.stringify({ items: lines.map((l) => ({ id: +l.variant_id, quantity: l.qty })) }), redirect: 'manual', signal: AbortSignal.timeout(10000) });
+    } catch { return { ok: true, unchecked: true }; }
+    if (!res.ok) return { ok: true, unchecked: true };
+    const cookie = (res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || '']).map((x) => String(x).split(';')[0]).filter(Boolean).join('; ');
+    let country = cc;
+    try { country = new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch { /* the code */ }
+    const q = new URLSearchParams({ 'shipping_address[country]': country, 'shipping_address[zip]': String(address.postal_code || ''), 'shipping_address[province]': String(address.region || '') });
+    let r, j;
+    try {
+      r = await fetch(mockUrl(`${b}/cart/shipping_rates.json?${q}`), { headers: { ...ua, Cookie: cookie }, signal: AbortSignal.timeout(10000) });
+      j = await r.json().catch(() => null);
+    } catch { return { ok: true, unchecked: true }; }
+    if (r.status === 422 && j && typeof j === 'object') {
+      const [field, msgs] = Object.entries(j)[0] || [];
+      if (field === 'country') return { ok: false, reason: 'country' };
+      return { ok: false, field: field === 'zip' ? 'postal_code' : field === 'province' ? 'region' : 'postal_code', message: text(`${field === 'zip' ? 'postal code' : field || ''} ${list(msgs).join(', ')}`, 160) };
+    }
+    if (!r.ok || !j) return { ok: true, unchecked: true };
+    const rates = list(j.shipping_rates).map((x) => ({ name: text(x.name, 80), cents: Math.round(parseFloat(x.price) * 100), currency: x.currency || cur(cfg) })).filter((x) => Number.isFinite(x.cents));
+    if (!rates.length) return { ok: false, reason: 'country' };
+    return { ok: true, rates };
   },
 
   async createOrder(cfg, { order, lines, auto }) {

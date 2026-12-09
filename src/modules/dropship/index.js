@@ -222,6 +222,28 @@ async function autoImport(s = settings(), { max = 50 } = {}) {
   return { added, hidden, shown, errors };
 }
 
+// ------------------------------------------------------------------ shipping: can the supplier deliver to this address?
+async function checkShipping({ customer, lines, delivery, T = (x, ...a) => { let i = 0; return x.replace(/\{\}/g, () => a[i++]); } }) {
+  if (delivery !== 'ship') return;
+  const by = new Map();
+  for (const it of lines || []) {
+    const l = d().prepare('SELECT * FROM dropship_links WHERE product_id = ?').get(+it.id);
+    if (!l) continue;
+    if (!by.has(l.provider)) by.set(l.provider, []);
+    by.get(l.provider).push({ name: it.name, qty: +it.qty || 1, product_id: l.supplier_product_id, variant_id: l.supplier_variant_id });
+  }
+  const s = settings();
+  for (const [pid, ls] of by) {
+    const p = byId(pid), c = cfgFor(pid, s);
+    if (!p || !p.checkShipping || !c.enabled || !p.ready(c)) continue;
+    const r = await p.checkShipping(c, { address: customer, lines: ls }).catch(() => ({ ok: true }));   // the supplier cannot be asked: no block
+    if (r && r.ok === false) {
+      const what = ls.length === 1 ? ls[0].name : ls.map((x) => x.name).join(', ');
+      throw Object.assign(new Error(r.reason === 'country' ? T('{} cannot be shipped to this country.', what) : T('{} cannot be shipped to this address: {}', what, r.message || T('check the address'))), { status: 400, field: r.reason === 'country' ? 'country' : r.field || 'postal_code' });
+    }
+  }
+}
+
 // ------------------------------------------------------------------ orders to suppliers
 const orderEvent = (orderId, message) => { try { d().prepare('INSERT INTO order_events (order_id, type, message) VALUES (?,?,?)').run(orderId, 'dropship', String(message).slice(0, 500)); } catch {} };
 const notify = (title, args, body, link) => { try { require('../notifications').send({ type: 'dropship', title, args, body, link, perm: PERM }); } catch {} };
@@ -443,6 +465,10 @@ module.exports = {
     // a paid shop order: send its dropshipped lines on
     if (events) events.on('order:paid', (o) => { if (o && o.id) setImmediate(() => forward(o.id).catch((e) => console.error('[dropship]', e.message))); });
 
+    // before an order is made: can each supplier ship to the customer's address? (Shopify: the store's countries and its
+    // own shipping rates for the address); refused with the supplier's reason, so nobody pays for what cannot be delivered
+    try { require('../shop').addCheckoutCheck(checkShipping); } catch (e) { console.error('[dropship] checkout check:', e.message); }
+
     // stock and prices every few hours
     const tick = setInterval(() => { const h = settings().sync_hours; const last = +db.getSetting('dropship_last_sync', 0) || 0; if (h > 0 && Date.now() - last > h * 3600e3) { db.setSetting('dropship_last_sync', Date.now()); sync().catch((e) => console.error('[dropship] sync', e.message)); } }, 10 * 60e3);
     tick.unref();
@@ -513,5 +539,5 @@ module.exports = {
   // for the setup wizard: the suppliers and saving their settings
   providerInfo: () => PROVIDERS.map((p) => ({ id: p.id, name: p.name, help: p.help, fields: p.fields.map(({ name, label, secret, type, placeholder }) => ({ name, label, secret: !!secret, type: type || 'text', placeholder: placeholder || '' })) })),
   saveSettings,
-  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, sync, autoImport, forward, confirm, store, PROVIDERS },
+  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, sync, autoImport, checkShipping, forward, confirm, store, PROVIDERS },
 };

@@ -40,6 +40,8 @@ These coins come after your own and customers can search them. For every payment
 
 **Logos.** Every coin shows its own logo. Logos are loaded from hemweb.nl, and from the site itself if that doesn't work. Common coins come with the CMS. For any other coin, the logo is fetched once from CoinGecko's public list of coins and then kept. A coin that has no logo anywhere gets a badge with its symbol. You can also give a coin of your own the https address of a logo.
 
+**QR code and network fee.** Live payments show a QR code: the payment link with the amount (or the address) for a wallet app on a phone. The box also says about how much network fee the customer's wallet adds on top when sending; that fee goes to the network, not to you, and is not part of the amount to send. It is estimated from the network's current fees (Bitcoin and Litecoin: the fee rate of the next half hour; Ethereum and its tokens: the gas price) or a usual fee for other networks.
+
 **Prices in a coin.** Fill in **Also show prices in** with a coin symbol, for example `PEP`. Every price on the site then also shows its worth in that coin (≈ 378,000 PEP), at Kraken’s rate of the last few minutes; no API key is needed for that. A small switch at the bottom left lets visitors list all prices in the coin instead; the site remembers their choice. Orders stay in euros: at checkout the customer sees the exact amount in the coin they pay with.
 
 > **Warning:** Leave out coins that need a tag or memo with a deposit (such as XRP): a deposit without one is lost.

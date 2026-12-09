@@ -72,3 +72,10 @@
 .cx-search input:focus { outline: 2px solid var(--cx-accent); outline-offset: 1px; }
 .cx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .cx-coin[hidden] { display: none; }
+/* the QR code of the payment and the network fee note (10 Dec 2026) */
+.cx-qr { margin: .25rem 0; display: grid; justify-items: center; gap: .35rem; }
+.cx-qr svg { width: 168px; height: 168px; border-radius: 10px; border: 1px solid rgba(0, 0, 0, .12); background: #fff; }
+.cx-qr figcaption { font-size: .85rem; opacity: .75; }
+.cx-netfee { margin: -.2rem 0 0; font-size: .85rem; opacity: .75; }
+dt.cx-net, dd.cx-net { opacity: .8; }
+@media (min-width: 40rem) { .cx-pay { grid-template-columns: 1fr auto; } .cx-pay > * { grid-column: 1; } .cx-pay > .cx-qr { grid-column: 2; grid-row: 1 / span 4; align-self: start; } }

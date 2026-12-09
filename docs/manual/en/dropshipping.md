@@ -25,6 +25,8 @@ Tick **Import new products by themselves** to keep the whole store in your shop.
 
 For orders, ask the store owner for an **Admin API access token** (a custom app in Shopify with the scopes `read_products`, `write_draft_orders` and `read_orders`). The products are then read through it as well, so they stay available when the store closes its own shop. With it, a paid order becomes a draft order in that store with your customer’s address, which you confirm here (or **Automatic**: confirmed at once, payment pending, for you to settle with the owner). Without a token the order is listed with a cart link of the store and the address, and you order it there yourself.
 
+Before a customer pays, the store is asked whether it ships to their address: its list of countries, and its own shipping rates for that address. When it cannot ship there, the checkout says so and no order is made. Set the countries of your shop (Shop → Settings) to the ones the store ships to, and your shipping costs to at least what the store charges you.
+
 Only resell a store with the owner’s permission. You sell to your customer, so returns within the 14-day cooling-off period and the warranty are your responsibility.
 
 ## Orders

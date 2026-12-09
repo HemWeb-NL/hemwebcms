@@ -44,6 +44,10 @@ const DEFAULTS = {
   volume_discounts: [], discount_categories: '', discount_label: '',
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
+// checks other modules add to the checkout before an order is made (dropshipping: can the supplier ship to this address?):
+// async ({ customer, lines, delivery, s, T }) → nothing, or throw an error with status 400 and a message for the customer
+const CHECKOUT_CHECKS = [];
+const addCheckoutCheck = (fn) => { if (typeof fn === 'function' && !CHECKOUT_CHECKS.includes(fn)) CHECKOUT_CHECKS.push(fn); };
 const countryList = (s) => String(s.countries || 'NL').split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
 const accountsOn = (s) => s.accounts !== false;
 // "now" for the opening hours; tests fix it with HEMWEB_TEST_NOW (only under NODE_ENV=test)
@@ -549,7 +553,7 @@ module.exports = {
     },
   },
 
-  settings, priceCart, applyPayment, refresh, countryList, orderWindow, hoursState, unitLine, local,
+  settings, priceCart, applyPayment, refresh, countryList, orderWindow, hoursState, unitLine, local, addCheckoutCheck,
 
   // the age question over every page (minimum age set): shown by shop.js until the visitor answers yes
   pageFoot(ctx) {
@@ -1159,6 +1163,7 @@ module.exports = {
         const option = pay.choose(s, wanted || cart.methods_offered[0], cart.total_cents);
         if (!option) throw err(400, cart.methods_offered.length ? 'Choose how you want to pay' : pay.available(s).length ? 'This payment method is not available for this amount' : 'Payments are not set up yet');
         cart = priceCart(req.body.items, s, { delivery, method: option.id });
+        for (const check of CHECKOUT_CHECKS) await check({ customer, lines: cart.lines, delivery, s, T });
         const provider = pay.get(option.provider);
         const method = pay.parseKey(option.id).method;
 

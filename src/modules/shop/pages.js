@@ -211,6 +211,8 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
 // In steps: choose a coin → pay (amount, network, address, wallet) → confirmation by the network → processing → done,
 // with the time left to pay. The customer never sees the name of the exchange.
 const CX_STEPS = ['Choose a coin', 'Pay', 'Confirmation', 'Processing', 'Done'];
+// the QR code of the payment (payments/qr.js); nothing when it cannot be made
+function qrSvg(text, label) { try { return require('./payments/qr').svg(text, { label, px: 168 }); } catch { return ''; } }
 function cryptoBox(v, { T, h, o }) {
   const money = (eur) => h.money(Math.round(eur * 100), o.currency || 'EUR');
   const sym = v.symbol ? ` ${h.esc(v.symbol)}` : '';
@@ -230,10 +232,13 @@ function cryptoBox(v, { T, h, o }) {
     ${f.withdrawal ? `<dt>${T('Payout fee')}</dt><dd>${money(f.withdrawal)}</dd>` : ''}
     ${f.deposit ? `<dt>${T('Deposit fee')}</dt><dd>${money(f.deposit)}</dd>` : ''}
     ${f.minimum ? `<dt>${T('Raised to the minimum amount')}</dt><dd>${money(f.minimum)}</dd>` : ''}
-    <dt class="cx-total">${T('Total')}</dt><dd class="cx-total">${money(v.total)} = ${h.esc(v.amount)}${sym}</dd></dl>
+    <dt class="cx-total">${T('Total')}</dt><dd class="cx-total">${money(v.total)} = ${h.esc(v.amount)}${sym}</dd>
+    ${v.networkFee ? `<dt class="cx-net">${T('Network fee, added by your wallet')}</dt><dd class="cx-net">≈ ${money(v.networkFee.eur)}</dd>` : ''}</dl>
     <p class="cx-note">${T('At the current price of {} per {}.', money(v.price), h.esc(v.symbol))}</p></details>` : '';
   const pay = (amount) => `<div class="cx-pay">
     <div class="cx-amount">${icon(v.icon, 'cx-icon cx-icon-lg')}<div><small>${T('Send exactly')}</small><b class="cx-mono">${h.esc(amount)}${sym}</b></div>${copy(amount, T('Amount'))}</div>
+    ${v.networkFee ? `<p class="cx-netfee">${T('Your wallet adds a network fee of about {} on top.', money(v.networkFee.eur))}</p>` : `<p class="cx-netfee">${T('Your wallet adds the network fee on top.')}</p>`}
+    ${v.qr ? `<figure class="cx-qr">${qrSvg(amount === v.amount ? v.qr : v.address, T('QR code to pay with a wallet app'))}<figcaption>${T('Scan with your wallet app')}</figcaption></figure>` : ''}
     <div class="cx-row"><small>${T('Network')}</small><b>${h.esc(v.network)}</b></div>
     <div class="cx-row cx-row-address"><small>${T('Address')}</small><code class="cx-mono cx-address">${h.esc(v.address)}</code>${copy(v.address, T('Address'))}</div>
     <p class="cx-warn">${T('Send only {} on the {} network to this address. Anything else is lost.', h.esc(v.symbol), h.esc(v.network))}</p>

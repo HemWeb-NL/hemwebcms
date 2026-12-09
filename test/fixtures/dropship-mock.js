@@ -76,9 +76,16 @@ function dropshipMock({ port = 0 } = {}) {
     // ---------------- a Shopify store (shop.example.com, Admin API at frog-shop.myshopify.com) ----------------
     if (p.startsWith('/shop.example.com/')) {
       const q = p.slice('/shop.example.com'.length);
-      if (q === '/meta.json') return json(200, { name: 'Frog shop', currency: 'USD', myshopify_domain: 'frog-shop.myshopify.com' });
+      if (q === '/meta.json') return json(200, { name: 'Frog shop', currency: 'USD', myshopify_domain: 'frog-shop.myshopify.com', ships_to_countries: ['NL', 'BE', 'DE'] });
       if (shopify.closed) return json(404, { errors: 'Not Found' });   // the store closed: no public product feed
       if (q === '/products.json') { const n = +(call.query.page || 1), lim = +(call.query.limit || 30); return json(200, { products: shopify.products.slice((n - 1) * lim, n * lim) }); }
+      // the cart: a cookie, then the shipping rates for an address
+      if (q === '/cart/add.js' && req.method === 'POST') { res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'cart=frog-cart-1; path=/' }); return res.end(JSON.stringify({ items: (call.json && call.json.items) || [] })); }
+      if (q === '/cart/shipping_rates.json') {
+        if (!/cart=frog-cart-1/.test(req.headers.cookie || '')) return json(404, { errors: 'no cart' });
+        if (call.query['shipping_address[zip]'] === '9999 ZZ') return json(422, { zip: ['is not valid for Netherlands'] });
+        return json(200, { shipping_rates: [{ name: 'Standard', price: '8.00', currency: 'USD' }] });
+      }
       const m = /^\/products\/([^/]+)\.js$/.exec(q);
       const pr = m && shopify.products.find((x) => x.handle === decodeURIComponent(m[1]));
       if (pr) return json(200, { id: pr.id, handle: pr.handle, title: pr.title, description: '<p>Soft <b>frog</b> merch.</p><script>alert(1)</script>', images: pr.images.map((i) => i.src),
