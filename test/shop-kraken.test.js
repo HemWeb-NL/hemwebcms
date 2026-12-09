@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { startServer, client } = require('./helpers');
 const { krakenMock } = require('./fixtures/kraken-mock');
 
-let srv, admin, km, mug;
+let srv, admin, km, mug, cg;
 const SECRET = crypto.randomBytes(64).toString('base64');
 const customer = { name: 'Sanne de Vries', email: 'sanne@example.com', phone: '0612345678', street: 'Kerkstraat 1', postal_code: '2611 AB', city: 'Delft', country: 'NL' };
 const save = (b) => admin.put('/admin/api/shop/settings', b);
@@ -22,12 +22,22 @@ async function until(fn, what, tries = 40) {
 
 before(async () => {
   km = await krakenMock({ key: 'live-key', secret: SECRET });
-  srv = await startServer({ HEMWEB_KRAKEN_API: km.base, HEMWEB_KRAKEN_CACHE_SCALE: '0', HEMWEB_KRAKEN_POLL_MS: '400' });
+  // a stand-in for CoinGecko's list of coins and a logo
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)]);
+  cg = { hits: 0 };
+  cg.server = require('http').createServer((req, res) => {
+    const base = `http://localhost:${cg.server.address().port}`;
+    if (req.url.startsWith('/api/v3/coins/markets')) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(/page=1/.test(req.url) ? [{ symbol: 'hype', image: base + '/coins/images/1/large/hype.png' }, { symbol: 'evil', image: 'https://evil.example/x.png' }] : [])); }
+    if (req.url === '/coins/images/1/large/hype.png') { cg.hits++; res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(png); }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => cg.server.listen(0, r));
+  srv = await startServer({ HEMWEB_COINGECKO_API: `http://localhost:${cg.server.address().port}`, HEMWEB_KRAKEN_API: km.base, HEMWEB_KRAKEN_CACHE_SCALE: '0', HEMWEB_KRAKEN_POLL_MS: '400' });
   admin = client(srv.base); await admin.login();
   const products = (await admin.get('/admin/api/shop/products')).json.products;
   mug = products.find((p) => p.slug === 'network-h-mug') || products.find((p) => p.stock !== 0);
 });
-after(async () => { await srv.stop(); km.close(); });
+after(async () => { await srv.stop(); km.close(); cg.server.close(); });
 
 test('test mode: choose a coin, underpaid, simulated payment, paid only after the withdrawal', async () => {
   let r = await save({ provider: { id: 'kraken', enabled: true } });
@@ -192,7 +202,7 @@ test('the coins and where the money goes are the shop owner’s; customers never
   let page = (await shopper.get('/order/' + t)).text;
   const box = page.slice(page.indexOf('class="crypto-box"'), page.indexOf('</script>', page.indexOf('class="crypto-box"')));
   assert.match(box, /data-coin="PEP"/); assert.doesNotMatch(box, /data-coin="LINK"/, 'no LINK/EUR market');
-  assert.match(box, /\/shop-assets\/coins\/pep\.svg/, 'coin icons');
+  assert.match(box, /\/coin-icons\/pep"/, 'coin logos');
   assert.match(box, /cx-steps/); assert.match(box, /data-timer/, 'the time left to pay');
   assert.doesNotMatch(box, /kraken/i, 'the exchange is not named');
   assert.doesNotMatch(page, /Kraken/, 'nowhere on the page');
@@ -211,19 +221,19 @@ test('the coins and where the money goes are the shop owner’s; customers never
 });
 
 test('any coin: picked from the exchange’s list (searchable), converted through a second market, every conversion cost in the price', async () => {
-  // the exchange's list: coins with a euro market, and ATOM that goes through USDT
+  // the exchange's list: coins with a euro market, and ADA that goes through USDT
   let l = await admin.post('/admin/api/shop/payments/kraken/lookup', { catalog: true, mode: 'live' });
   assert.equal(l.status, 200, l.text);
-  const atom = l.json.catalog.find((x) => x.asset === 'ATOM');
-  assert.deepEqual([atom.pair, atom.via], ['ATOMUSDT', 'USDTEUR']);
+  const atom = l.json.catalog.find((x) => x.asset === 'ADA');
+  assert.deepEqual([atom.pair, atom.via], ['ADAUSDT', 'USDTEUR']);
   assert.ok(l.json.catalog.some((x) => x.symbol === 'BTC' && x.pair === 'XXBTZEUR' && !x.via));
   assert.ok(!l.json.catalog.some((x) => /^Z?(EUR|USD)$/.test(x.asset)), 'no fiat money');
-  l = await admin.post('/admin/api/shop/payments/kraken/lookup', { asset: 'ATOM', mode: 'live' });
+  l = await admin.post('/admin/api/shop/payments/kraken/lookup', { asset: 'ADA', mode: 'live' });
   const coin = l.json.coins[0];
-  assert.deepEqual([coin.pair, coin.via, coin.network, coin.symbol], ['ATOMUSDT', 'USDTEUR', 'Cosmos', 'ATOM']);
+  assert.deepEqual([coin.pair, coin.via, coin.network, coin.symbol], ['ADAUSDT', 'USDTEUR', 'Cardano', 'ADA']);
   let r = await save({ provider: { id: 'kraken', coins: [coin, { ...l.json.coins[0], id: 'USDCX', name: 'USDC', symbol: 'USDC', asset: 'USDC', pair: 'USDCEUR', via: '', network: 'Ethereum (ERC-20)', method: 'USDC (ERC20)', icon: 'usdc', wallet: '' }], payout: 'bank' } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  r = await save({ methods: { 'kraken:atom': { enabled: true }, 'kraken:usdcx': { enabled: true } }, mode: 'live' });
+  r = await save({ methods: { 'kraken:ada': { enabled: true }, 'kraken:usdcx': { enabled: true } }, mode: 'live' });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   // a thin order book for USDC: the price impact is counted
   km.st.depth.USDCEUR = [['0.86', '5', 0], ['0.85', '1000000000', 0]];
@@ -236,18 +246,18 @@ test('any coin: picked from the exchange’s list (searchable), converted throug
   assert.ok((5 * 0.86 + (Number(p.amount) - 5) * 0.85) * 0.996 >= p.eur * 1.1, 'enough at the prices the book really gives');
   assert.match((await shopper.get('/order/' + tokenOf(co))).text, /Price difference while selling/);
   delete km.st.depth.USDCEUR;
-  // ATOM: sold for USDT, the USDT for euros, then to the bank
-  co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken:atom' });
+  // ADA: sold for USDT, the USDT for euros, then to the bank
+  co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken:ada' });
   assert.equal(co.status, 200, co.text);
   const tok = tokenOf(co);
   p = (await status(shopper, tok)).payment;
   assert.equal(p.fees.via, 'USDT'); assert.ok(p.fees.exchangePct > 0.79, 'two trading fees: ' + p.fees.exchangePct);
   assert.match((await shopper.get('/order/' + tok)).text, /Exchange fee via USDT/);
   const before = km.st.calls.length;
-  km.deposit('ATOM', p.address, p.amount);
+  km.deposit('ADA', p.address, p.amount);
   await until(async () => (await status(shopper, tok)).status === 'paid', 'paid after both sales and the transfer');
   const orders = km.st.calls.slice(before).filter((c) => c.method === 'AddOrder').map((c) => c.params.pair);
-  assert.deepEqual(orders, ['ATOMUSDT', 'USDTEUR']);
+  assert.deepEqual(orders, ['ADAUSDT', 'USDTEUR']);
   const w = km.st.calls.slice(before).find((c) => c.method === 'Withdraw').params;
   assert.ok(Number(w.amount) - 0.09 >= p.eur * 1.1 - 0.02, `€ ${w.amount} covers the order and the surcharge after both sales`);
   await save({ provider: { id: 'kraken', coins: 'default' }, mode: 'test' });
@@ -264,24 +274,39 @@ test('every coin automatically: open market, small spread, enough trade; thin bo
   const t = tokenOf(co);
   const coins = (await status(shopper, t)).payment.coins || [];
   const page = (await shopper.get('/order/' + t)).text;
-  assert.match(page, /data-coin="AUTO_ATOM"/, 'ATOM, not in the list, accepted automatically (through USDT)');
+  assert.match(page, /data-coin="AUTO_ADA"/, 'ADA, not in the list, accepted automatically (through USDT)');
   assert.match(page, /data-coin-search/, 'many coins: a search field');
-  assert.match(page, /https:\/\/hemweb\.nl\/shop-assets\/coins\/btc\.svg/, 'icons from hemweb.nl');
+  assert.match(page, /https:\/\/hemweb\.nl\/coin-icons\/btc"/, 'logos from hemweb.nl');
   // a thin book: more than 2% price difference → refused for this payment
-  km.st.depth.ATOMUSDT = [['4', '0.1', 0], ['3', '1000000', 0]];
-  r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'AUTO_ATOM' });
+  km.st.depth.ADAUSDT = [['4', '0.1', 0], ['3', '1000000', 0]];
+  r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'AUTO_ADA' });
   assert.equal(r.status, 400, 'too much price difference');
-  delete km.st.depth.ATOMUSDT;
-  r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'AUTO_ATOM' });
+  delete km.st.depth.ADAUSDT;
+  r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'coin', coin: 'AUTO_ADA' });
   assert.equal(r.status, 200, r.text);
   const p = (await status(shopper, t)).payment;
-  assert.equal(p.symbol, 'ATOM'); assert.ok(p.network, 'the network comes from the exchange');
+  assert.equal(p.symbol, 'ADA'); assert.ok(p.network, 'the network comes from the exchange');
   // a wide spread: the coin is not offered
-  km.st.spread.ATOMUSDT = 0.05;
+  km.st.spread.ADAUSDT = 0.05;
   await save({ provider: { id: 'kraken', auto: { on: true, max_spread: '1', min_volume: '1000', max_impact: '2' } } });
   await shopper.get('/cart'); await sleep(400);
   const co2 = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
-  assert.doesNotMatch((await shopper.get('/order/' + tokenOf(co2))).text, /data-coin="AUTO_ATOM"/, 'a 5% spread is too wide');
-  delete km.st.spread.ATOMUSDT;
+  assert.doesNotMatch((await shopper.get('/order/' + tokenOf(co2))).text, /data-coin="AUTO_ADA"/, 'a 5% spread is too wide');
+  delete km.st.spread.ADAUSDT;
   await save({ provider: { id: 'kraken', auto: { on: false } } });
+});
+
+test('every coin has its logo: the bundled one, else its own (fetched once and kept), else a badge', async () => {
+  const get = (p) => fetch(srv.base + p);
+  let r = await get('/coin-icons/btc');
+  assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /svg/);
+  r = await get('/coin-icons/hype');
+  assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /image\/png/);
+  assert.equal((await get('/coin-icons/hype')).status, 200);
+  assert.equal(cg.hits, 1, 'fetched once, then kept');
+  r = await get('/coin-icons/evil');
+  assert.match(await r.text(), /EVIL/, 'not from another host: a badge');
+  r = await get('/coin-icons/zzzz');
+  assert.match(r.headers.get('content-type'), /svg/); assert.match(await r.text(), /ZZZZ/);
+  assert.equal((await get('/coin-icons/..%2Fetc')).status, 404);
 });

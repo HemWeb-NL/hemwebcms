@@ -1409,6 +1409,8 @@ module.exports = {
       render.custom(req, res, { title: p.name, description: p.summary || p.name, html, extra: { og: { type: 'product', image: p.image ? abs(p.image) : '' } } });
     });
 
+    // coin logos for the crypto payments (payments/coin-logos.js), also for other sites
+    require('./payments/coin-logos').routes(app);
     app.get('/cart', gate, (req, res) => {
       const s = settings();
       const w = orderWindow(s);

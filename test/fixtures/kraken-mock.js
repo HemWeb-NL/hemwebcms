@@ -17,10 +17,10 @@ const PAIRS = {
   USDTEUR: { altname: 'USDTEUR', base: 'USDT', price: 0.86, ordermin: '5', lot_decimals: 8 },
   PEPEUR: { altname: 'PEPEUR', base: 'PEP', price: 0.00012, ordermin: '70000', lot_decimals: 5 },
   // a coin without a euro market: sold for USDT, then USDT for euros
-  ATOMUSDT: { altname: 'ATOMUSDT', base: 'ATOM', quote: 'USDT', price: 4, ordermin: '0.5', lot_decimals: 8 },
+  ADAUSDT: { altname: 'ADAUSDT', base: 'ADA', quote: 'USDT', price: 4, ordermin: '0.5', lot_decimals: 8 },
 };
-const METHODS = { ATOM: ['Cosmos'], XBT: ['Bitcoin', 'Bitcoin Lightning'], ETH: ['Ether (Hex)', 'Ethereum (Arbitrum One)'], LTC: ['Litecoin'], XDG: ['Dogecoin'], SOL: ['Solana'], USDC: ['USDC (SPL)', 'USDC (ERC20)'], USDT: ['Tether USD (TRC20)', 'Tether USD (ERC20)'], PEP: ['Pepecoin'] };
-const BASE_OF = { ATOM: 'ATOM', XBT: 'XXBT', ETH: 'XETH', LTC: 'XLTC', XDG: 'XXDG', SOL: 'SOL', USDC: 'USDC', USDT: 'USDT', PEP: 'PEP' };
+const METHODS = { ADA: ['Cardano'], XBT: ['Bitcoin', 'Bitcoin Lightning'], ETH: ['Ether (Hex)', 'Ethereum (Arbitrum One)'], LTC: ['Litecoin'], XDG: ['Dogecoin'], SOL: ['Solana'], USDC: ['USDC (SPL)', 'USDC (ERC20)'], USDT: ['Tether USD (TRC20)', 'Tether USD (ERC20)'], PEP: ['Pepecoin'] };
+const BASE_OF = { ADA: 'ADA', XBT: 'XXBT', ETH: 'XETH', LTC: 'XLTC', XDG: 'XXDG', SOL: 'SOL', USDC: 'USDC', USDT: 'USDT', PEP: 'PEP' };
 
 function krakenMock({ port = 0, key = 'mock-key', secret = crypto.randomBytes(64).toString('base64') } = {}) {
   const st = { status: 'online', pairStatus: {}, depth: {}, spread: {}, deposits: [], orders: {}, withdrawals: [], bal: { ZEUR: 0 }, calls: [], n: 0, lastNonce: 0, withdrawResult: 'Success', addresses: {} };

@@ -47,13 +47,15 @@
     if (b.hasAttribute('data-wallet')) payWithWallet(b);
   });
 
-  // ---- coin icons come from hemweb.nl; when that fails, the site's own copy, then nothing
-  box.addEventListener('error', function (e) {
-    var img = e.target; if (!img || img.tagName !== 'IMG') return;
-    var m = /\/shop-assets\/coins\/([a-z0-9-]+\.svg)$/.exec(img.src || '');
-    if (m && !img.getAttribute('data-local')) { img.setAttribute('data-local', '1'); img.src = '/shop-assets/coins/' + m[1]; }
+  // ---- coin logos come from hemweb.nl; when that fails, from the site's own logo route, then nothing
+  function iconFailed(img) {
+    var m = /\/coin-icons\/([a-z0-9]+)$/.exec(img.src || '');
+    if (m && !img.getAttribute('data-local') && img.src !== location.origin + '/coin-icons/' + m[1]) { img.setAttribute('data-local', '1'); img.src = '/coin-icons/' + m[1]; }
     else img.style.visibility = 'hidden';
-  }, true);
+  }
+  box.addEventListener('error', function (e) { if (e.target && e.target.tagName === 'IMG') iconFailed(e.target); }, true);
+  // the ones that failed before this script ran
+  Array.prototype.forEach.call(box.querySelectorAll('img'), function (img) { if (img.complete && !img.naturalWidth) iconFailed(img); });
 
   // ---- searching the coins
   var find = box.querySelector('[data-coin-search]');

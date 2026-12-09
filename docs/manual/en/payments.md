@@ -38,7 +38,7 @@ With **Kraken (crypto)** customers pay in crypto. The money goes where you choos
 
 These coins come after your own and customers can search them. For every payment the CMS also checks Kraken's order book: if selling the amount would cost more than the largest price difference you allow (2% by default), that coin isn't possible for that payment. The network is the one Kraken gives for the coin. Coins that would need a tag or memo are refused automatically.
 
-**Icons.** Every coin has an icon. Icons are loaded from hemweb.nl; if that doesn't work, the site's own copy is used. A coin without an icon gets a badge with its symbol, or you can give your own coin the https address of an icon.
+**Logos.** Every coin shows its own logo. Logos are loaded from hemweb.nl, and from the site itself if that doesn't work. Common coins come with the CMS. For any other coin, the logo is fetched once from CoinGecko's public list of coins and then kept. A coin that has no logo anywhere gets a badge with its symbol. You can also give a coin of your own the https address of a logo.
 
 > **Warning:** Leave out coins that need a tag or memo with a deposit (such as XRP): a deposit without one is lost.
 

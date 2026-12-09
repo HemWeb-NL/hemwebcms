@@ -3407,6 +3407,7 @@
 "Largest price difference when selling (%)": "Grootste koersverschil bij verkoop (%)",
 "Checked in the order book for every payment.": "Bij elke betaling in het orderboek gecontroleerd.",
 "Automatic (by symbol)": "Automatisch (op symbool)",
+"Automatic (the coin’s own logo)": "Automatisch (het eigen logo van de munt)",
 "Search a coin": "Zoek een munt",
 "No coin found.": "Geen munt gevonden.",
 "Converting via {}": "Omwisselen via {}",

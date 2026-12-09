@@ -1,8 +1,5 @@
 # Coin icons
 
-Icons of the coins customers can pay with (Shop → Payments → Kraken), by lowercase symbol, served at `/shop-assets/coins/<symbol>.svg`. Sites load them from hemweb.nl (`HEMWEB_COIN_ICONS`, default `https://hemweb.nl/shop-assets/coins/`) and fall back to their own copy; a coin without an icon gets a badge with its symbol. `src/modules/shop/payments/coin-icons.js` lists them: update it when icons are added.
+The bundled coin logos, by lowercase symbol: [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons) 0.18.1, colour set, CC0 1.0 (LICENSE-cryptocurrency-icons.md), and `pep.svg`, Pepecoin's own icon (the pepecoin.be brand files). `src/modules/shop/payments/coin-icons.js` lists them: update it when icons are added.
 
-- All but `pep.svg`: [cryptocurrency-icons](https://github.com/spothq/cryptocurrency-icons) 0.18.1, colour set, CC0 1.0 (LICENSE-cryptocurrency-icons.md). `generic.svg` is that set's generic coin.
-- `pep.svg`: Pepecoin's own icon (the pepecoin.be brand files).
-
-A coin of your own can also use an https address of its own icon.
+They are served at `/coin-icons/<symbol>` (src/modules/shop/payments/coin-logos.js). For a coin without one there, that route fetches the coin's own logo once from CoinGecko's public list of coins and keeps it in the data folder; otherwise it gives a badge with the symbol. Sites load the logos from hemweb.nl (`HEMWEB_COIN_ICONS`, default `https://hemweb.nl/coin-icons/`) and fall back to their own route.

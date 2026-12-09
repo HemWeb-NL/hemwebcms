@@ -130,10 +130,10 @@
   var KX_WALLETS = [['', 'Copy and paste only'], ['uri', 'Wallet app link'], ['evm', 'Browser wallet (Ethereum and compatible)'], ['solana', 'Solana wallet link']];
   function kxIcon(icon, sym) {
     if (/^https:\/\//.test(icon || '')) return icon;
-    var name = (kx.icons || []).indexOf(icon) >= 0 && icon !== 'generic' ? icon : (kx.icons || []).indexOf(String(sym || '').toLowerCase()) >= 0 ? String(sym).toLowerCase() : 'generic';
-    return (name === 'generic' ? '/shop-assets/coins/' : kx.iconBase) + name + '.svg';
+    var name = (kx.icons || []).indexOf(icon) >= 0 ? icon : String(sym || '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'generic';
+    return kx.iconBase + name;
   }
-  function kxInit(p) { kx = { coins: JSON.parse(JSON.stringify(p.extra.coins)), payout: p.extra.payout, auto: JSON.parse(JSON.stringify(p.extra.auto || { on: false })), custom: p.extra.custom, icons: p.extra.icons, iconBase: p.extra.iconBase || '/shop-assets/coins/', open: -1, lookups: {}, keys: {}, dirty: false, cat: null, q: '', pick: null }; }
+  function kxInit(p) { kx = { coins: JSON.parse(JSON.stringify(p.extra.coins)), payout: p.extra.payout, auto: JSON.parse(JSON.stringify(p.extra.auto || { on: false })), custom: p.extra.custom, icons: p.extra.icons, iconBase: p.extra.iconBase || '/coin-icons/', open: -1, lookups: {}, keys: {}, dirty: false, cat: null, q: '', pick: null }; }
   // Kraken's coins, searchable: a coin with a euro market, or one that goes through USDT, USDC, Bitcoin or Ether
   function kxRoute(x) { return x.pair + (x.via ? ' → ' + x.via : ''); }
   function kxResults() {
@@ -173,7 +173,7 @@
       '<div class="grid-3">' + kxField(i, 'via', 'Second market into euros (when the first is not)', c.via, ' placeholder="USDTEUR"') + '</div>' +
       '<div class="grid-3">' + kxField(i, 'dp', 'Decimals in the amount', c.dp, ' type="number" min="0" max="18"') +
         kxSelect(i, 'wallet', 'How customers pay', c.wallet, KX_WALLETS) +
-        kxSelect(i, 'icon', 'Icon', (kx.icons.indexOf(c.icon) >= 0 && c.icon !== 'generic' ? c.icon : (/^https:/.test(c.icon || '') ? 'url' : '')), [['', 'Automatic (by symbol)']].concat(kx.icons.filter(function (x) { return x !== 'generic'; }).map(function (x) { return [x, x.toUpperCase()]; })).concat([['url', 'Own icon (https address)']])) + '</div>' +
+        kxSelect(i, 'icon', 'Icon', (kx.icons.indexOf(c.icon) >= 0 && c.icon !== 'generic' ? c.icon : (/^https:/.test(c.icon || '') ? 'url' : '')), [['', 'Automatic (the coin’s own logo)']].concat(kx.icons.map(function (x) { return [x, x.toUpperCase()]; })).concat([['url', 'Own icon (https address)']])) + '</div>' +
       (c.wallet === 'uri' ? '<div class="grid-3">' + kxField(i, 'uri', 'Link scheme', c.uri, ' placeholder="bitcoin"') + '</div>' : '') +
       (c.wallet === 'evm' ? '<div class="grid-3">' + kxField(i, 'chain', 'Chain id', c.chain || 1, ' type="number" min="1"') + kxField(i, 'token', 'Token contract (empty: the chain’s own coin)', c.token, ' placeholder="0x…"') + kxField(i, 'decimals', 'Token decimals', c.decimals || 18, ' type="number" min="0" max="36"') + '</div>' : '') +
       (c.wallet === 'solana' ? '<div class="grid-3">' + kxField(i, 'mint', 'Token mint (empty: SOL itself)', c.mint) + '</div>' : '') +

@@ -38,7 +38,7 @@ Met **Kraken (crypto)** betalen klanten in crypto. Het geld gaat waarheen jij ki
 
 Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke betaling controleert de CMS ook het orderboek van Kraken: kost het verkopen van het bedrag meer dan het grootste koersverschil dat je toestaat (standaard 2%), dan kan die munt voor die betaling niet. Het netwerk is het netwerk dat Kraken voor de munt geeft. Munten die een tag of memo nodig hebben, worden vanzelf geweigerd.
 
-**Pictogrammen.** Elke munt heeft een pictogram. Pictogrammen worden geladen van hemweb.nl; lukt dat niet, dan wordt de eigen kopie van de site gebruikt. Een munt zonder pictogram krijgt een badge met zijn symbool, of je geeft je eigen munt het https-adres van een pictogram.
+**Logo’s.** Elke munt toont zijn eigen logo. Logo’s worden geladen van hemweb.nl, en van de site zelf als dat niet lukt. Gangbare munten zitten bij de CMS. Voor elke andere munt wordt het logo één keer opgehaald uit de openbare muntenlijst van CoinGecko en daarna bewaard. Een munt die nergens een logo heeft, krijgt een badge met zijn symbool. Je kunt een eigen munt ook het https-adres van een logo geven.
 
 > **Waarschuwing:** Laat munten weg die een tag of memo bij een storting nodig hebben (zoals XRP): een storting zonder gaat verloren.
 

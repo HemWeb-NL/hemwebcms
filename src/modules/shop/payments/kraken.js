@@ -57,20 +57,14 @@ const MATCH = {
   USDC: { re: [/\(spl\)/i, /solana/i], strict: true }, USDC_ETH: { re: [/erc-?20/i, /^usdc$/i, /ethereum/i], strict: true },
   USDT: { re: [/trc-?20|tron/i], strict: true }, USDT_ETH: { re: [/erc-?20/i, /ethereum/i], strict: true }, PEP: { re: [/pepecoin/i, /^pep$/i] },
 };
-// coin icons: /shop-assets/coins/<symbol>.svg (CC0 cryptocurrency-icons, Pepecoin's own; coin-icons.js lists them), served
-// from hemweb.nl for every site (HEMWEB_COIN_ICONS; crypto.js falls back to the site's own copy). A coin without one gets
-// a badge with its symbol; an owner's coin can also use an https address of its own.
+// coin logos: /coin-icons/<symbol> (payments/coin-logos.js: the bundled ones, else the coin's own logo, else a badge),
+// served from hemweb.nl for every site (HEMWEB_COIN_ICONS; crypto.js falls back to the site's own route). An owner's coin
+// can also use an https address of its own.
 const ICON_LIST = require('./coin-icons');
 const ICON_SET = new Set(ICON_LIST);
-const ICONS = [...ICON_LIST, 'generic'];
-const ICON_BASE = () => String(process.env.HEMWEB_COIN_ICONS ?? 'https://hemweb.nl/shop-assets/coins/').replace(/([^/])$/, '$1/');
-const iconFor = (symbol) => (ICON_SET.has(String(symbol || '').toLowerCase()) ? String(symbol).toLowerCase() : '');
-function badge(symbol) {
-  const sym = String(symbol || '?').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4) || '?';
-  let h = 0; for (const ch of sym) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="hsl(${h},55%,45%)"/><text x="16" y="16" dy=".35em" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="700" font-size="${sym.length > 3 ? 8 : sym.length > 2 ? 10 : 13}" fill="#fff">${sym}</text></svg>`;
-  return 'data:image/svg+xml,' + encodeURIComponent(svg);
-}
+const ICONS = [...ICON_LIST];
+const ICON_BASE = () => String(process.env.HEMWEB_COIN_ICONS ?? 'https://hemweb.nl/coin-icons/').replace(/([^/])$/, '$1/');
+const iconFor = () => '';
 const PAYOUTS = ['bank', 'eur', 'coin', 'wallet'];
 
 // still waiting for something (the rest is done: paid, expired); expired payments are still watched for late deposits
@@ -82,11 +76,11 @@ const floorTo = (x, d) => { const f = 10 ** d; return Math.floor(x * f + 1e-9) /
 const num = (v) => (v == null || v === '' ? 0 : Number(v));
 const trim = (s) => String(s).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 const fixed = (n, d) => trim(Number(n).toFixed(d));
-// an icon's address: the owner's own (https), the set's on hemweb.nl, else a badge with the symbol
+// an icon's address: the owner's own (https), else the logo service (by the icon's name or the coin's symbol)
 const iconUrl = (icon, symbol) => {
   if (/^https:\/\//.test(icon || '')) return icon;
-  const name = ICON_SET.has(icon) ? icon : iconFor(symbol);
-  return name ? ICON_BASE() + name + '.svg' : badge(symbol);
+  const name = ICON_SET.has(icon) ? icon : String(symbol || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return ICON_BASE() + (name || 'generic');
 };
 
 // ======================================================================= the engine (also used by hemweb.nl)
@@ -154,6 +148,7 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
           const volumeEur = num(t.v && t.v[1]) * eurPer;
           if (spread > a.maxSpread || volumeEur < a.minVolume) continue;
           const symbol = SYMBOL[alt] || alt;
+          if (MEMO.has(symbol) || MEMO.has(alt)) continue;
           const coin = { id: 'AUTO_' + alt.replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 7), auto: true, name: NAMES[symbol] || symbol, symbol, asset: alt, pair: r.pair, ...(r.via ? { via: r.via } : {}),
             network: '', method: '', dp: Math.min(8, Number(r.p.lot_decimals ?? 8)), wallet: URI[symbol] ? 'uri' : '', ...(URI[symbol] ? { uri: URI[symbol] } : {}),
             icon: iconFor(symbol), enabled: true, payout_key: '', spread: Math.round(spread * 100) / 100, volume: Math.round(volumeEur) };
@@ -667,6 +662,9 @@ const NAMES = { BTC: 'Bitcoin', ETH: 'Ether', LTC: 'Litecoin', DOGE: 'Dogecoin',
   XMR: 'Monero', BCH: 'Bitcoin Cash', LINK: 'Chainlink', XLM: 'Stellar', TRX: 'Tron', ATOM: 'Cosmos', AVAX: 'Avalanche', DAI: 'Dai', ETC: 'Ethereum Classic', MATIC: 'Polygon',
   POL: 'Polygon', UNI: 'Uniswap', ZEC: 'Zcash', DASH: 'Dash', XTZ: 'Tezos', FIL: 'Filecoin', EOS: 'EOS', GRT: 'The Graph', MANA: 'Decentraland', MKR: 'Maker', SNX: 'Synthetix', YFI: 'yearn.finance', COMP: 'Compound', BAT: 'Basic Attention Token', SC: 'Siacoin', ZRX: '0x' };
 const FIAT = new Set(['USD', 'ZUSD', 'EUR', 'ZEUR', 'GBP', 'ZGBP', 'CHF', 'CAD', 'ZCAD', 'AUD', 'ZAUD', 'JPY', 'ZJPY', 'AED', 'PLN', 'CZK', 'DKK', 'NOK', 'SEK']);
+// coins whose deposits need a tag or memo (a deposit without one is lost): never accepted automatically, and a deposit
+// address that comes with a tag or memo is refused for any coin
+const MEMO = new Set(['XRP', 'XLM', 'EOS', 'HBAR', 'KAVA', 'STX', 'TON', 'BNB', 'XEM', 'IOST', 'ATOM', 'LUNA', 'LUNA2', 'OSMO', 'INJ', 'SEI', 'TIA', 'KUJI', 'SCRT', 'AKT', 'ALGO', 'XTZ', 'ICP', 'MINA', 'FLOW', 'NANO', 'XDC', 'HNT', 'SXP', 'WAXL', 'BAND', 'KSM', 'DYM', 'SAGA', 'NTRN', 'STRD', 'FET']);
 const URI = { BTC: 'bitcoin', LTC: 'litecoin', DOGE: 'dogecoin', BCH: 'bitcoincash', PEP: 'pepecoin', DASH: 'dash', ZEC: 'zcash' };
 let catalogCache = null;
 async function catalog(k) {
