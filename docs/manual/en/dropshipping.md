@@ -1,6 +1,6 @@
 # Dropshipping
 
-With dropshipping you sell products from a supplier, and the supplier sends the order to your customer. **Dropshipping** in the menu connects your suppliers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify** and **AliExpress**.
+With dropshipping you sell products from a supplier, and the supplier sends the order to your customer. **Dropshipping** in the menu connects your suppliers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify**, **AliExpress** and any **Shopify** store whose products you may resell.
 
 ## Connecting a supplier
 
@@ -15,7 +15,17 @@ Search a supplier’s catalogue, by word or category, and open a product to see 
 - the price comes from the cost with your markup, minimum profit, VAT and rounding, or a price you set yourself;
 - prices in another currency are converted with the exchange rates of the European Central Bank.
 
-Every few hours the stock and cost of imported products are updated. Prices follow the cost, unless you set the price of a product by hand.
+Every few hours the stock and cost of imported products are updated. Prices follow the cost, unless you set the price of a product by hand. A product the supplier no longer has is set to out of stock.
+
+## Reselling a Shopify store
+
+Choose **Shopify** and fill in the store’s address (for example `https://shop.example.com`) and the currency of its prices. Listing and importing needs no key: the store’s own prices are your cost, and your markup, minimum profit and VAT go on top.
+
+Tick **Import new products by themselves** to keep the whole store in your shop. At every update new products are imported, products the store stops selling are hidden, and they are shown again when they come back. Set how often under **Update every (hours)**.
+
+For orders, ask the store owner for an **Admin API access token** (a custom app in Shopify with the scopes `write_draft_orders` and `read_orders`). With it, a paid order becomes a draft order in that store with your customer’s address, which you confirm here (or **Automatic**: confirmed at once, payment pending, for you to settle with the owner). Without a token the order is listed with a cart link of the store and the address, and you order it there yourself.
+
+Only resell a store with the owner’s permission. You sell to your customer, so returns within the 14-day cooling-off period and the warranty are your responsibility.
 
 ## Orders
 

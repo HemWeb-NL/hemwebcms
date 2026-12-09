@@ -466,7 +466,7 @@ module.exports = {
       ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
       <h3><a href="/product/${h.esc(p.slug)}">${h.esc(p.name)}</a></h3>
       ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
-      ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}${unitLine(p, h, t)}</span>` : '<span></span>'}
+      ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price" data-cents="${p.price_cents}">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}${unitLine(p, h, t)}</span>` : '<span></span>'}
       ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : `<span class="badge">${t('Sold out')}</span>`) : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || t('Add to cart'))}</button>`) : ''}</div>` : ''}
     </article>`;
         });
@@ -554,9 +554,10 @@ module.exports = {
   // the age question over every page (minimum age set): shown by shop.js until the visitor answers yes
   pageFoot(ctx) {
     const s = settings();
-    if (!(s.min_age > 0) || s.age_gate === false || ctx.edit) return '';
+    const coin = require('./payments/coin-price').foot(ctx);   // prices also in a coin (for example PEP)
+    if (!(s.min_age > 0) || s.age_gate === false || ctx.edit) return coin;
     const t = ctx.t, n = s.min_age;
-    return `<div class="age-gate" data-age-gate hidden role="dialog" aria-modal="true" aria-labelledby="age-gate-q">
+    return coin + `<div class="age-gate" data-age-gate hidden role="dialog" aria-modal="true" aria-labelledby="age-gate-q">
   <div class="age-gate__box card">
     <span class="age-badge" aria-hidden="true">${n}+</span>
     <p class="age-gate__q" id="age-gate-q">${t('Are you {} or older?', n)}</p>
@@ -1399,7 +1400,7 @@ module.exports = {
   <div class="product-detail__info">
     ${p.brand ? `<p class="product__brand">${h.esc(p.brand)}</p>` : ''}
     <p class="lead">${h.esc(p.summary)}</p>
-    <p class="price price-lg">${h.money(p.price_cents)}${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>${T('incl. {}% VAT', p.vat_rate)}</small></p>
+    <p class="price price-lg"><span data-cents="${p.price_cents}">${h.money(p.price_cents)}</span>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>${T('incl. {}% VAT', p.vat_rate)}</small></p>
     ${unitLine(p, h, T) ? `<p class="price-unit-lg">${unitLine(p, h, T)}</p>` : ''}
     ${sale ? `<p class="price-save">${T('You save {}', h.money(p.compare_cents - p.price_cents))}</p>` : ''}
     ${p.stock === 0 ? `<p class="badge">${T('Sold out')}</p>` : `<div class="actions"><button class="btn btn-red" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${T('Add to cart')}</button><a class="btn btn-ghost-dark" href="/cart">${T('View cart')}</a></div>`}
@@ -1411,6 +1412,8 @@ module.exports = {
 
     // coin logos for the crypto payments (payments/coin-logos.js), also for other sites
     require('./payments/coin-logos').routes(app);
+    // the rate for prices shown in a coin (payments/coin-price.js)
+    require('./payments/coin-price').routes(app);
     app.get('/cart', gate, (req, res) => {
       const s = settings();
       const w = orderWindow(s);

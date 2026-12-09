@@ -20,6 +20,13 @@ const socialButtons = (social, T, h, next) => social.length ? `<div class="acct-
 const STEPS = [['cart', 'Cart'], ['details', 'Details'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['review', 'Check and pay']];
 
 // ---------- checkout ----------
+// every coin a crypto method takes, as small logos (one that does not load falls back to this site's /coin-icons, then
+// is hidden: shop.js), the count, and the names for screen readers and on hover
+function coinIcons(list, h, T) {
+  const names = list.map((c) => c.name);
+  return `<span class="ck-coins" data-coin-icons title="${h.esc(names.join(', '))}">${list.map((c) => `<img src="${h.esc(c.icon)}" alt="" title="${h.esc(c.name)}" width="18" height="18" loading="lazy" decoding="async">`).join('')}</span><small>${h.esc(T('{} coins', list.length))}</small><span class="sr">${h.esc(names.join(', '))}</span>`;
+}
+
 function checkout({ s, T, h, customer, providers, social, lang, points, ordering = { open: true, message: '' }, ahead = null }) {
   const countries = require('./index').countryList(s);
   const cfg = {
@@ -124,7 +131,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     <section class="ck-step card" data-step="payment" hidden aria-labelledby="ck-h-payment">
       <h2 id="ck-h-payment">${T('Payment')}</h2>
       <form class="ck-form" data-form="payment" novalidate>
-        ${providers.length ? `<div class="ck-choices">${providers.map((p, i) => `<label class="ck-choice" data-option="${h.esc(p.id)}"><input type="radio" name="provider" value="${h.esc(p.id)}"${i === 0 ? ' checked' : ''}><span class="ck-choice__body"><b>${h.esc(T(p.name))}</b>${p.methods ? `<small>${h.esc(T(p.methods))}</small>` : ''}${p.method && p.methods !== p.by && p.name !== p.by ? `<small class="ck-by">${h.esc(T('via {}', p.by))}</small>` : ''}</span><span class="ck-fee" data-fee="${h.esc(p.id)}"${p.fee ? '' : ' hidden'}></span><span class="ck-pay-logo is-${h.esc(p.provider)} is-m-${h.esc(p.method)}" aria-hidden="true"></span></label>`).join('')}</div>`
+        ${providers.length ? `<div class="ck-choices">${providers.map((p, i) => `<label class="ck-choice" data-option="${h.esc(p.id)}"><input type="radio" name="provider" value="${h.esc(p.id)}"${i === 0 ? ' checked' : ''}><span class="ck-choice__body"><b>${h.esc(T(p.name))}</b>${p.icons && p.icons.length > 1 ? coinIcons(p.icons, h, T) : p.methods ? `<small>${h.esc(T(p.methods))}</small>` : ''}${p.method && p.by && p.methods !== p.by && p.name !== p.by ? `<small class="ck-by">${h.esc(T('via {}', p.by))}</small>` : ''}</span><span class="ck-fee" data-fee="${h.esc(p.id)}"${p.fee ? '' : ' hidden'}></span><span class="ck-pay-logo is-${h.esc(p.provider)} is-m-${h.esc(p.method)}" aria-hidden="true"></span></label>`).join('')}</div>`
           : `<p class="form-error">${T('Payments are not set up yet.')}</p>`}
         <p class="ck-err" data-err="provider"></p>
         <div class="ck-actions"><button type="button" class="btn btn-ghost-dark" data-back>${T('Back')}</button><button class="btn btn-red"${providers.length ? '' : ' disabled'}>${T('Continue')}</button></div>
@@ -192,7 +199,7 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
     ${o.deposit_cents ? `<div class="line"><span>${T('Deposit')}</span><span>${h.money(o.deposit_cents, o.currency)}</span></div>` : ''}
     <div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>
     ${o.payment_fee_cents ? `<div class="line"><span>${T('Payment costs')}</span><span>${h.money(o.payment_fee_cents, o.currency)}</span></div>` : ''}
-    <div class="line total"><span>${T('Total')}</span><span>${h.money(o.total_cents, o.currency)}</span></div>
+    <div class="line total"><span>${T('Total')}</span><span><span${(o.currency || 'EUR') === 'EUR' ? ` data-cents="${o.total_cents}"` : ''}>${h.money(o.total_cents, o.currency)}</span></span></div>
     ${o.refunded_cents ? `<div class="line"><span>${T('Refunded')}</span><span>− ${h.money(o.refunded_cents, o.currency)}</span></div>` : ''}
     <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}${methodName || provider ? ' · ' + h.esc(methodName || T(provider.name)) : ''}</p>
   </div>

@@ -40,6 +40,8 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 
 **Logo’s.** Elke munt toont zijn eigen logo. Logo’s worden geladen van hemweb.nl, en van de site zelf als dat niet lukt. Gangbare munten zitten bij de CMS. Voor elke andere munt wordt het logo één keer opgehaald uit de openbare muntenlijst van CoinGecko en daarna bewaard. Een munt die nergens een logo heeft, krijgt een badge met zijn symbool. Je kunt een eigen munt ook het https-adres van een logo geven.
 
+**Prijzen in een munt.** Vul bij **Prijzen ook tonen in** een muntsymbool in, bijvoorbeeld `PEP`. Elke prijs op de site toont dan ook wat hij waard is in die munt (≈ 378.000 PEP), tegen de koers van Kraken van de laatste paar minuten; daarvoor is geen API-sleutel nodig. Met een klein schakelaartje linksonder kunnen bezoekers alle prijzen in de munt laten zien; de site onthoudt hun keuze. Bestellingen blijven in euro’s: bij het afrekenen ziet de klant het precieze bedrag in de munt waarmee hij betaalt.
+
 > **Waarschuwing:** Laat munten weg die een tag of memo bij een storting nodig hebben (zoals XRP): een storting zonder gaat verloren.
 
 **Waar het geld naartoe gaat:**

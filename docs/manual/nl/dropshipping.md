@@ -1,6 +1,6 @@
 # Dropshipping
 
-Met dropshipping verkoop je producten van een leverancier, en de leverancier stuurt de bestelling naar je klant. **Dropshipping** in het menu koppelt je leveranciers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify** en **AliExpress**.
+Met dropshipping verkoop je producten van een leverancier, en de leverancier stuurt de bestelling naar je klant. **Dropshipping** in het menu koppelt je leveranciers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify**, **AliExpress** en elke **Shopify**-winkel waarvan je de producten mag doorverkopen.
 
 ## Een leverancier koppelen
 
@@ -15,7 +15,17 @@ Zoek in de catalogus van een leverancier, op woord of categorie, en open een pro
 - de prijs komt uit de inkoopprijs met je opslag, minimale winst, btw en afronding, of een prijs die je zelf instelt;
 - prijzen in een andere munt worden omgerekend met de wisselkoersen van de Europese Centrale Bank.
 
-Elke paar uur worden de voorraad en inkoopprijs van geïmporteerde producten bijgewerkt. Prijzen volgen de inkoopprijs, tenzij je de prijs van een product met de hand instelt.
+Elke paar uur worden de voorraad en inkoopprijs van geïmporteerde producten bijgewerkt. Prijzen volgen de inkoopprijs, tenzij je de prijs van een product met de hand instelt. Een product dat de leverancier niet meer heeft, staat daarna op uitverkocht.
+
+## Een Shopify-winkel doorverkopen
+
+Kies **Shopify** en vul het adres van de winkel in (bijvoorbeeld `https://shop.example.com`) en de munt van de prijzen. Voor zoeken en importeren is geen sleutel nodig: de prijzen van de winkel zijn je inkoopprijs, en je opslag, minimale winst en btw komen erbovenop.
+
+Vink **Import new products by themselves** aan om de hele winkel in je shop te houden. Bij elke update worden nieuwe producten geïmporteerd, producten die de winkel niet meer verkoopt verborgen, en weer getoond als ze terugkomen. Hoe vaak stel je in bij **Update every (hours)**.
+
+Vraag voor bestellingen de eigenaar van de winkel om een **Admin API-toegangstoken** (een eigen app in Shopify met de rechten `write_draft_orders` en `read_orders`). Daarmee wordt een betaalde bestelling een conceptbestelling in die winkel met het adres van je klant, die je hier bevestigt (of **Automatisch**: meteen bevestigd, betaling openstaand, die je met de eigenaar verrekent). Zonder token staat de bestelling er met een winkelwagenlink van de winkel en het adres, en bestel je hem daar zelf.
+
+Verkoop een winkel alleen door met toestemming van de eigenaar. Jij verkoopt aan je klant, dus retouren binnen de bedenktijd van 14 dagen en de garantie zijn jouw verantwoordelijkheid.
 
 ## Bestellingen
 

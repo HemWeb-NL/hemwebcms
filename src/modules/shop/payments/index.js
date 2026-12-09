@@ -26,6 +26,7 @@
 //   viewExtra(raw), saveExtra(input, cur) → settings of its own beyond the fields (Kraken: the coins and the payout)
 //   lookup(cfg, mode, body)    → the settings screen asks the provider something (POST /shop/payments/:id/lookup)
 //   publicName                 → the name customers see, where it differs from the provider's (Kraken: Crypto)
+//   icons(cfg, method)         → optional: [{ name, icon }] logos shown with the method at checkout (Kraken: the coins)
 // cfg.mode (not enumerable) is the mode the settings are for.
 // Statuses: paid, open, canceled, expired, failed, refunded.
 // Settings live in the 'shop' setting under payments.<id>; per-mode values are stored as test_<field> / live_<field>,
@@ -124,7 +125,9 @@ function available(s, base) {
     out.push({
       id: x.key, provider: x.provider.id, method: x.method.id,
       name: r.label || (x.index === 0 ? raw.label || x.provider.checkoutName || x.provider.name : x.method.name),
-      methods: x.method.desc || (single ? x.provider.methods : ''), by: x.provider.name,
+      methods: x.method.desc || (single ? x.provider.methods : ''), by: x.provider.publicName ? '' : x.provider.name,
+      // logos of what the method takes (Kraken: every coin that can be paid with right now)
+      icons: x.provider.icons ? x.provider.icons(cfgFor(s, x.provider.id, s.mode), x.method) : null,
       manual: !!x.provider.manual, fee: r.charge === 'customer' ? { fixed_cents: r.fee_fixed_cents, percent: r.fee_percent } : null,
       min_cents: r.min_cents, max_cents: r.max_cents,
     });

@@ -1,5 +1,5 @@
 'use strict';
-// A stand-in for the dropshipping suppliers (CJdropshipping, Printful), the ECB exchange rates, the free-image searches
+// A stand-in for the dropshipping suppliers (CJdropshipping, Printful, a Shopify store), the ECB exchange rates, the free-image searches
 // (Openverse, Wikimedia Commons) and the photos they point to. The CMS sends every supplier address to it with
 // HEMWEB_DROPSHIP_MOCK=<base> (as <base>/<host><path>); photos are served from <base>/img/<name>.png.
 const http = require('http');
@@ -18,6 +18,12 @@ function dropshipMock({ port = 0 } = {}) {
   const calls = [];
   const PNG = png();
   let base = '';
+  // the Shopify store's catalogue; a test can change it (add or remove products, sell out a variant)
+  const shopify = { products: [
+    { id: 1, handle: 'frog-tee', title: 'Frog tee', product_type: 'Shirts', vendor: 'Frog', tags: ['merch'], images: [{ src: '//cdn.shopify.com/s/files/frog-tee.png' }],
+      variants: [{ id: 101, title: 'S', price: '25.00', sku: 'TEE-S', available: true }, { id: 102, title: 'M', price: '25.00', sku: 'TEE-M', available: false }] },
+    { id: 2, handle: 'frog-mug', title: 'Frog mug', product_type: 'Mugs', vendor: 'Frog', tags: [], images: [], variants: [{ id: 201, title: 'Default Title', price: '12.00', sku: 'MUG', available: true }] },
+  ] };
   const server = http.createServer(async (req, res) => {
     let body = ''; for await (const ch of req) body += ch;
     const url = new URL(req.url, 'http://x'), p = url.pathname;
@@ -67,6 +73,28 @@ function dropshipMock({ port = 0 } = {}) {
       return json(404, { code: 404, error: { message: 'Not found ' + q } });
     }
 
+    // ---------------- a Shopify store (shop.example.com, Admin API at frog-shop.myshopify.com) ----------------
+    if (p.startsWith('/shop.example.com/')) {
+      const q = p.slice('/shop.example.com'.length);
+      if (q === '/meta.json') return json(200, { name: 'Frog shop', currency: 'USD', myshopify_domain: 'frog-shop.myshopify.com' });
+      if (q === '/products.json') { const n = +(call.query.page || 1), lim = +(call.query.limit || 30); return json(200, { products: shopify.products.slice((n - 1) * lim, n * lim) }); }
+      const m = /^\/products\/([^/]+)\.js$/.exec(q);
+      const pr = m && shopify.products.find((x) => x.handle === decodeURIComponent(m[1]));
+      if (pr) return json(200, { id: pr.id, handle: pr.handle, title: pr.title, description: '<p>Soft <b>frog</b> merch.</p><script>alert(1)</script>', images: pr.images.map((i) => i.src),
+        variants: pr.variants.map((v) => ({ id: v.id, title: v.title, sku: v.sku, price: Math.round(parseFloat(v.price) * 100), available: v.available, featured_image: null })) });
+      return json(404, { errors: 'Not Found' });
+    }
+    if (p.startsWith('/frog-shop.myshopify.com/admin/api/2024-10')) {
+      if (req.headers['x-shopify-access-token'] !== 'shpat-good') return json(401, { errors: '[API] Invalid API key or access token' });
+      const q = p.slice('/frog-shop.myshopify.com/admin/api/2024-10'.length);
+      if (q === '/shop.json') return json(200, { shop: { name: 'Frog shop' } });
+      if (q === '/draft_orders.json' && req.method === 'POST') return json(201, { draft_order: { id: 55, name: '#D5', status: 'open', order_id: null } });
+      if (q === '/draft_orders/55/complete.json' && req.method === 'PUT') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
+      if (q === '/draft_orders/55.json') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
+      if (q === '/orders/66.json') return json(200, { order: { id: 66, financial_status: 'pending', fulfillment_status: 'fulfilled', fulfillments: [{ tracking_company: 'USPS', tracking_numbers: ['9400FROG'], tracking_urls: ['https://tools.usps.com/x'] }] } });
+      return json(404, { errors: 'Not Found ' + q });
+    }
+
     // ---------------- free images ----------------
     if (p === '/api.openverse.org/v1/images/') return json(200, { page_count: 1, results: [{ id: 'ov-1', title: 'Bread on a table', url: `${base}/img/bread.png`, thumbnail: `${base}/img/bread-t.png`, creator: 'Jan', license: 'cc0', license_version: '1.0', license_url: 'https://creativecommons.org/publicdomain/zero/1.0/', foreign_landing_url: 'https://example.org/bread', source: 'flickr', width: 8, height: 8 }] });
     if (p === '/api.openverse.org/v1/images/ov-1/') return json(200, { id: 'ov-1', title: 'Bread on a table', url: `${base}/img/bread.png`, thumbnail: `${base}/img/bread-t.png`, creator: 'Jan', license: 'cc0', license_version: '1.0', foreign_landing_url: 'https://example.org/bread', source: 'flickr' });
@@ -81,7 +109,7 @@ function dropshipMock({ port = 0 } = {}) {
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     base = `http://127.0.0.1:${server.address().port}`;
-    resolve({ base, calls, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
+    resolve({ base, calls, shopify, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
   }));
 }
 

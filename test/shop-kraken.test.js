@@ -310,3 +310,26 @@ test('every coin has its logo: the bundled one, else its own (fetched once and k
   assert.match(r.headers.get('content-type'), /svg/); assert.match(await r.text(), /ZZZZ/);
   assert.equal((await get('/coin-icons/..%2Fetc')).status, 404);
 });
+
+test('prices also in a coin: the rate from the exchange, the script on every page, prices marked for it', async () => {
+  const pub = client(srv.base);
+  let r = await pub.get('/shop-api/coin-price');
+  assert.equal(r.json.symbol, null);
+  assert.equal((await save({ provider: { id: 'kraken', price_coin: 'pep!' } })).status, 400);
+  assert.equal((await save({ provider: { id: 'kraken', price_coin: 'pep' } })).status, 200);
+  r = await pub.get('/shop-api/coin-price');
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.symbol, 'PEP'); assert.equal(r.json.name, 'Pepecoin');
+  assert.ok(Math.abs(r.json.eur / 0.00012 - 1) < 0.002, r.text);
+  const page = (await pub.get('/product/' + mug.slug)).text;
+  assert.match(page, /<script src="\/shop-assets\/coin-price\.js" defer data-coin="PEP"/);
+  assert.match(page, new RegExp(`data-cents="${mug.price_cents}"`));
+  assert.equal((await pub.get('/shop-assets/coin-price.js')).status, 200);
+  assert.equal((await pub.get('/shop-assets/coin-price.css')).status, 200);
+  await save({ provider: { id: 'kraken', price_coin: '' } });
+  assert.doesNotMatch((await pub.get('/product/' + mug.slug)).text, /coin-price\.js/);
+  // the checkout shows a logo for every coin, and not the exchange's name
+  const cart = (await pub.get('/cart')).text;
+  assert.match(cart, /data-coin-icons/);
+  assert.match(cart, /\/coin-icons\/btc/);
+  assert.doesNotMatch(cart, /Kraken/);
+});

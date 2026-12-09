@@ -76,6 +76,10 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .ck-choice input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--red); margin: 0; }
 .ck-choice__body { display: grid; gap: .1rem; flex: 1; min-width: 0; }
 .ck-choice__body small { color: var(--muted); font-size: .88rem; }
+/* the crypto method: a logo for every coin it takes */
+.ck-coins { display: flex; flex-wrap: wrap; gap: 3px; margin: .2rem 0 .1rem; max-width: 30rem; }
+.ck-coins img { width: 18px; height: 18px; border-radius: 50%; background: var(--slab-2); }
+.ck-coins img[hidden] { display: none; }
 .ck-pay-logo { flex: none; width: 2.6rem; height: 1.7rem; border-radius: 5px; background: var(--slab-2) center / 70% no-repeat; }
 .ck-pay-logo.is-mollie { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18' fill='none' stroke='%2322262D' stroke-width='2'/%3E%3C/svg%3E"); }
 .ck-pay-logo.is-stripe { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18M6 15h4' fill='none' stroke='%23635BFF' stroke-width='2'/%3E%3C/svg%3E"); }

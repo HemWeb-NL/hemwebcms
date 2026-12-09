@@ -2,7 +2,7 @@
 /*
  * Dropshipping: products from suppliers in the webshop, orders sent on to them.
  *
- *   Suppliers   CJdropshipping, BigBuy, Printful, Printify and AliExpress (providers/*.js). Keys are stored encrypted.
+ *   Suppliers   CJdropshipping, BigBuy, Printful, Printify, AliExpress and any Shopify store (providers/*.js). Keys are stored encrypted.
  *   Import      search a supplier, import a product (each variant becomes a shop product), photos into the media
  *               library, the price from the cost: markup, minimum profit, VAT and rounding (or a price you set).
  *               Supplier prices in another currency are converted with the ECB rates.
@@ -26,7 +26,7 @@ const common = require('./providers/common');
 
 const PERM = 'dropship.manage';
 // written out one by one: the release build (dist) bundles only requires it can read, not require('./providers/' + id)
-const PROVIDERS = [require('./providers/cj'), require('./providers/bigbuy'), require('./providers/printful'), require('./providers/printify'), require('./providers/aliexpress')];
+const PROVIDERS = [require('./providers/cj'), require('./providers/bigbuy'), require('./providers/printful'), require('./providers/printify'), require('./providers/aliexpress'), require('./providers/shopify')];
 const byId = (id) => PROVIDERS.find((p) => p.id === id);
 const d = () => db.get();
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -164,7 +164,7 @@ async function sync({ productId = null, limit = 300 } = {}) {
   const links = productId ? d().prepare('SELECT * FROM dropship_links WHERE product_id = ?').all(+productId) : d().prepare('SELECT * FROM dropship_links ORDER BY synced_at LIMIT ?').all(limit);
   const groups = new Map();
   for (const l of links) { const k = l.provider + '\u0000' + l.supplier_product_id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(l); }
-  let updated = 0, failed = 0; const errors = [];
+  let updated = 0, failed = 0, added = 0, hidden = 0, shown = 0; const errors = [];
   try {
     for (const ls of groups.values()) {
       const p = byId(ls[0].provider), c = cfgFor(ls[0].provider, s);
@@ -177,17 +177,49 @@ async function sync({ productId = null, limit = 300 } = {}) {
           const cost = v && v.cost_cents !== null ? await toShop(v.cost_cents, prod.currency || p.currency, s) : l.cost_cents;
           const price = l.auto_price && cost ? priceFor(cost, s, l.markup_pct ?? s.markup_pct) : null;
           d().prepare(`UPDATE products SET stock = ?, ${price ? 'price_cents = ?, ' : ''}updated_at = datetime('now') WHERE id = ?`).run(...[stock, ...(price ? [price] : []), l.product_id]);
-          d().prepare("UPDATE dropship_links SET stock = ?, cost_cents = ?, synced_at = datetime('now'), error = '' WHERE id = ?").run(stock, cost, l.id);
+          d().prepare("UPDATE dropship_links SET stock = ?, cost_cents = ?, synced_at = datetime('now'), error = CASE WHEN error = ? THEN error ELSE '' END WHERE id = ?").run(stock, cost, GONE, l.id);
           updated++;
         }
       } catch (e) {
         failed += ls.length; errors.push(`${p.name} ${ls[0].supplier_product_id}: ${e.message}`);
-        d().prepare("UPDATE dropship_links SET synced_at = datetime('now'), error = ? WHERE provider = ? AND supplier_product_id = ?").run(String(e.message).slice(0, 300), ls[0].provider, ls[0].supplier_product_id);
+        if (e.status === 404) for (const l of ls) d().prepare("UPDATE products SET stock = 0, updated_at = datetime('now') WHERE id = ?").run(l.product_id);   // gone at the supplier: not for sale
+        d().prepare("UPDATE dropship_links SET synced_at = datetime('now'), error = CASE WHEN error = ? THEN error ELSE ? END WHERE provider = ? AND supplier_product_id = ?").run(GONE, String(e.message).slice(0, 300), ls[0].provider, ls[0].supplier_product_id);
       }
     }
-    if (!productId) await refreshOrders().catch(() => {});
+    if (!productId) {
+      const r = await autoImport(s).catch((e) => ({ added: 0, hidden: 0, shown: 0, errors: [e.message] }));
+      added = r.added; hidden = r.hidden; shown = r.shown; errors.push(...r.errors);
+      await refreshOrders().catch(() => {});
+    }
   } finally { if (!productId) syncing = false; }
-  return { ok: true, updated, failed, errors: errors.slice(0, 10) };
+  return { ok: true, updated, failed, added, hidden, shown, errors: errors.slice(0, 10) };
+}
+
+// suppliers with "import new products by themselves" (a catalog() list): new products are imported, products the
+// supplier stopped selling are hidden in the shop, and shown again when they come back
+const GONE = 'No longer sold by the supplier';
+async function autoImport(s = settings(), { max = 50 } = {}) {
+  let added = 0, hidden = 0, shown = 0; const errors = [];
+  for (const p of PROVIDERS) {
+    const c = cfgFor(p.id, s);
+    if (!p.catalog || !c.enabled || !c.auto_import || !p.ready(c)) continue;
+    let cat;
+    try { cat = await p.catalog(c, ctxFor(s)); } catch (e) { errors.push(`${p.name}: ${e.message}`); continue; }
+    if (!Array.isArray(cat) || !cat.length) continue;   // an empty list is more likely a hiccup than an empty store
+    const ids = new Set(cat.map((x) => String(x.id)));
+    const links = d().prepare('SELECT l.*, pr.active FROM dropship_links l JOIN products pr ON pr.id = l.product_id WHERE l.provider = ?').all(p.id);
+    const have = new Set(links.map((l) => l.supplier_product_id));
+    for (const l of links) {
+      if (!ids.has(l.supplier_product_id) && l.active) { d().prepare("UPDATE products SET active = 0, stock = 0, updated_at = datetime('now') WHERE id = ?").run(l.product_id); d().prepare('UPDATE dropship_links SET stock = 0, error = ? WHERE id = ?').run(GONE, l.id); hidden++; }
+      else if (ids.has(l.supplier_product_id) && !l.active && l.error === GONE) { d().prepare("UPDATE products SET active = 1, updated_at = datetime('now') WHERE id = ?").run(l.product_id); d().prepare("UPDATE dropship_links SET error = '' WHERE id = ?").run(l.id); shown++; }
+    }
+    for (const item of cat) {
+      if (have.has(String(item.id)) || added >= max) continue;
+      try { const r = await importProduct({ provider: p.id, id: item.id, category: item.category || '' }); if (r.imported.length) added++; }
+      catch (e) { errors.push(`${p.name} ${item.id}: ${e.message}`); }
+    }
+  }
+  return { added, hidden, shown, errors };
 }
 
 // ------------------------------------------------------------------ orders to suppliers
@@ -481,5 +513,5 @@ module.exports = {
   // for the setup wizard: the suppliers and saving their settings
   providerInfo: () => PROVIDERS.map((p) => ({ id: p.id, name: p.name, help: p.help, fields: p.fields.map(({ name, label, secret, type, placeholder }) => ({ name, label, secret: !!secret, type: type || 'text', placeholder: placeholder || '' })) })),
   saveSettings,
-  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, sync, forward, confirm, store, PROVIDERS },
+  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, sync, autoImport, forward, confirm, store, PROVIDERS },
 };

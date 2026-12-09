@@ -1,5 +1,5 @@
 'use strict';
-// Dropshipping (CJdropshipping and Printful against a stand-in): keys stored encrypted, search, import as shop
+// Dropshipping (CJdropshipping, Printful and a Shopify store against a stand-in): keys stored encrypted, search, import as shop
 // products with photos and the price from the markup rules, a paid order sent on to the supplier (automatic and
 // draft + confirm), tracking back on the order, the stock/price sync; and free images (Openverse, Wikimedia) and the
 // AI's guide to every feature.
@@ -118,6 +118,68 @@ test('Printful: designed products import with their cost; orders as a draft', as
   const imp = await admin.post('/admin/api/dropship/import', { provider: 'printful', id: '555', images: false });
   assert.equal(imp.status, 200, imp.text);
   assert.equal(imp.json.imported[0].cost_cents, 925);
+});
+
+test('Shopify: a store\'s products with its prices; new ones come in by themselves, dropped ones are hidden; draft orders', async () => {
+  let r = await admin.put('/admin/api/dropship/settings', { providers: { shopify: { enabled: true, store_url: 'shop.example.com', currency: 'USD', order_mode: 'draft' } } });
+  assert.equal(r.status, 200, r.text);
+  r = await admin.post('/admin/api/dropship/test', { provider: 'shopify' });
+  assert.equal(r.status, 200, r.text); assert.match(r.json.message, /Frog shop: 2 products/);
+  const s = await admin.get('/admin/api/dropship/search?provider=shopify&q=mug');
+  assert.deepEqual(s.json.items.map((i) => i.id), ['frog-mug']);
+  assert.equal(s.json.items[0].cost_cents, 1200);
+  const imp = await admin.post('/admin/api/dropship/import', { provider: 'shopify', id: 'frog-tee', images: false });
+  assert.equal(imp.status, 200, imp.text);
+  assert.equal(imp.json.imported.length, 2);
+  const small = imp.json.imported.find((x) => x.variant === 'S'), medium = imp.json.imported.find((x) => x.variant === 'M');
+  assert.ok(Math.abs(small.cost_cents - 2273) <= 1, `$25 at 1.10 is about €22.73 (${small.cost_cents})`);
+  assert.equal(medium.stock, 0, 'a sold-out size is not for sale');
+  const prods = async () => (await admin.get('/admin/api/shop/products')).json.products;
+  assert.doesNotMatch((await prods()).find((p) => p.id === small.product_id).description, /<script/);
+
+  // automatic: the mug comes in at the next update
+  await admin.put('/admin/api/dropship/settings', { providers: { shopify: { auto_import: true } } });
+  r = await admin.post('/admin/api/dropship/sync', {});
+  assert.equal(r.status, 200, r.text); assert.equal(r.json.added, 1, r.text);
+  const mugLink = (await admin.get('/admin/api/dropship/products')).json.products.find((p) => p.supplier_product_id === 'frog-mug');
+  assert.ok(mugLink, 'the mug is imported');
+  assert.ok((await prods()).find((p) => p.id === mugLink.product_id).active);
+  // the store stops selling the mug: hidden; it comes back: shown again
+  const mug = dm.shopify.products.pop();
+  r = await admin.post('/admin/api/dropship/sync', {});
+  assert.equal(r.json.hidden, 1, r.text);
+  assert.ok(!(await prods()).find((p) => p.id === mugLink.product_id).active);
+  dm.shopify.products.push(mug);
+  r = await admin.post('/admin/api/dropship/sync', {});
+  assert.equal(r.json.shown, 1, r.text); assert.equal(r.json.added, 0);
+  assert.ok((await prods()).find((p) => p.id === mugLink.product_id).active);
+
+  // without a token: an order by hand with the store's cart link
+  const buy = async () => {
+    await client(srv.base).post('/shop-api/checkout', { items: [{ id: small.product_id, qty: 2 }], customer, provider: 'bank' });
+    const o = (await admin.get('/admin/api/shop/orders')).json.orders[0];
+    await admin.put(`/admin/api/shop/orders/${o.id}/status`, { status: 'paid' });
+    let row;
+    for (let i = 0; i < 40 && !row; i++) { await new Promise((x) => setTimeout(x, 100)); row = (await admin.get('/admin/api/dropship/orders')).json.orders.find((x) => x.order_id === o.id && x.provider === 'shopify'); }
+    return row;
+  };
+  let row = await buy();
+  assert.equal(row.status, 'manual');
+  assert.match(row.message, /https:\/\/shop\.example\.com\/cart\/101:2/); assert.match(row.message, /Kerkstraat 12a, 2611 AB Delft/i);
+  // with the store owner's Admin API token: a draft order with the customer's address, confirmed, tracking back
+  await admin.put('/admin/api/dropship/settings', { providers: { shopify: { admin_token: 'shpat-good' } } });
+  r = await admin.post('/admin/api/dropship/test', { provider: 'shopify' });
+  assert.match(r.json.message, /Admin API token works/);
+  row = await buy();
+  assert.equal(row.status, 'draft', JSON.stringify(row)); assert.equal(row.supplier_order_id, '55');
+  const sent = dm.calls.filter((c) => c.path.endsWith('/draft_orders.json')).at(-1).json.draft_order;
+  assert.deepEqual(sent.line_items, [{ variant_id: 101, quantity: 2 }]);
+  assert.equal(sent.shipping_address.zip, '2611 AB'); assert.equal(sent.shipping_address.last_name, 'de Vries'); assert.equal(sent.email, 'sanne@example.com');
+  const c = await admin.post(`/admin/api/dropship/orders/${row.id}/confirm`, {});
+  assert.equal(c.status, 200, c.text); assert.equal(c.json.results[0].status, 'confirmed');
+  assert.ok(dm.calls.some((x) => x.path.endsWith('/draft_orders/55/complete.json') && x.query.payment_pending === 'true'));
+  const rf = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
+  assert.equal(rf.json.order.status, 'shipped'); assert.equal(rf.json.order.tracking[0].code, '9400FROG');
 });
 
 test('free images: search (only free licences by default), add to the media library with credit', async () => {

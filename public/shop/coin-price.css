@@ -1,0 +1,10 @@
+/* prices also in a coin (coin-price.js) */
+.coin-alt { display: block; font-size: .8em; font-weight: 400; opacity: .72; font-variant-numeric: tabular-nums; }
+.price-lg .coin-alt { font-size: .55em; margin-top: .15em; }
+.coin-switch { position: fixed; left: 16px; bottom: 16px; z-index: 60; display: flex; padding: 3px; gap: 2px; border-radius: 999px;
+  background: var(--card, #fff); color: var(--ink, #1d1d1b); box-shadow: 0 2px 10px rgba(0, 0, 0, .18); font: 600 13px/1 system-ui, sans-serif; }
+.coin-switch button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.coin-switch button[aria-pressed="true"] { background: var(--accent, #2e7d32); color: #fff; }
+.coin-switch button:focus-visible { outline: 2px solid var(--accent, #2e7d32); outline-offset: 2px; }
+.coin-switch img { width: 16px; height: 16px; border-radius: 50%; }
+@media print { .coin-switch, .coin-alt { display: none; } }

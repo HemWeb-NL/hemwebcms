@@ -125,7 +125,7 @@
         (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + money(c.deposit_cents) + '</span></div>' : '') +
         '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? money(c.shipping_cents) : T('Free')) + '</span></div>' +
         (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + money(c.payment_fee_cents) + '</span></div>' : '') +
-        '<div class="line total"><span>' + T('Total') + '</span><span>' + money(c.total_cents) + '</span></div><p class="note">' + T('Including {} VAT', money(c.vat_cents)) + '</p>';
+        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', money(c.vat_cents)) + '</p>';
     }
     // the payment step: the costs of each method for this cart, and methods that are not offered for this amount
     function paymentOptions(c) {
@@ -659,5 +659,15 @@
   }
   // ======================= a select that submits its form (sorting the products) =======================
   document.addEventListener('change', function (e) { if (e.target.matches && e.target.matches('select[data-autosubmit]') && e.target.form) e.target.form.submit(); });
+  // the coin logos with the crypto method: from hemweb.nl, else this site's /coin-icons, else hidden
+  function coinLogo(img) {
+    var m = /\/coin-icons\/([a-z0-9]+)$/.exec(img.src);
+    if (m && !img.getAttribute('data-local') && img.src.indexOf(location.origin) !== 0) { img.setAttribute('data-local', '1'); img.src = '/coin-icons/' + m[1]; }
+    else img.hidden = true;
+  }
+  $$('[data-coin-icons] img').forEach(function (img) {
+    img.addEventListener('error', function () { coinLogo(img); });
+    if (img.complete && !img.naturalWidth) coinLogo(img);
+  });
   count();
 })();

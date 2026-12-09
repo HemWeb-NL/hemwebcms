@@ -806,6 +806,7 @@ module.exports = {
     { name: 'api_secret', label: 'Private key', secret: true, placeholder: 'Private key', check: (v) => (/^[A-Za-z0-9+/=]{40,200}$/.test(v) ? null : 'the private key is the long base64 text Kraken shows once') },
     { name: 'withdraw_key', label: 'Withdrawal key', placeholder: 'My bank account', hint: 'The name of your bank account in Kraken (Funding → Withdraw → EUR). The euros go there when they are paid out to your bank.', max: 64 },
     { name: 'surcharge', label: 'Surcharge (%)', default: '10', hint: 'On top of the order amount, besides the fees.', check: (v) => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 50 ? null : 'the surcharge is between 0 and 50%'; } },
+    { name: 'price_coin', label: 'Also show prices in', placeholder: 'PEP', max: 10, hint: 'A coin symbol, for example PEP or BTC: every price on the site also shows its worth in that coin at today’s rate, and visitors can switch to prices in the coin. Leave empty for euros only.', check: (v) => (v === '' || /^[A-Za-z0-9]{2,10}$/.test(v) ? null : 'a coin symbol such as PEP') },
     { name: 'minutes', label: 'Time to pay (minutes)', default: '30', hint: 'The customer pays within this time; then the payment and the order expire. A payment that still arrives is processed when it covers the order.', check: (v) => { const n = Number(v); return Number.isInteger(n) && n >= 10 && n <= 180 ? null : 'between 10 and 180 minutes'; } },
   ],
   DEFAULT_COINS, ICONS, PAYOUTS, iconUrl, createCryptoPay, engineFor, clientFor, confFor, liveReady, store,
@@ -824,6 +825,16 @@ module.exports = {
     return !!(h.coins[method.param] && h.coins[method.param].ok);
   },
   warm: (cfg) => warm(cfg, modeOf(cfg)),
+  // the checkout shows every coin that can be paid with right now (also the automatic ones), one logo per symbol
+  icons(cfg, method) {
+    const mode = modeOf(cfg), h = health[mode];
+    let coins = [];
+    try { coins = engineFor(cfg, mode).cfg().coins; } catch { return null; }
+    coins = coins.filter((c) => !h.at || (h.coins[c.id] && h.coins[c.id].ok));
+    if (method && method.param) coins = coins.filter((c) => c.id === method.param);
+    const seen = new Set();
+    return coins.filter((c) => !seen.has(c.symbol) && seen.add(c.symbol)).map((c) => ({ name: String(c.name).replace(/ \(.*\)$/, ''), symbol: c.symbol, icon: iconUrl(c.icon, c.symbol) }));
+  },
   // the settings screen: the coins and the payout; saving them (index.js save())
   viewExtra: (r) => ({ coins: coinsSetting(r), payout: payoutSetting(r), auto: { on: !!(r.auto && r.auto.on), max_spread: (r.auto && r.auto.max_spread) || 1, min_volume: (r.auto && r.auto.min_volume) ?? 100000, max_impact: (r.auto && r.auto.max_impact) || 2 },
     custom: Array.isArray(r.coins) && r.coins.length > 0, icons: ICONS, iconBase: ICON_BASE(), defaults: DEFAULT_COINS, payouts: PAYOUTS }),
