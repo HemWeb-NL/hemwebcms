@@ -72,7 +72,7 @@
     }).catch(App.fail);
   }
   var reloadTimer = null;
-  function reloadSoon() { clearTimeout(reloadTimer); reloadTimer = setTimeout(function () { App.api('GET', '/calendar/boot').then(function (b) { S.boot = b; drawSide(); load(); }).catch(function () {}); }, 300); }
+  function reloadSoon() { clearTimeout(reloadTimer); reloadTimer = setTimeout(function () { App.api('GET', '/calendar/boot').then(function (b) { if (!S.root.isConnected) return; S.boot = b; titleBar(); drawSide(); load(); }).catch(function () {}); }, 300); }
   function hoursOn(date) { if (!S.hours || !S.hours.days) return null; for (var i = 0; i < S.hours.days.length; i++) if (S.hours.days[i].date === date) return S.hours.days[i]; return null; }
 
   // ------------------------------------------------------------------ the screen
@@ -100,6 +100,7 @@
         '<div class="seg" role="tablist">' + ['month', 'week', 'day', 'agenda'].map(function (v) { return '<button data-view="' + v + '" role="tab">' + T({ month: 'Month', week: 'Week', day: 'Day', agenda: 'Agenda' }[v]) + '</button>'; }).join('') + '</div>' +
         '</div><div class="cal-body" id="cal-body"></div></section></div>';
       bind(c);
+      titleBar();
       drawSide();
       var live = function () { reloadSoon(); };
       if (App.socket) { App.socket.on('calendar:changed', live); App.onLeave(function () { App.socket.off('calendar:changed', live); }); }
@@ -107,7 +108,7 @@
       document.addEventListener('keydown', keys);
       return load().then(function () {
         if (q.event) openEvent(+q.event);
-        else if (q['new']) editEvent(null, {});
+        else if (q['new']) newAt({});
       });
     });
   } };
@@ -117,7 +118,7 @@
     var k = e.key.toLowerCase();
     if (k === 't') go('today'); else if (k === 'j' || k === 'arrowright') go('next'); else if (k === 'k' || k === 'arrowleft') go('prev');
     else if (k === 'm') setView('month'); else if (k === 'w') setView('week'); else if (k === 'd') setView('day'); else if (k === 'a') setView('agenda');
-    else if (k === 'n' || k === 'c') editEvent(null, {});
+    else if (k === 'n' || k === 'c') newAt({});
     else return;
     e.preventDefault();
   }
@@ -131,8 +132,6 @@
   }
 
   function bind(c) {
-    $('#cal-new').addEventListener('click', function () { editEvent(null, {}); });
-    $('#cal-sync').addEventListener('click', syncDialog);
     c.addEventListener('click', function (e) {
       var a = e.target.closest('[data-act]');
       if (a) {
@@ -186,6 +185,87 @@
     if (e.all_day) return dayLabel(e.start, { day: 'numeric', month: 'short', year: 'numeric' });
     var p = parts(Date.parse(e.start), S.tz);
     return dayLabel(p.date, { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + p.time;
+  }
+
+  // ------------------------------------------------------------------ the top bar: the modules' pages, sync, new
+  function titleBar() {
+    var acts = [], seen = {};
+    S.boot.calendars.forEach(function (c) { (c.actions || []).forEach(function (a) { if (!seen[a.url]) { seen[a.url] = 1; acts.push({ a: a, cal: c }); } }); });
+    App.setTitle('Calendar', acts.map(function (x, i) { return '<button class="btn" data-tool="' + i + '">' + (x.a.icon ? I(x.a.icon) : '') + no(x.a.label) + '</button>'; }).join('') +
+      '<button class="btn" id="cal-sync">' + I('refresh') + T('Sync with apps') + '</button><button class="btn btn-red" id="cal-new">' + I('plus') + T(planners().length ? 'New' : 'New event') + '</button>');
+    $('#cal-new').addEventListener('click', function () { newAt({}); });
+    $('#cal-sync').addEventListener('click', syncDialog);
+    $$('[data-tool]').forEach(function (b) { var x = acts[+b.getAttribute('data-tool')]; b.addEventListener('click', function () { panel(x.a.url, { title: x.a.label, cal: x.cal }); }); });
+  }
+
+  // ------------------------------------------------------------------ something new: an event, or what a module plans
+  // what the site's modules plan from the calendar (linked calendars with plan, for who may write in them)
+  function planners() { var out = []; S.boot.calendars.forEach(function (c) { (c.plan || []).forEach(function (p) { out.push({ cal: c, p: p }); }); }); return out; }
+  // the time someone picked, in the calendar's time zone: { date, start, end, all_day }
+  function slotOf(base) {
+    if (!base.start) return { date: '', start: '', end: '', all_day: 0, none: true };   // New: the module's form asks the day
+    if (base.all_day) return { date: base.start, start: '', end: '', all_day: 1 };
+    var s = parts(Date.parse(base.start), S.tz), e = parts(Date.parse(base.end), S.tz);
+    if (base.dayOnly) return { date: s.date, start: '', end: '', all_day: 0 };
+    return { date: s.date, start: s.time, end: e.date === s.date ? e.time : '23:59', all_day: 0 };
+  }
+  function fill(url, slot) { return url.replace(/\{(date|start|end|all_day)\}/g, function (m, k) { return encodeURIComponent(String(slot[k])); }); }
+  function newAt(base) {
+    base = base || {};
+    var list = planners();
+    var plain = function () { var b = Object.assign({}, base); delete b.dayOnly; return editEvent(null, b); };
+    if (!list.length) return plain();
+    var slot = slotOf(base);
+    var when = slot.none ? '' : dayLabel(slot.date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (slot.start ? ', ' + slot.start + ' – ' + slot.end : '');
+    when = when.charAt(0).toUpperCase() + when.slice(1);
+    var html = (when ? '<p class="cal-plan-when">' + I('calendar') + ' ' + esc(when) + '</p>' : '') + '<div class="cal-plan">' +
+      list.map(function (x, i) { return '<button type="button" class="cal-plan-opt" data-plan="' + i + '" style="--c:' + esc(x.p.color || x.cal.color) + '"><i></i><span><b translate="no">' + esc(x.p.label) + '</b><small translate="no">' + esc(x.cal.name) + '</small></span>' + I('back') + '</button>'; }).join('') +
+      '<button type="button" class="cal-plan-opt plain" data-plan="-1"><i>' + I('plus') + '</i><span><b>' + T('An event') + '</b><small>' + T('In one of your calendars, with guests and reminders') + '</small></span>' + I('back') + '</button></div>';
+    var m = App.modal(T('What do you want to plan?'), html);
+    m.el.querySelector('.modal').classList.add('cal-plan-modal');
+    m.el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-plan]'); if (!b) return;
+      var i = +b.getAttribute('data-plan'); m.close();
+      if (i < 0) return plain();
+      panel(fill(list[i].p.url, slot), { title: list[i].p.label, cal: list[i].cal, slot: slot });
+    });
+  }
+  // a page of a module in a panel over the calendar; it says when something changed (postMessage 'hemweb:panel')
+  function panel(path, opts) {
+    opts = opts || {};
+    var changed = false, goto = null, root = S.root;
+    var m = App.modal(opts.title || '', '<iframe class="cal-panel-frame" data-hemweb-panel title="' + esc(opts.title || '') + '" src="' + esc(path) + '"></iframe>', { wide: true, onClose: function () {
+      window.removeEventListener('message', onMsg);
+      if (!root.isConnected) return;
+      if (goto) { S.date = goto.date; if (goto.view) { S.view = goto.view; store('hw-cal-view', S.view); } }
+      // what was planned in a calendar that was switched off: switched on, so it can be seen
+      var c = opts.cal && calOf(opts.cal.id);
+      if (changed && c && c.hidden) { c.hidden = false; App.api('PUT', '/calendar/calendars/' + c.id, { hidden: false }).then(function () { drawSide(); load(); }).catch(function () {}); }
+      if (changed || goto) load();
+    } });
+    var box = m.el.querySelector('.modal'), head = m.el.querySelector('.modal-head'), frame = m.el.querySelector('iframe');
+    box.classList.add('cal-panel');
+    head.querySelector('h2').setAttribute('translate', 'no');
+    var full = document.createElement('a');
+    full.className = 'icon-btn'; full.href = '/admin#/f' + path; full.title = T('Open in full screen'); full.setAttribute('aria-label', full.title); full.innerHTML = I('external');
+    full.addEventListener('click', function () { m.close(); });
+    head.insertBefore(full, head.querySelector('[data-close]'));
+    function onMsg(e) {
+      if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data) return;
+      if (e.data.type === 'hemweb:frame') {
+        if (e.data.title) head.querySelector('h2').textContent = String(e.data.title).replace(/\s*\|.*$/, '');
+        if (/^\/(?!\/)/.test(e.data.path || '')) full.href = '/admin#/f' + e.data.path;
+        return;
+      }
+      if (e.data.type !== 'hemweb:panel') return;
+      if (e.data.changed || e.data.close) changed = true;
+      if (e.data.toast) App.toast(String(e.data.toast).slice(0, 200));
+      if (/^\d{4}-\d{2}-\d{2}$/.test(e.data.goto || '')) goto = { date: e.data.goto, view: ['month', 'week', 'day', 'agenda'].indexOf(e.data.view) >= 0 ? e.data.view : null };
+      if (e.data.close) m.close(); else if (e.data.changed) load();
+    }
+    window.addEventListener('message', onMsg);
+    App.onLeave(function () { if (m.el.isConnected) m.close(); });
+    return m;
   }
 
   // ------------------------------------------------------------------ side bar
@@ -380,8 +460,8 @@
       var cell = e.target.closest('.cm-day, .cw-ad');
       if (cell && !e.target.closest('button')) {
         var dt = cell.getAttribute('data-day');
-        if (cell.classList.contains('cw-ad')) editEvent(null, { all_day: true, start: dt, end: addDays(dt, 1) });
-        else { var s = fromLocal(dt, 9 * 60, S.tz); editEvent(null, { start: isoUtc(s), end: isoUtc(s + 3600e3) }); }
+        if (cell.classList.contains('cw-ad')) newAt({ all_day: true, start: dt, end: addDays(dt, 1) });
+        else { var s = fromLocal(dt, 9 * 60, S.tz); newAt({ start: isoUtc(s), end: isoUtc(s + 3600e3), dayOnly: true }); }
       }
     };
     body.onpointermove = function (e) {
@@ -417,7 +497,7 @@
       if (g.kind === 'new') {
         g.ghost.remove();
         var s = fromLocal(g.day, g.m0, S.tz), en = fromLocal(g.m1 >= 1440 ? addDays(g.day, 1) : g.day, g.m1 % 1440, S.tz);
-        return editEvent(null, { start: isoUtc(s), end: isoUtc(en) });
+        return newAt({ start: isoUtc(s), end: isoUtc(en) });
       }
       if (!g.moved) return openEvent(+(g.el.getAttribute('data-child') || g.el.getAttribute('data-ev')), g.el.getAttribute('data-occ'));
       if (!g.o || !g.o.editable || !g.to) return draw();
@@ -494,6 +574,7 @@
       var o = S.events.filter(function (x) { return (x.child || x.id) === id && (!occ || x.occ === occ); })[0] || null;
       var shown = o ? { start: o.start, end: o.end, all_day: o.all_day } : ev;
       var me = S.boot.me.id;
+      var inPanel = ev.url && /^\/admin\/?#\/f(\/(?!\/)[^#\s]*)$/.exec(ev.url);
       var mine = ev.attendees.filter(function (a) { return a.user_id === me; })[0];
       var html = '<div class="cal-view">' +
         '<p class="cv-when"><i style="background:' + esc(ev.color || (cal && cal.color) || '#888') + '"></i>' + esc(whenLong(shown)) + '</p>' +
@@ -502,12 +583,13 @@
         (ev.location ? '<p>' + I('pin') + ' ' + (/^https?:\/\//.test(ev.location) ? '<a href="' + esc(ev.location) + '" target="_blank" rel="noopener" translate="no">' + esc(ev.location) + '</a>' : '<a href="https://www.openstreetmap.org/search?query=' + encodeURIComponent(ev.location) + '" target="_blank" rel="noopener" translate="no">' + esc(ev.location) + '</a>') + '</p>' : '') +
         (cal ? '<p class="small muted">' + I('calendar') + ' ' + no(cal.name) + (ev.organizer ? ' · ' + T('Planned by {}', '<span translate="no">' + esc(ev.organizer.name) + '</span>') : '') + '</p>' : '') +
         (ev.description ? '<div class="cv-desc" translate="no">' + esc(ev.description).replace(/\n/g, '<br>').replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>') + '</div>' : '') +
-        (ev.url ? '<p><a class="btn btn-sm" href="' + esc(ev.url) + '"' + (/^https?:/.test(ev.url) && ev.url.indexOf(location.origin) !== 0 ? ' target="_blank" rel="noopener"' : '') + '>' + I('external') + (ev.linked && ev.linked.label ? no(ev.linked.label) : T('Open link')) + '</a></p>' : '') +
+        (inPanel ? '<p><button type="button" class="btn btn-sm btn-dark" data-panel>' + I('external') + (ev.linked && ev.linked.label ? no(ev.linked.label) : T('Open link')) + '</button></p>' : '') +
+        (ev.url && !inPanel ? '<p><a class="btn btn-sm" href="' + esc(ev.url) + '"' + (/^https?:/.test(ev.url) && ev.url.indexOf(location.origin) !== 0 ? ' target="_blank" rel="noopener"' : '') + '>' + I('external') + (ev.linked && ev.linked.label ? no(ev.linked.label) : T('Open link')) + '</a></p>' : '') +
         (ev.attendees.length ? '<h4>' + T('Guests') + '</h4><ul class="cv-guests">' + ev.attendees.map(function (a) { var s = RSVP[a.status] || RSVP['needs-action']; return '<li><span translate="no">' + esc(a.name) + '</span>' + (a.user_id ? '' : ' <small class="muted" translate="no">' + esc(a.email) + '</small>') + ' <span class="chip ' + s[1] + '">' + T(s[0]) + '</span></li>'; }).join('') + '</ul>' : '') +
         (mine ? '<div class="cv-rsvp"><span>' + T('Are you going?') + '</span>' + ['accepted', 'tentative', 'declined'].map(function (s) { return '<button class="btn btn-sm' + (mine.status === s ? ' btn-dark' : '') + '" data-rsvp="' + s + '">' + T({ accepted: 'Yes', tentative: 'Maybe', declined: 'No' }[s]) + '</button>'; }).join('') + '</div>' : '') +
         '<div class="cv-rem"><h4>' + T('My reminders') + '</h4><div id="cv-rem"></div></div>' +
         '</div>';
-      var foot = (ev.editable ? '<button class="btn btn-danger" data-del>' + I('trash') + T('Delete') + '</button><button class="btn" data-copy>' + I('copy') + T('Duplicate') + '</button><button class="btn btn-red" data-edit>' + I('edit') + T('Edit') + '</button>' : '<button class="btn" data-close>' + T('Close') + '</button>');
+      var foot = (ev.editable ? '<button class="btn btn-danger" data-del>' + I('trash') + T('Delete') + '</button>' + (ev.linked ? '' : '<button class="btn" data-copy>' + I('copy') + T('Duplicate') + '</button>') + '<button class="btn btn-red" data-edit>' + I('edit') + T(ev.linked ? 'Change the time' : 'Edit') + '</button>' : '<button class="btn" data-close>' + T('Close') + '</button>');
       var m = App.modal(ev.title, html, { foot: foot });
       $('.modal-head h2', m.el).setAttribute('translate', 'no');
       var rem = reminderEditor($('#cv-rem', m.el), ev.reminders, shown.all_day, function (list) { App.api('PUT', '/calendar/events/' + id + '/reminders', { reminders: list }).then(function () { App.toast(T('Saved')); }).catch(App.fail); });
@@ -515,6 +597,7 @@
       m.el.addEventListener('click', function (e) {
         var b = e.target.closest('[data-rsvp]');
         if (b) return App.api('POST', '/calendar/events/' + id + '/rsvp', { status: b.getAttribute('data-rsvp') }).then(function () { m.close(); load(); App.toast(T('Saved')); }).catch(App.fail);
+        if (e.target.closest('[data-panel]')) { m.close(); return panel(inPanel[1], { title: ev.title, cal: cal }); }
         if (e.target.closest('[data-edit]')) { m.close(); return editEvent(ev, o || {}); }
         if (e.target.closest('[data-copy]')) { m.close(); var cp = JSON.parse(JSON.stringify(ev)); cp.id = null; cp.title = ev.title; cp.start = shown.start; cp.end = shown.end; cp.rrule = ''; return editEvent(null, cp); }
         if (e.target.closest('[data-del]')) {

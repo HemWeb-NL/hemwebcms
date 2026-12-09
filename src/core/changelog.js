@@ -7,6 +7,18 @@
  * For a new release: add its version at the top, a few short lines in English and Dutch.
  */
 const CHANGELOG = {
+  '1.15.1': {
+    en: [
+      'Calendar: other parts of the site can be planned from the calendar. Drag a time or click a day and choose what to plan: an event, or for example a course with its own form; it opens over the calendar, and the calendar shows it as soon as it is saved.',
+      'Their events open their own page over the calendar too (bookings, attendance), and their buttons (for example planning a whole year) are above the calendar.',
+      'A site’s own module can put the calendar in its part of the menu.',
+    ],
+    nl: [
+      'Agenda: andere delen van de site plan je nu vanuit de agenda. Sleep een tijd of klik op een dag en kies wat je wilt plannen: een afspraak, of bijvoorbeeld een cursus met zijn eigen formulier; dat opent over de agenda, en de agenda laat het zien zodra het is opgeslagen.',
+      'Hun afspraken openen hun eigen pagina ook over de agenda (aanmeldingen, aanwezigheid), en hun knoppen (bijvoorbeeld een heel jaar inplannen) staan boven de agenda.',
+      'De eigen module van een site kan de agenda in zijn deel van het menu zetten.',
+    ],
+  },
   '1.15.0': {
     en: [
       'Calendar: an agenda for the whole team, with month, week, day and agenda views. Plan by dragging, move and resize events, repeat them, and invite colleagues or anyone by email; guests answer yes, maybe or no.',

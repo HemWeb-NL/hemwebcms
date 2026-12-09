@@ -18,6 +18,8 @@
  *                                                      // CMS's sign-in form (params: { salt, iterations, normalize? } for
  *                                                      // the browser's PBKDF2-SHA256; signIn: the CMS user id, or null)
  *     adminHome:   'section-id',                       // the admin opens on this section (#/), the dashboard moves to #/dashboard
+ *     adminPlace:  { 'section-id': { group, order, pinned } },  // another module's section (e.g. 'calendar') in this
+ *                                                      // module's group of the menu, at this place
  *     dashboard(req) → { tiles: [{ label, value, sub, href, alert }],          // parts of the admin's dashboard for this user
  *                        cards: [{ title, link: { label, href }, action: { label, href, icon }, empty,
  *                                  rows: [{ title, meta, value, href, meter: { value, max } }],

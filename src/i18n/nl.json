@@ -3842,6 +3842,11 @@
 "You have 20 subscription addresses; remove one first": "Je hebt 20 abonnementsadressen; verwijder er eerst één",
 "An agenda for the team: calendars to share, events with repeats, guests and reminders, the opening hours behind the agenda, subscriptions (.ics) and two-way sync with calendar apps (CalDAV).": "Een agenda voor het team: agenda's om te delen, afspraken met herhalingen, gasten en herinneringen, de openingstijden achter de agenda, abonnementen (.ics) en synchroniseren in twee richtingen met agenda-apps (CalDAV).",
 "The signature is too large (1.5 MB at most); use a smaller picture": "De handtekening is te groot (maximaal 1,5 MB); gebruik een kleinere afbeelding",
-"The message is too large; use smaller pictures or send them as attachments": "Het bericht is te groot; gebruik kleinere afbeeldingen of stuur ze als bijlage"
+"The message is too large; use smaller pictures or send them as attachments": "Het bericht is te groot; gebruik kleinere afbeeldingen of stuur ze als bijlage",
+"What do you want to plan?": "Wat wil je plannen?",
+"An event": "Een afspraak",
+"In one of your calendars, with guests and reminders": "In een van je agenda’s, met gasten en herinneringen",
+"Open in full screen": "Op het hele scherm openen",
+"Change the time": "Tijd wijzigen"
 }
 }

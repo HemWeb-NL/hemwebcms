@@ -193,7 +193,10 @@ function createApp() {
   api.use(express.json({ limit: '2mb' }));
   api.get('/version', (_req, res) => res.json({ version: config.CMS_VERSION }));
   api.get('/bootstrap', rbac.requireAuth, (req, res) => {
-    const sections = modules.info().filter(m => m.enabled).flatMap(m => m.admin.map(a => ({ ...a, module: m.id })))
+    // a site's module can put another module's section in its own group (module.adminPlace), e.g. the calendar
+    const places = Object.assign({}, ...modules.list().filter((m) => modules.isEnabled(m.id) && m.adminPlace).map((m) => m.adminPlace));
+    const placed = (a) => { const p = places[a.id]; return p ? { ...a, ...(p.group ? { group: String(p.group), pinned: !!p.pinned } : {}), ...(Number.isFinite(p.order) ? { order: p.order } : {}) } : a; };
+    const sections = modules.info().filter(m => m.enabled).flatMap(m => m.admin.map(a => placed({ ...a, module: m.id })))
       // perm: one permission, or a list (any of them)
       .filter(a => !a.perm || [].concat(a.perm).some(p => rbac.can(req.user, p))).sort((a, b) => (a.order || 0) - (b.order || 0))
       // Integrations: only when a module has a panel there for this user

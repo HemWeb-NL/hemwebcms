@@ -220,3 +220,27 @@
 .cal-form .cal-custom .row > input[type="number"], .cal-form .cal-custom .row > input[type="date"] { width: auto; }
 .cal-rem-row { flex-wrap: nowrap; }
 .cal-rem-row select:first-child { flex: 1 1 auto; }
+
+/* planning something new: an event, or what a part of the site plans (a course, a lesson) */
+.cal-plan-modal { width: min(100%, 30rem); }
+.cal-plan-when { display: flex; align-items: center; gap: .45rem; margin: 0 0 .85rem; color: var(--muted); font-weight: 600; }
+.cal-plan-when svg { width: 1.1rem; height: 1.1rem; flex: none; }
+.cal-plan { display: grid; gap: .45rem; }
+.cal-plan-opt { display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 11px; padding: .7rem .85rem; cursor: pointer; font: inherit; color: var(--ink); }
+.cal-plan-opt:hover, .cal-plan-opt:focus-visible { border-color: var(--c, var(--ink)); background: color-mix(in srgb, var(--c, #888) 7%, #fff); outline: none; }
+.cal-plan-opt > i { flex: none; width: .85rem; height: .85rem; border-radius: 50%; background: var(--c); }
+.cal-plan-opt.plain > i { width: 1.6rem; height: 1.6rem; background: var(--slab-2); display: grid; place-items: center; margin: 0 -.375rem; }
+.cal-plan-opt.plain > i svg { width: 1rem; height: 1rem; }
+.cal-plan-opt span { flex: 1; min-width: 0; }
+.cal-plan-opt b { display: block; }
+.cal-plan-opt small { color: var(--muted); }
+.cal-plan-opt > svg:last-child { transform: rotate(180deg); color: var(--muted); width: 1rem; height: 1rem; flex: none; }
+.cal-plan-opt.plain { border-style: dashed; }
+
+/* a page of a part of the site over the calendar */
+.modal.cal-panel { width: min(100%, 68rem); height: min(92vh, 60rem); max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; }
+.cal-panel .modal-head a.icon-btn { margin-left: auto; }
+.cal-panel .modal-head [data-close] { margin-left: 0; }
+.cal-panel .modal-body { flex: 1; padding: 0; display: flex; min-height: 0; }
+.cal-panel-frame { flex: 1; width: 100%; border: 0; background: var(--slab-2, #f6f7f9); }
+@media (max-width: 40rem) { .modal.cal-panel { height: 100%; max-height: 100%; border-radius: 0; } }

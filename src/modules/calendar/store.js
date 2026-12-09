@@ -81,6 +81,18 @@ function calView(c, access, pref, user) {
     mine: c.owner_id === user.id, owner_id: c.owner_id, access, editable: canWriteEvents(access, c), hidden: !!(pref && pref.hidden),
     source: c.source, url: c.kind === 'subscription' && access === 'manage' ? c.url : '', refreshed_at: c.refreshed_at, refresh_error: c.refresh_error,
     shares: access === 'manage' ? sharesOf(c.id).map((s) => ({ user_id: s.user_id, role_id: s.role_id, access: s.access })) : undefined,
+    ...(c.kind === 'linked' ? linkedTools(c, access, user) : {}),
+  };
+}
+// what a module's calendar offers in the calendar screen (linked.calendar({ plan, actions })), for this user
+function linkedTools(c, access, user) {
+  const t = tools.get(c.id);
+  if (!t) return {};
+  const may = (perm) => (perm ? rbac.can(user, perm) : true);
+  const writes = canWriteEvents(access, c) && may(c.perm_write);
+  return {
+    plan: writes ? t.plan.filter((x) => may(x.perm)).map(({ perm, ...x }) => x) : [],
+    actions: t.actions.filter((x) => may(x.perm || (x.write ? c.perm_write : '')) && (!x.write || writes)).map(({ perm, write, ...x }) => x),
   };
 }
 // everyone who uses the calendar has their own calendar
@@ -220,6 +232,7 @@ function eventAccess(user, ev) {
 }
 
 // the module that owns a linked event is asked first; it may refuse (throw) or say what to keep
+const tools = new Map();   // linked calendar id → { plan: [{ label, url, color, perm }], actions: [{ label, url, icon, perm, write }] }
 const hooks = new Map();   // source → async ({ action, ref, before, after, user, via }) → void
 async function askOwner(action, before, after, user, via) {
   if (!before || !before.ref) return;
@@ -545,8 +558,28 @@ function eventDetail(user, ev) {
  *   calendar.linked.remove('school', 'lesson:12')
  *   calendar.linked.onChange('school', async ({ action, ref, before, after, user }) => { … throw to refuse … })
  * People change linked events in the calendar (and in calendar apps); the module is asked first and keeps its own data.
+ *
+ * A module can also offer to plan from the calendar, and pages of its own next to it (shown in a panel over the
+ * calendar, a page of a framed admin section):
+ *   calendar.linked.calendar({ source, key, …,
+ *     plan:    [{ label: 'Plan a lesson', url: '/admin/lessons/new?date={date}&from={start}&to={end}', color, perm }],
+ *     actions: [{ label: 'Plan a term', url: '/admin/lessons/term', icon: 'calendar', perm, write: true }] })
+ * plan: offered when someone makes something new in the calendar (New, a dragged time, a clicked day), to who may
+ * write in the calendar; {date} is YYYY-MM-DD, {start} and {end} HH:MM in the site's time zone (empty for a whole
+ * day), {all_day} 1 or 0. actions: buttons above the calendar (write: only for who may write in it).
+ * A page in the panel tells the calendar what happened with
+ *   parent.postMessage({ type: 'hemweb:panel', changed: true, close: true, toast: 'Planned', goto: 'YYYY-MM-DD', view: 'month' }, origin)
+ * and finds out it is in the panel by window.frameElement.hasAttribute('data-hemweb-panel').
  */
-function linkedCalendar({ source, key = 'default', name, color, description = '', perm_read = '', perm_write = '' }) {
+const toolUrl = (u) => (typeof u === 'string' && /^\/(?!\/)[^\s]*$/.test(u) && !/^\/admin\/api\//.test(u) ? u.slice(0, 500) : null);
+function cleanTools(list, kind) {
+  return (Array.isArray(list) ? list : []).slice(0, 12).map((x) => x && toolUrl(x.url) && String(x.label || '').trim() ? {
+    label: String(x.label).trim().slice(0, 60), url: toolUrl(x.url),
+    ...(kind === 'plan' ? { color: COLOR.test(x.color) ? x.color : '' } : { icon: /^[a-z][a-z0-9-]{0,30}$/.test(x.icon || '') ? x.icon : '', write: !!x.write }),
+    perm: typeof x.perm === 'string' ? x.perm.slice(0, 80) : '',
+  } : null).filter(Boolean);
+}
+function linkedCalendar({ source, key = 'default', name, color, description = '', perm_read = '', perm_write = '', plan, actions }) {
   if (!/^[a-z][a-z0-9_-]{1,40}$/.test(String(source || ''))) throw err(400, 'linked calendar: source must be a short lower-case name');
   const k = String(key).slice(0, 60);
   let c = d().prepare('SELECT * FROM cal_calendars WHERE source = ? AND source_key = ?').get(source, k);
@@ -558,6 +591,10 @@ function linkedCalendar({ source, key = 'default', name, color, description = ''
     d().prepare("UPDATE cal_calendars SET name = ?, description = ?, perm_read = ?, perm_write = ?, updated_at = datetime('now'), rev = rev + 1 WHERE id = ?")
       .run(String(name || c.name).slice(0, 100), String(description || c.description).slice(0, 500), String(perm_read || ''), String(perm_write || ''), c.id);
     c = calById(c.id);
+  }
+  if (plan !== undefined || actions !== undefined) {
+    const was = tools.get(c.id) || { plan: [], actions: [] };
+    tools.set(c.id, { plan: plan !== undefined ? cleanTools(plan, 'plan') : was.plan, actions: actions !== undefined ? cleanTools(actions, 'actions') : was.actions });
   }
   return c;
 }

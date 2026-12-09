@@ -346,6 +346,10 @@ module.exports = {
       if (new Date(after.start).getUTCDay() === 0) throw Object.assign(new Error('No lessons on Sundays'), { status: 400 });
       lessons[id] = { start: after.start, end: after.end };
     });
+    // what the school plans from the calendar, and its own page next to it (only paths of this site)
+    cal.linked.calendar({ source: 'school', key: 'lessons', name: 'Lessen', perm_write: 'school.agenda',
+      plan: [{ label: 'Plan a lesson', url: '/admin/lessons/new?date={date}&from={start}&to={end}', color: '#1F6FEB' }, { label: 'Elsewhere', url: '//evil.example/x' }, { label: 'API', url: '/admin/api/users' }],
+      actions: [{ label: 'Plan a term', url: '/admin/lessons/term', icon: 'calendar', write: true }, { label: 'Secret', url: '/admin/lessons/secret', perm: 'nobody.has.this' }] });
     app.post('/school/sync', express.json(), (req, res) => { if (req.body.add) lessons[req.body.add] = { start: '2026-12-16T19:00', end: '2026-12-16T21:00' }; res.json(sync()); });
     app.get('/school/state', (req, res) => res.json({ lessons, heard }));
   },
@@ -360,6 +364,9 @@ module.exports = {
     const boot = (await a.get('/admin/api/calendar/boot')).json;
     const lessen = boot.calendars.find((c) => c.kind === 'linked');
     assert.deepEqual([lessen.name, lessen.color, lessen.access, lessen.source], ['Lessen', '#E10600', 'manage', 'school']);
+    assert.deepEqual(lessen.plan, [{ label: 'Plan a lesson', url: '/admin/lessons/new?date={date}&from={start}&to={end}', color: '#1F6FEB' }], 'only paths of the site are planned from');
+    assert.deepEqual(lessen.actions.map((a) => [a.label, a.url, a.icon]), [['Plan a term', '/admin/lessons/term', 'calendar'], ['Secret', '/admin/lessons/secret', '']], 'the administrator may do everything');
+    assert.equal((boot.calendars.find((c) => c.kind === 'personal') || {}).plan, undefined, 'own calendars plan nothing of a module');
     let list = (await a.get('/admin/api/calendar/events?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z')).json.events.filter((o) => o.calendar_id === lessen.id);
     assert.deepEqual(list.map((o) => [o.title, o.start, o.linked.source, o.linked.url]), [['Theorieles 1', '2026-12-14T18:00:00Z', 'school', '/admin/#/lessen/1'], ['Theorieles 2', '2026-12-15T18:00:00Z', 'school', '/admin/#/lessen/2']]);
     // moved in the agenda: the school hears it and keeps it
