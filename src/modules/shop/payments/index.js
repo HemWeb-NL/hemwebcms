@@ -1,6 +1,6 @@
 'use strict';
 // Payment providers of the webshop. Each provider (./mollie.js, ./stripe.js, ./paypal.js, ./skrill.js, ./bank.js,
-// ./tikkie.js, ./rabo.js, ./paynl.js, ./revolut.js, ./bunq.js):
+// ./tikkie.js, ./rabo.js, ./paynl.js, ./revolut.js, ./bunq.js, ./kraken.js):
 //   id, name, about            label and a line for the shop owner
 //   methods                    what customers can pay with (a line for the settings screen)
 //   methodList                 [{ id, name, desc, param }] the payment methods the owner can switch on one by one. The
@@ -19,6 +19,11 @@
 //                                otherwise the CMS asks the provider)
 //   webhookReply               the body the provider wants back (Pay.: TRUE)
 //   test(cfg, mode, { webhook })→ { message, save? } the credentials work (save: values to store, e.g. a token it made)
+//   offers(cfg, method)        → false: this method cannot be offered right now (Kraken: the coin's market is closed)
+//   view(order, cfg)           → what the order page shows while the payment waits for the customer (Kraken: coin,
+//                                network, amount, address), also in /shop-api/order/:token/status as `payment`
+//   action(order, cfg, body)   → the customer acting on the order page (POST /shop-api/order/:token/pay)
+// cfg.mode (not enumerable) is the mode the settings are for.
 // Statuses: paid, open, canceled, expired, failed, refunded.
 // Settings live in the 'shop' setting under payments.<id>; per-mode values are stored as test_<field> / live_<field>,
 // secrets encrypted. Mollie keeps its keys where they always were (test_key / live_key) so older sites keep working.
@@ -31,7 +36,7 @@ const security = require('../../../core/security');
 
 // listed one by one (not require('./' + id)): the production build bundles only what it can see
 const PROVIDERS = [require('./mollie'), require('./stripe'), require('./paypal'), require('./skrill'), require('./tikkie'), require('./rabo'),
-  require('./paynl'), require('./revolut'), require('./bunq'), require('./bank')];
+  require('./paynl'), require('./revolut'), require('./bunq'), require('./kraken'), require('./bank')];
 const byId = Object.fromEntries(PROVIDERS.map((p) => [p.id, p]));
 const get = (id) => byId[id] || null;
 
@@ -48,6 +53,7 @@ function cfgFor(s, id, mode) {
     const v = f.mode ? raw[`${mode}_${f.name}`] : raw[f.name];
     out[f.name] = f.secret ? security.decrypt(v || '') : (v ?? f.default ?? '');
   }
+  Object.defineProperty(out, 'mode', { value: mode });
   return out;
 }
 const enabled = (s, id) => {
@@ -108,6 +114,7 @@ function available(s, base) {
     if (!ready(s, x.provider.id)) continue;
     const r = rule(s, x.key, x.index);
     if (!r.enabled) continue;
+    if (x.provider.offers && !x.provider.offers(cfgFor(s, x.provider.id, s.mode), x.method)) continue;
     if (base !== undefined && ((r.min_cents !== null && base < r.min_cents) || (r.max_cents !== null && r.max_cents > 0 && base > r.max_cents))) continue;
     const raw = (s.payments && s.payments[x.provider.id]) || {};
     const single = methodsOf(x.provider).length === 1 || x.index === 0;

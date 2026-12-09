@@ -15,9 +15,38 @@
 | **ING Checkout** | ING’s checkout, through Pay. |
 | **Revolut Business** | Revolut’s hosted checkout. |
 | **bunq** | A bunq.me link per order. |
+| **Kraken (crypto)** | Crypto from any wallet, also MetaMask and other browser wallets; Kraken sells it and pays euros out to your bank account. See [Crypto (Kraken)](#crypto-kraken). |
 | **Bank transfer** | The customer gets your IBAN and a reference on the order page and by email; you choose *Mark as paid* when the money is in. |
 
-Every provider has its own **test** and **live** details and a **Test** button that checks them. Keys are stored encrypted and never shown again in full. Start in test mode, place an order yourself, and switch to live when it works.
+Every provider has its own **test** and **live** details (Kraken has no test details: in test mode its payments are simulated) and a **Test** button that checks them. Keys are stored encrypted and never shown again in full. Start in test mode, place an order yourself, and switch to live when it works.
+
+## Crypto (Kraken)
+
+With **Kraken (crypto)** customers pay in crypto and you get euros in your bank account. You need nothing on your site but a Kraken account; the CMS does the rest through Kraken’s API.
+
+**What customers can pay with:** Bitcoin, Ether, Litecoin, Dogecoin, Solana, USDC and Tether (each on Solana or Tron and on Ethereum), and Pepecoin. Coins that need a tag or memo with a deposit (such as XRP) are left out on purpose: a deposit without one is lost. Each coin is a payment method of its own, so you can switch coins on or off; the first method, *Crypto*, lets the customer choose the coin on the order page.
+
+**How a payment goes:**
+
+1. At checkout the CMS checks that Kraken is online, the coin’s deposits are open and its euro market takes market orders. If not, the coin is not offered.
+2. The customer sees the coin, the **network**, the exact **amount** and a **deposit address** of your Kraken account. The price holds 30 minutes; after that one click gets a new price. A payment that arrives late is still processed.
+3. Customers can copy the amount and the address, open the payment in their wallet app (Bitcoin, Litecoin, Dogecoin, Solana, Ethereum), or pay from a **browser wallet** such as MetaMask, Rabby or Coinbase Wallet with one button (Ether, USDC and Tether on Ethereum). The wallet is switched to Ethereum mainnet first.
+4. Once Kraken has credited the deposit, the CMS **sells it for euros** with a market order (only while the market is open) and **withdraws the euros by SEPA** to your bank account.
+5. Only when that withdrawal has gone out without an error does the order count as **paid**: then the confirmation is sent and the order is handled like any other.
+
+**What the customer pays:** the order amount, plus a **surcharge** (10% by default, you set it) plus every Kraken fee: the trading fee, the SEPA withdrawal fee and any deposit fee. The amount is raised where needed to Kraken’s minimum deposit, minimum order and minimum withdrawal. The order page shows the breakdown. The customer pays the network fee in their own wallet.
+
+**When something is off:** if a customer sends too little, the order page asks for the rest and you get a notification. If the withdrawal fails, nothing is sent, the money stays at Kraken, the CMS tries again (three times, an hour apart) and you get a notification.
+
+**Setting it up:**
+
+1. In Kraken, create an API key (Settings → API) with: *Query Funds*, *Deposit Funds*, *Create & Modify Orders*, *Query Open Orders & Trades*, *Query Closed Orders & Trades* and *Withdraw Funds*.
+2. Save your bank account in Kraken (Funding → Withdraw → EUR → SEPA) under a name. That name is the **withdrawal key**.
+3. In **Shop → Payments → Kraken (crypto)** fill in the API key, the private key and the withdrawal key, set the surcharge, and choose **Test**: it checks the key and the withdrawal key without moving any money.
+
+In **test mode** you need no key at all: prices and market status are Kraken’s real ones, but deposits, sales and withdrawals are simulated. The order page has a *Simulate the payment* button.
+
+> **Note:** The API key can trade and withdraw. It is stored encrypted and only used for the steps above, and withdrawals only go to the bank account you saved in Kraken. Crypto payments can’t be refunded through Kraken from the CMS: send the crypto back from Kraken, or transfer euros to the customer and record the refund by hand.
 
 ## Payment methods and costs
 

@@ -40,7 +40,7 @@ test('payment methods: validated, secrets encrypted and hidden, connection check
   assert.match(stripe.webhook_url, /\/shop-api\/pay\/stripe\/webhook$/);
   const OLD = ['mollie', 'stripe', 'paypal', 'skrill', 'bank'];
   assert.deepEqual(view.providers.filter((p) => OLD.includes(p.id)).map((p) => [p.id, p.enabled, p.ready_test]), [['mollie', true, false], ['stripe', true, true], ['paypal', true, true], ['skrill', true, true], ['bank', true, true]]);
-  assert.deepEqual(view.providers.filter((p) => !OLD.includes(p.id)).map((p) => [p.id, p.enabled]), [['tikkie', false], ['rabo', false], ['paynl', false], ['revolut', false], ['bunq', false]], 'the newer providers are off until set up');
+  assert.deepEqual(view.providers.filter((p) => !OLD.includes(p.id)).map((p) => [p.id, p.enabled]), [['tikkie', false], ['rabo', false], ['paynl', false], ['revolut', false], ['bunq', false], ['kraken', false]], 'the newer providers are off until set up');
   // the order at checkout is the owner's
   r = await save({ provider_order: ['bank', 'paypal', 'stripe', 'skrill', 'mollie'] });
   assert.deepEqual(r.json.settings.providers.map((p) => p.id).slice(0, 5), ['bank', 'paypal', 'stripe', 'skrill', 'mollie']);

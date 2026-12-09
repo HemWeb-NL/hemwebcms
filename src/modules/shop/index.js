@@ -206,6 +206,13 @@ async function sendRefundMail(o, cents, note) {
   event(o.id, 'mail', `Refund notice to ${o.customer.email}: ${r.status}${r.error ? ' (' + r.error + ')' : ''}`);
 }
 
+// what the order page shows while a payment waits for the customer (Kraken: the coin, the amount, the address)
+function payView(o) {
+  const p = pay.get(o.payment_provider);
+  if (!p || !p.view || !o.payment_id || o.status !== 'pending_payment') return null;
+  try { return p.view(o, pay.cfgFor(settings(), p.id, o.payment_mode)); } catch (e) { console.warn(`[shop] ${p.name}: ${e.message}`); return null; }
+}
+
 // asks the order's provider for the payment and applies it (quietly: the provider may be unreachable)
 async function refresh(order, io, { loud = false } = {}) {
   const p = pay.get(order.payment_provider);
@@ -932,6 +939,19 @@ module.exports = {
 
     shipments.routes({ api, gate, publicSettingsExtra: (req) => ({ webhook: (id) => shipHook(req, id) }) });
     shipments.start(io);
+    // crypto payments (payments/kraken.js) move on by themselves: deposit → sale → SEPA withdrawal → paid
+    let krakenBusy = false;
+    setInterval(async () => {
+      if (krakenBusy) return;
+      krakenBusy = true;
+      try {
+        const s = settings();
+        if (pay.enabled(s, 'kraken')) pay.get('kraken').warm(pay.cfgFor(s, 'kraken', s.mode));
+        for (const r of d().prepare("SELECT token FROM orders WHERE payment_provider = 'kraken' AND status = 'pending_payment' AND payment_id IS NOT NULL").all()) {
+          await refresh(loadOrder('token', r.token), io);
+        }
+      } catch (e) { console.warn('[shop] kraken:', e.message); } finally { krakenBusy = false; }
+    }, +process.env.HEMWEB_KRAKEN_POLL_MS || 60e3).unref();
 
     // ================= public: cart, checkout, payment =================
     const shopApi = express.Router();
@@ -1202,7 +1222,23 @@ module.exports = {
       let o = loadOrder('token', req.params.token);
       if (!o) return res.status(404).json({ error: 'Not found' });
       if (o.status === 'pending_payment') o = await refresh(o, io);
-      res.json({ status: o.status, title: STATUS_COPY[o.status] && STATUS_COPY[o.status][0] });
+      res.json({ status: o.status, title: STATUS_COPY[o.status] && STATUS_COPY[o.status][0], payment: payView(o) });
+    });
+    // the customer acting on a payment from the order page (Kraken: choose a coin, a new price, a wallet's transaction,
+    // and in test mode: simulate the payment)
+    shopApi.post('/order/:token/pay', async (req, res, next) => {
+      try {
+        const o = loadOrder('token', req.params.token);
+        if (!o) return res.status(404).json({ error: 'Not found' });
+        const p = pay.get(o.payment_provider);
+        if (!p || !p.action || o.status !== 'pending_payment') throw err(400, 'There is nothing to do for this order');
+        const t = security.throttle('orderpay:' + req.ip, 60, 10 * 60 * 1000);
+        if (t.blocked) throw err(429, 'Too many attempts, please wait a few minutes');
+        t.hit();
+        const r = await p.action(o, pay.cfgFor(settings(), p.id, o.payment_mode), req.body || {});
+        await refresh(loadOrder('id', o.id), io);
+        res.json(r || { ok: true });
+      } catch (e) { next(e); }
     });
 
     // ---- customer accounts ----
@@ -1377,7 +1413,7 @@ module.exports = {
       const bank = p && p.id === 'bank' && o.status === 'pending_payment' ? p.instructions(pay.cfgFor(settings(), 'bank', o.payment_mode), o) : null;
       const s = settings();
       const signedIn = accountsOn(s) && customers.current(req);
-      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html: pages.order({ o, T, h, copy: (STATUS_COPY[o.status] || [o.status, '']).map((x) => T(x)), bank, provider: p, payLink: p && p.payLink && o.status === 'pending_payment' && o.payment_url ? o.payment_url : '', methodName: pay.label(o.payment_option, o.payment_provider), pickup: o.delivery === 'pickup' ? s : null, parcels: shipments.publicList(o.id), carrierName: shipments.carrierName, signedIn: !!signedIn && signedIn.id === o.customer_id }), noindex: true });
+      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html: pages.order({ o, T, h, copy: (STATUS_COPY[o.status] || [o.status, '']).map((x) => T(x)), bank, provider: p, payLink: p && p.payLink && o.status === 'pending_payment' && o.payment_url ? o.payment_url : '', payView: payView(o), methodName: pay.label(o.payment_option, o.payment_provider), pickup: o.delivery === 'pickup' ? s : null, parcels: shipments.publicList(o.id), carrierName: shipments.carrierName, signedIn: !!signedIn && signedIn.id === o.customer_id }), noindex: true });
     });
 
     // the account pages

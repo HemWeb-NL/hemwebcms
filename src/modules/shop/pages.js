@@ -164,14 +164,14 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
 }
 
 // ---------- order ----------
-function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], carrierName = (x) => x, payLink = '', methodName = '' }) {
+function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], carrierName = (x) => x, payLink = '', payView = null, methodName = '' }) {
   const [title, text] = copy;
   const ok = ['paid', 'processing', 'shipped', 'completed'].includes(o.status);
   const steps = ['pending_payment', 'paid', 'processing', 'shipped', 'completed'];
   const at = steps.indexOf(o.status);
   const track = at >= 0 && o.delivery !== 'pickup' ? `<ol class="order-track">${[['paid', 'Paid'], ['processing', 'Being prepared'], ['shipped', 'Shipped'], ['completed', 'Delivered']].map(([k, l]) => `<li class="${steps.indexOf(k) <= at ? 'is-done' : ''}${k === o.status ? ' is-now' : ''}"><span></span>${T(l)}</li>`).join('')}</ol>` : '';
   return `<section class="page-head"><div class="wrap"><p class="eyebrow">${T('Order')} ${h.esc(o.number)}</p><h1>${h.esc(title)}</h1></div></section>
-<section class="sec"><div class="wrap wrap-narrow" data-order="${h.esc(o.token)}" data-status="${h.esc(o.status)}" ${ok || bank ? 'data-clear-cart' : ''}>
+<section class="sec"><div class="wrap wrap-narrow" data-order="${h.esc(o.token)}" data-status="${h.esc(o.status)}" ${ok || bank || payView ? 'data-clear-cart' : ''}>
   <p class="lead">${h.esc(bank ? T('Thank you for your order. Transfer the amount below and we will send your order as soon as the payment is in.') : text)}</p>
   ${track}
   ${bank ? `<div class="card bank-box"><h2>${T('Bank transfer')}</h2><dl>
@@ -183,6 +183,7 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
     <p class="note">${T('Please pay within {} days. We also sent these details by email.', bank.days)}</p></div>` : ''}
   ${payLink ? `<div class="card pay-link-box"><h2>${T('Pay with Tikkie')}</h2><p>${T('Pay {} with iDEAL on the Tikkie page. This page updates by itself once the payment is in.', h.money(o.total_cents, o.currency))}</p>
     <p><a class="btn btn-red" href="${h.esc(payLink)}" target="_blank" rel="noopener">${T('Pay with Tikkie')}</a></p><p class="note">${T('Or open this link on your phone:')} <a href="${h.esc(payLink)}" target="_blank" rel="noopener" class="mono">${h.esc(payLink)}</a></p></div>` : ''}
+  ${payView ? cryptoBox(payView, { T, h, o }) : ''}
   ${parcels.length ? `<div class="card order-parcels"><h2>${T('Track your parcel')}</h2>${parcels.map((x) => `<div class="parcel"><div><b>${h.esc(T(x.status_label))}</b><small>${h.esc(carrierName(x.carrier))}${x.tracking_number ? ' · <span class="mono">' + h.esc(x.tracking_number) + '</span>' : ''}</small></div>${x.tracking_url ? `<a class="btn btn-red btn-sm" href="${h.esc(x.tracking_url)}" target="_blank" rel="noopener">${T('Track & trace')}</a>` : ''}</div>`).join('')}</div>` : ''}
   ${o.point ? `<div class="card order-point"><h2>${T('Your pick-up point')}</h2><p><b>${h.esc(o.point.name)}</b><br>${h.esc(o.point.street)} ${h.esc(o.point.number)}<br>${h.esc(o.point.postal_code)} ${h.esc(o.point.city)}</p><p class="note">${T('We let you know when your parcel is ready to collect.')}</p></div>` : ''}
   ${pickup && ok ? `<div class="card"><h2>${h.esc(pickup.pickup_label || T('Pick up'))}</h2>${pickup.pickup_address ? `<p>${h.esc(pickup.pickup_address)}</p>` : ''}${pickup.pickup_note ? `<p class="note">${h.esc(pickup.pickup_note)}</p>` : ''}</div>` : ''}
@@ -197,6 +198,58 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
   </div>
   <div class="actions">${['canceled', 'expired', 'failed'].includes(o.status) ? `<a class="btn btn-red" href="/cart#review">${T('Try again')}</a>` : `<a class="btn btn-ghost-dark" href="/">${T('Back to the website')}</a>`}${signedIn ? `<a class="btn btn-ghost-dark" href="/account#orders">${T('My orders')}</a>` : ''}</div>
 </div></section>`;
+}
+
+// ---------- paying in crypto (payments/kraken.js): the coin, the network, the amount and the address ----------
+function cryptoBox(v, { T, h, o }) {
+  const money = (eur) => h.money(Math.round(eur * 100), o.currency);
+  const sym = v.symbol ? ` ${h.esc(v.symbol)}` : '';
+  const copy = (val) => `<button type="button" class="btn btn-ghost-dark btn-sm" data-copy="${h.esc(val)}">${T('Copy')}</button>`;
+  const coins = (list) => `<div class="crypto-coins">${list.map((c) => `<button type="button" class="btn btn-ghost-dark" data-coin="${h.esc(c.id)}"${c.id === v.coin ? ' aria-current="true"' : ''}><b>${h.esc(c.name)}</b><small>${h.esc(c.symbol)} · ${h.esc(c.network)}</small></button>`).join('')}</div>`;
+  const f = v.fees;
+  const fees = f ? `<details class="crypto-fees"><summary>${T('What you pay')}</summary><dl>
+    <dt>${T('Order')}</dt><dd>${money(v.eur)}</dd>
+    ${f.surcharge ? `<dt>${T('Crypto surcharge ({}%)', f.surchargePct)}</dt><dd>${money(f.surcharge)}</dd>` : ''}
+    <dt>${T('Exchange fee ({}%)', f.exchangePct)}</dt><dd>${money(f.exchange)}</dd>
+    <dt>${T('Withdrawal fee')}</dt><dd>${money(f.withdrawal)}</dd>
+    ${f.deposit ? `<dt>${T('Deposit fee')}</dt><dd>${money(f.deposit)}</dd>` : ''}
+    ${f.minimum ? `<dt>${T('Raised to Kraken’s minimum')}</dt><dd>${money(f.minimum)}</dd>` : ''}
+    <dt><b>${T('Total')}</b></dt><dd><b>${money(v.total)}</b> = ${h.esc(v.amount)}${sym}</dd></dl>
+    <p class="note">${T('At Kraken’s price of {} per {}.', money(v.price), h.esc(v.symbol))}</p></details>` : '';
+  const sendBox = (amount) => `<dl>
+    <dt>${T('Amount')}</dt><dd><b class="mono">${h.esc(amount)}${sym}</b> ${copy(amount)}</dd>
+    <dt>${T('Network')}</dt><dd><b>${h.esc(v.network)}</b></dd>
+    <dt>${T('Address')}</dt><dd><b class="mono crypto-address">${h.esc(v.address)}</b> ${copy(v.address)}</dd></dl>
+    <p class="note crypto-warn">${T('Send only {} on the {} network to this address. Anything else is lost.', h.esc(v.symbol), h.esc(v.network))}</p>
+    ${v.wallet ? `<div class="crypto-wallet"${v.wallet.evm ? ` data-evm="${h.esc(JSON.stringify(v.wallet.evm))}"` : ''}>
+      ${v.wallet.evm ? `<button type="button" class="btn btn-red" data-wallet hidden>${T('Pay with your browser wallet')}</button>` : ''}
+      ${v.wallet.link ? `<a class="btn btn-ghost-dark" href="${h.esc(v.wallet.link)}" data-wallet-link>${T('Open in your wallet app')}</a>` : ''}
+      <p class="form-error" data-wallet-error hidden></p></div>` : ''}`;
+  let body = '';
+  if (v.status === 'choose') {
+    body = `<p>${T('Choose the coin you want to pay with. You see the exact amount right after.')}</p>${coins(v.coins || [])}`;
+  } else if (v.status === 'awaiting' && v.expired) {
+    body = `<p>${T('The price of {} for this order has expired.', h.esc(v.amount) + sym)}</p>
+      <p><button type="button" class="btn btn-red" data-requote>${T('Get a new price')}</button></p>
+      <p class="note">${T('Already sent it? Then you need not do anything: we still process it.')}</p>`;
+  } else if (v.status === 'awaiting') {
+    body = `<p>${T('Send exactly {} to the address below. The price holds until {}.', `<b>${h.esc(v.amount)}${sym}</b>`, `<time data-expires="${h.esc(v.expiresAt)}">${h.esc(new Date(v.expiresAt).toISOString().slice(11, 16))} UTC</time>`)}</p>
+      ${sendBox(v.amount)}${fees}
+      ${v.txid ? `<p class="note">${T('Your wallet sent transaction {}. We wait for it to arrive.', `<span class="mono">${h.esc(v.txid.slice(0, 18))}…</span>`)}</p>` : ''}
+      ${v.coins && v.coins.length > 1 ? `<details class="crypto-other"><summary>${T('Pay with another coin')}</summary>${coins(v.coins)}</details>` : ''}`;
+  } else if (v.status === 'confirming') {
+    body = `<p>${T('We see your payment. It is waiting for confirmations on the {} network; that takes a few minutes up to an hour.', h.esc(v.network))}</p>`;
+  } else if (v.status === 'underpaid') {
+    body = `<p>${T('We received {}; {} is still missing. Send the rest to the same address.', `<b>${h.esc(v.received)}${sym}</b>`, `<b>${h.esc(v.left)}${sym}</b>`)}</p>${sendBox(v.left)}`;
+  } else if (v.processing) {
+    body = `<p>${T('Your payment is in. We are converting it now and confirm your order as soon as that is done; you get an email. You can close this page.')}</p>`;
+  }
+  return `<div class="card bank-box crypto-box" data-crypto="${h.esc(o.token)}" data-state="${h.esc(v.status + (v.expired ? '-expired' : ''))}">
+  <h2>${v.name && v.status !== 'choose' ? T('Pay with {}', h.esc(v.name)) : T('Pay with crypto')}</h2>
+  ${v.test ? `<p class="note crypto-test">${T('Test mode: nothing is really paid.')}${v.address ? ` <button type="button" class="btn btn-ghost-dark btn-sm" data-simulate>${T('Simulate the payment')}</button>` : ''}</p>` : ''}
+  ${body}
+  <script src="/shop-assets/crypto.js" defer></script>
+</div>`;
 }
 
 // ---------- sign in / create an account ----------
