@@ -17,6 +17,17 @@ function countryOptions(codes, lang, current) {
 }
 const socialButtons = (social, T, h, next) => social.length ? `<div class="acct-social">${social.map((p) => `<a class="btn btn-social is-${h.esc(p.id)}" href="/account/auth/${h.esc(p.id)}?next=${encodeURIComponent(next)}">${ICON[p.id] || ''}<span>${T('Continue with {}', p.label)}</span></a>`).join('')}</div><p class="acct-or"><span>${T('or')}</span></p>` : '';
 
+// "Continue shopping": the site's shop page (a published page with a products block, in the visitor's language, one with
+// search and categories first), else the home page (10 Dec 2026)
+function shopHref(lang) {
+  try {
+    const rows = db.get().prepare(`SELECT id, lang, published FROM pages WHERE status = 'published' AND published LIKE '%"type":"products"%' ORDER BY sort, id`).all();
+    const score = (r) => (!r.lang || r.lang === lang ? 2 : 0) + (/"filters":\s*true/.test(r.published || '') ? 1 : 0);
+    const best = rows.sort((a, b) => score(b) - score(a))[0];
+    return (best && require('../pages').pathOf(best.id)) || '/';
+  } catch { return '/'; }
+}
+
 const STEPS = [['cart', 'Cart'], ['details', 'Details'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['review', 'Check and pay']];
 
 // ---------- checkout ----------
@@ -77,7 +88,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
       <div class="ck-lines" data-cart-lines><p>${T('Loading…')}</p></div>
       <div class="ck-free" data-free hidden></div>
       <p class="ck-closed" data-closed role="status"${ordering.open ? ' hidden' : ''}>${h.esc(ordering.message)}</p>
-      <div class="ck-actions"><a class="btn btn-ghost-dark" href="/">${T('Continue shopping')}</a><button type="button" class="btn btn-red" data-next ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? T('Checkout') : T('Checkout is closed')}</button></div>
+      <div class="ck-actions"><a class="btn btn-ghost-dark" href="${h.esc(shopHref(lang))}" data-shop-link>${T('Continue shopping')}</a><button type="button" class="btn btn-red" data-next ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? T('Checkout') : T('Checkout is closed')}</button></div>
       ${accepts(providers, h, T)}
     </section>
 

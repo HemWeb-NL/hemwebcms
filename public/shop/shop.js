@@ -51,7 +51,12 @@
   function money(c) { return new Intl.NumberFormat(NL ? 'nl-NL' : 'en-IE', { style: 'currency', currency: cur || 'EUR' }).format((c || 0) / 100); }
   // a euro price that follows the visitor's currency (coin-price.js shows every element with data-cents in it) (10 Dec 2026);
   // not called price(): the checkout's own price() (re-price the cart) would hide it there and call itself
-  function priceTag(c) { return '<span data-cents="' + Math.round(c || 0) + '">' + money(c) + '</span>'; }
+  function priceTag(c, inline) { return '<span data-cents="' + Math.round(c || 0) + '"' + (inline ? ' data-coin-inline' : '') + '>' + money(c) + '</span>'; }
+  // an amount in a coin, readable: 1.781.565 PEP, 1,4171 LTC, 0,0123 BTC (10 Dec 2026)
+  function coinAmount(q) {
+    var n = Number(q.amount), f = n >= 1000 ? { maximumFractionDigits: 0 } : n >= 1 ? { maximumFractionDigits: 4 } : { maximumSignificantDigits: 6 };
+    return (isFinite(n) ? new Intl.NumberFormat(NL ? 'nl-NL' : 'en-IE', f).format(n) : String(q.amount)) + ' ' + q.symbol;
+  }
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -134,7 +139,7 @@
         (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + priceTag(c.deposit_cents) + '</span></div>' : '') +
         '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? priceTag(c.shipping_cents) : T('Free')) + '</span></div>' +
         (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + priceTag(c.payment_fee_cents) + '</span></div>' : '') +
-        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', priceTag(c.vat_cents)) + '</p>';
+        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', priceTag(c.vat_cents, true)) + '</p>';
     }
     // the payment step: the costs of each method for this cart, and methods that are not offered for this amount
     function paymentOptions(c) {
@@ -149,23 +154,32 @@
     }
     // paying in crypto costs more (the surcharge and the fees on the way, 10 Dec 2026): with the crypto method chosen, the
     // summary shows those costs and the amount in the coin, before the order is placed
-    var cqSeq = 0;
+    var cqSeq = 0, lastQuote = null;
+    // the pay button: in the coin when paying in crypto (the amount the quote says), else in the visitor's currency
+    function payLabel() {
+      var pay = $('[data-pay]', app), p = provider();
+      if (!pay || pay.disabled && pay.getAttribute('aria-busy') === 'true') return;
+      if (p && p.manual) { pay.textContent = T('Place order'); return; }
+      var q = lastQuote && priced && lastQuote.cents === priced.total_cents ? lastQuote.q : null;
+      pay.innerHTML = esc(T('Pay {}', '\u0000')).replace('\u0000', q ? esc(coinAmount(q)) : priced ? priceTag(priced.total_cents, true) : '');
+    }
     function cryptoCost(c) {
       var totals = $('[data-cart-totals]', app);
       var box = $('[data-crypto-cost]', app);
       var pick = $('[data-coin-pick]', app), lab = pick && pick.previousElementSibling, r = lab && lab.querySelector('input[name="provider"]');
-      if (!c || !totals || !r || !r.checked) { if (box) box.remove(); cqSeq++; return; }
+      if (!c || !totals || !r || !r.checked) { if (box) box.remove(); cqSeq++; lastQuote = null; payLabel(); return; }
       if (!box || box.parentNode !== totals) { if (box) box.remove(); box = document.createElement('div'); box.className = 'ck-crypto'; box.setAttribute('data-crypto-cost', ''); totals.appendChild(box); }
       var coin = $('input[name="coin"]:checked', pick);
-      if (!coin) { cqSeq++; box.innerHTML = '<p class="note">' + T('Paying in crypto costs a little more: pick a coin to see the amount.') + '</p>'; return; }
+      if (!coin) { cqSeq++; lastQuote = null; payLabel(); box.innerHTML = '<p class="note">' + T('Paying in crypto costs a little more: pick a coin to see the amount.') + '</p>'; return; }
       var seq = ++cqSeq;
       box.setAttribute('aria-busy', 'true');
       fetch('/shop-api/crypto-quote?coin=' + encodeURIComponent(coin.value) + '&cents=' + c.total_cents, { headers: { Accept: 'application/json' } })
         .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error('quote')); })
         .then(function (q) {
           if (seq !== cqSeq) return;
+          lastQuote = { cents: c.total_cents, q: q }; payLabel();
           box.innerHTML = '<div class="line"><span>' + T('Crypto costs') + '</span><span>' + priceTag(Math.round(q.extra * 100)) + '</span></div>' +
-            '<div class="line total"><span>' + T('You pay') + '</span><span>' + esc(q.amount + ' ' + q.symbol) + '</span></div>' +
+            '<div class="line total"><span>' + T('You pay') + '</span><span>' + esc(coinAmount(q)) + '</span></div>' +
             '<p class="note">' + T('≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.', money(Math.round(q.total * 100))) + '</p>';
         })
         .catch(function () { if (seq === cqSeq) box.innerHTML = '<p class="note">' + T('Paying in crypto costs a little more; the exact amount follows when you order.') + '</p>'; })
@@ -625,8 +639,7 @@
         (wbox && cfg.ahead && (cfg.ahead.slots || []).length ? '<div class="ck-rev"><div><h3>' + T('When') + '</h3><p>' + esc(whenText()) + '</p></div><button type="button" class="linklike" data-goto-step="delivery">' + T('Edit') + '</button></div>' : '') +
         '<div class="ck-rev"><div><h3>' + T('Payment') + '</h3><p>' + esc(p ? p.name : '') + '</p></div><button type="button" class="linklike" data-goto-step="payment">' + T('Edit') + '</button></div>';
       $('[name=note]', rform).value = st.note || '';
-      var pay = $('[data-pay]', rform);
-      pay.textContent = p && p.manual ? T('Place order') : T('Pay {}', priced ? money(priced.total_cents) : '');
+      payLabel();
       var sec = $('.ck-secure', rform); if (sec) sec.hidden = !!(p && p.manual);
       accountUi();
     }
@@ -642,7 +655,7 @@
       var ok = (!terms || fieldError(rform, 'terms', terms.checked ? '' : T('Please accept the terms and conditions'))) & (!create || fieldError(rform, 'password', pw.length >= 8 ? '' : T('Choose a password of at least 8 characters'))) &
         (!idc || fieldError(rform, 'id_check', idc.checked ? '' : T('Confirm that you will show your ID at delivery')));
       if (!ok) return firstError(rform);
-      var b = $('[data-pay]', rform), label = b.textContent; b.disabled = true; b.textContent = T('Please wait…');
+      var b = $('[data-pay]', rform), label = b.innerHTML; b.disabled = true; b.setAttribute('aria-busy', 'true'); b.textContent = T('Please wait…');
       var captchaToken = window.HemwebCaptcha ? HemwebCaptcha.token(rform) : undefined;   // read now: the widget resets after a send
       var customer = Object.assign({}, st.details, st.delivery === 'ship' ? st.address : {});
       var pt = st.delivery === 'point' && st.point ? { id: st.point.id, postal_code: st.point.postal_code, number: st.point.number, country: st.point.country } : undefined;
@@ -651,7 +664,7 @@
         create_account: create, password: pw || undefined, marketing: create && $('[name=marketing]', rform).checked, id_check: idc ? idc.checked : undefined, captcha: captchaToken })
         .then(function (r) { location.href = r.redirect || r.checkoutUrl || r.orderUrl; })
         .catch(function (err) {
-          errEl.textContent = err.message; errEl.hidden = false; b.disabled = false; b.textContent = label;
+          errEl.textContent = err.message; errEl.hidden = false; b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = label;
           if (err.status === 409 || err.status === 403) price();
         });
     });

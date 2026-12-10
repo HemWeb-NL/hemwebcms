@@ -233,4 +233,6 @@ test('blocks: opening hours, delivery check with map, the catalog with search, c
   assert.match(t, /Rode wijn<\/a>/);
   t = (await anon().get(path + '?cat=Kratten')).text;
   assert.doesNotMatch(t, /class="shop-group"/, 'a category shows all of it');
+  // the cart's "Continue shopping" goes to this shop page, not the home page
+  assert.ok((await anon().get('/cart')).text.includes(`href="${path}" data-shop-link`), 'the cart links to ' + path);
 });

@@ -39,16 +39,18 @@
     for (var i = 0; i < els.length; i++) {
       var el = els[i], c = centsOf(el);
       if (c === null) continue;
-      var alt = el.nextElementSibling && el.nextElementSibling.hasAttribute('data-coin-alt') ? el.nextElementSibling : null;
-      if (!alt) { alt = document.createElement('small'); alt.className = 'coin-alt'; alt.setAttribute('data-coin-alt', ''); el.parentNode.insertBefore(alt, el.nextSibling); }
+      // data-coin-inline: a price inside a sentence or a button: only the price itself, no second line (10 Dec 2026)
+      var inline = el.hasAttribute('data-coin-inline');
+      var alt = !inline && el.nextElementSibling && el.nextElementSibling.hasAttribute('data-coin-alt') ? el.nextElementSibling : null;
+      if (!alt && !inline) { alt = document.createElement('small'); alt.className = 'coin-alt'; alt.setAttribute('data-coin-alt', ''); el.parentNode.insertBefore(alt, el.nextSibling); }
       var shown = inCode(c, code);
       // the euro text the page wrote is kept, so a later rewrite by the cart is noticed
       if (el.getAttribute('data-eur-text') !== el.textContent && el.textContent !== shown) el.setAttribute('data-eur-text', el.textContent);
       var eurText = el.getAttribute('data-eur-text') || euro(c);
       // only what changed is written: every write would wake the observer again
-      if (code !== 'EUR' && shown) { set(el, shown); set(alt, eurText); }
-      else { set(el, eurText); var k = rate && !MENU ? inCode(c, SYM) : null; set(alt, k ? '≈ ' + k : ''); }
-      if (!alt.title) alt.title = me.getAttribute('data-note') || '';
+      if (code !== 'EUR' && shown) { set(el, shown); if (alt) set(alt, eurText); }
+      else { set(el, eurText); var k = rate && !MENU ? inCode(c, SYM) : null; if (alt) set(alt, k ? '≈ ' + k : ''); }
+      if (alt && !alt.title) alt.title = me.getAttribute('data-note') || '';
     }
     busy = false;
   }
