@@ -133,7 +133,7 @@ test('packages block, products block options and cards layout', async () => {
   assert.doesNotMatch(html, /Hours card/, 'other categories are left out');
   assert.doesNotMatch(html, /data-add-to-cart/, 'button switched off');
   assert.match(html, /<s class="price-was">/); assert.match(html, /product__badge">−25%/);
-  assert.match(html, /href="\/shop"[^>]*>All products/);
+  assert.match(html, /href="\/shop"[^>]*>(?:<svg[^>]*aria-hidden="true"[\s\S]*?<\/svg><span>)?All products/);
   assert.match(html, /class="cards hw-coll lay-grid m-two" style="--cols:2"/);
   assert.match(html, /\/site-assets\/blocks\.js/);
   assert.equal((await client(srv.base).get('/site-assets/blocks.js')).status, 200);

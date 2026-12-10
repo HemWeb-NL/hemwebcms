@@ -61,8 +61,8 @@ async function admin(cfg, path, opts = {}) {
 function fromAdmin(p) {
   const img = new Map(list(p.images).map((i) => [String(i.id), i.src]));
   return { id: p.id, handle: p.handle, title: p.title, product_type: p.product_type, vendor: p.vendor, tags: String(p.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
-    body_html: p.body_html || '', images: list(p.images).map((i) => ({ src: i.src })),
-    variants: list(p.variants).map((v) => ({ id: v.id, title: v.title, sku: v.sku, price: v.price, image: img.get(String(v.image_id)) || '',
+    body_html: p.body_html || '', images: list(p.images).map((i) => ({ src: i.src })), options: list(p.options).map((o) => ({ name: o && o.name })),
+    variants: list(p.variants).map((v) => ({ id: v.id, title: v.title, sku: v.sku, price: v.price, image: img.get(String(v.image_id)) || '', option1: v.option1, option2: v.option2, option3: v.option3,
       available: !v.inventory_management || v.inventory_policy === 'continue' || +v.inventory_quantity > 0 })) };
 }
 // every active product through the Admin API (by since_id, 250 at a time), kept for ten minutes
@@ -89,6 +89,15 @@ async function page(cfg, n) {
   return list(r && r.products);
 }
 const variantName = (v) => (/^default title$/i.test(String(v.title || '')) ? '' : text(v.title, 150));
+// the store's own options of a variant ({ Color: 'Black', Size: 'M' }), from the product's option names and the
+// variant's option1…3 (or its options list in the .js feed); {} for a product without options ("Title")
+function variantOpts(p, v) {
+  const names = list(p.options).map((o) => (typeof o === 'string' ? o : o && o.name)).map((n) => text(n, 40));
+  const vals = Array.isArray(v.options) && v.options.length ? v.options : [v.option1, v.option2, v.option3];
+  const out = {};
+  names.forEach((n, i) => { const val = vals[i]; if (n && !/^title$/i.test(n) && val !== null && val !== undefined && String(val) !== '' && !/^default title$/i.test(String(val))) out[n] = text(val, 60); });
+  return out;
+}
 const available = (p) => list(p.variants).some((v) => v.available !== false);
 
 module.exports = {
@@ -137,7 +146,7 @@ module.exports = {
       const p = (await adminAll(cfg)).find((x) => x.handle === handle);
       if (!p) throw new SupplierError(`${NAME}: product ${id} not found`, 404);
       const variants = list(p.variants).map((v) => ({ id: String(v.id), sku: text(v.sku, 80), name: variantName(v), cost_cents: v.price !== undefined && v.price !== null ? Math.round(parseFloat(v.price) * 100) : null,
-        stock: v.available ? null : 0, image: httpsUrl(v.image) }));
+        stock: v.available ? null : 0, image: httpsUrl(v.image), options: variantOpts(p, v) }));
       return { id: String(p.handle), title: text(p.title, 150), description: String(p.body_html || ''), images: [...new Set(list(p.images).map((i) => httpsUrl(i.src)).filter(Boolean))].slice(0, 10), currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(p.handle)}`, variants };
     }
     let r;
@@ -146,7 +155,7 @@ module.exports = {
     if (!r || !r.id) throw new SupplierError(`${NAME}: product ${id} not found`, 404);
     // the .js feed gives prices in cents and whether a variant is in stock
     const variants = list(r.variants).map((v) => ({ id: String(v.id), sku: text(v.sku, 80), name: variantName(v), cost_cents: Number.isFinite(+v.price) ? Math.round(+v.price) : null,
-      stock: v.available === false ? 0 : null, image: httpsUrl(v.featured_image && v.featured_image.src) }));
+      stock: v.available === false ? 0 : null, image: httpsUrl(v.featured_image && v.featured_image.src), options: variantOpts(r, v) }));
     const images = [...new Set(list(r.images).map(httpsUrl).filter(Boolean))].slice(0, 10);
     return { id: String(r.handle || handle), title: text(r.title, 150), description: String(r.description || ''), images, currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(r.handle || handle)}`, variants };
   },

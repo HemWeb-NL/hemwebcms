@@ -78,15 +78,249 @@
   var post = function (url, body) { return call('POST', url, body); };
   var EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-add-to-cart]');
-    if (!b || document.body.classList.contains('is-editing')) return;
-    e.preventDefault();
-    var id = +b.getAttribute('data-add-to-cart');
+  // ======================= buying (10 Dec 2026) =======================
+  // The icons and texts of the page (the shop's pageFoot: #hw-shop-boot), in its language
+  var BOOT = {};
+  try { BOOT = JSON.parse((document.getElementById('hw-shop-boot') || {}).textContent || '{}') || {}; } catch (e) { BOOT = {}; }
+  function I(k) { return (BOOT.icons && BOOT.icons[k]) || ''; }
+  function L(k) { return (BOOT.t && BOOT.t[k]) || T(k); }
+  var LANG = String(BOOT.lang || document.documentElement.lang || 'en').slice(0, 2).toLowerCase();
+  // the cart badge in the header gives a little hop when something is added
+  function bump() {
+    document.querySelectorAll('[data-cart-count]').forEach(function (el) {
+      el.classList.remove('is-bump'); void el.offsetWidth; el.classList.add('is-bump');
+      var a = el.closest('a'); if (a) { a.classList.remove('is-bump'); void a.offsetWidth; a.classList.add('is-bump'); }
+    });
+  }
+  function addToCart(id, qty, stock) {
+    var cap = stock == null ? 99 : Math.max(0, Math.min(99, stock));
     var items = read(), it = items.find(function (i) { return i.id === id; });
-    if (it) it.qty = Math.min(99, it.qty + 1); else items.push({ id: id, qty: 1 });
-    write(items);
-    toast(esc(b.getAttribute('data-name')) + ' ' + T('added to your cart') + ' <a href="/cart">' + T('View cart') + '</a>');
+    if (it) it.qty = Math.min(cap, it.qty + qty); else items.push({ id: id, qty: Math.max(1, Math.min(cap, qty)) });
+    write(items); bump();
+  }
+  var cssEsc = function (s) { return window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'); };
+  // a price in data-cents (coin-price.js shows it in the visitor's currency): a fresh element, so it is painted again
+  // written like the server writes prices (blocks' h.money), so the dialog's prices all look alike
+  var money2 = function (c) { return new Intl.NumberFormat('nl-NL', { style: 'currency', currency: cur || 'EUR' }).format((c || 0) / 100); };
+  function setCents(el, c) {
+    if (!el) return el;
+    if (+el.getAttribute('data-cents') === c && el.textContent) return el;
+    var n = el.cloneNode(false);
+    n.removeAttribute('data-eur-text'); n.removeAttribute('data-painted');
+    n.setAttribute('data-cents', c); n.textContent = money2(c);
+    var alt = el.nextElementSibling && el.nextElementSibling.hasAttribute('data-coin-alt') ? el.nextElementSibling : null;
+    if (alt) alt.remove();
+    el.parentNode.replaceChild(n, el);
+    return n;
+  }
+
+  // ---------- the buy form: options (size, colour …), quantity, total, "Add to cart" (catalog.buyForm) ----------
+  function initBuy(form) {
+    if (!form || form._buy) return;
+    form._buy = true;
+    var data; try { data = JSON.parse($('[data-buy-json]', form).textContent); } catch (e) { return; }
+    var tx = data.t || {};
+    var inputs = function (name) { return $$('input[data-opt-input]', form).filter(function (i) { return i.getAttribute('data-opt-input') === name; }); };
+    var sel = {};
+    data.opts.forEach(function (o) { var c = inputs(o.name).filter(function (i) { return i.checked; })[0]; sel[o.name] = c ? c.value : null; });
+    var qin = $('[data-qty-input]', form), add = $('[data-buy-add]', form), done = $('[data-buy-done]', form);
+    function match() {
+      if (data.opts.some(function (o) { return sel[o.name] == null; })) return null;
+      return data.v.find(function (v) { return data.opts.every(function (o) { return v.o[o.name] === sel[o.name]; }); }) || null;
+    }
+    // can this value be chosen with the other options chosen: 'ok', 'out' (sold out) or 'none' (no such variant)
+    function avail(name, value) {
+      var seen = false;
+      for (var i = 0; i < data.v.length; i++) {
+        var v = data.v[i];
+        if (v.o[name] !== value) continue;
+        if (data.opts.some(function (o) { return o.name !== name && sel[o.name] != null && v.o[o.name] !== sel[o.name]; })) continue;
+        seen = true;
+        if (v.s !== 0) return 'ok';
+      }
+      return seen ? 'out' : 'none';
+    }
+    var cur = null;
+    function update(changed) {
+      // an option that cannot go with the new choice (no such variant, or sold out) is cleared, then every chip shows
+      // whether it can be chosen with the others
+      data.opts.forEach(function (o) {
+        if (o.name === changed) return;
+        inputs(o.name).forEach(function (i) { if (i.checked && avail(o.name, i.value) !== 'ok') { i.checked = false; sel[o.name] = null; } });
+      });
+      data.opts.forEach(function (o) {
+        var list = inputs(o.name);
+        list.forEach(function (i) {
+          var a = avail(o.name, i.value), lab = i.closest('label');
+          if (lab) { lab.classList.toggle('is-out', a === 'out'); lab.classList.toggle('is-none', a === 'none'); }
+          i.disabled = a !== 'ok' && !i.checked;
+        });
+      });
+      data.opts.forEach(function (o) {
+        var fs = $('[data-opt="' + cssEsc(o.name) + '"]', form); if (!fs) return;
+        if (sel[o.name] == null) fs.setAttribute('data-missing', ''); else fs.removeAttribute('data-missing');
+        var ch = $('[data-opt-chosen]', fs); if (ch) ch.textContent = sel[o.name] != null ? ': ' + sel[o.name] : '';
+      });
+      var v = cur = match();
+      var from = !v && data.min !== data.max;
+      var cents = v ? v.p : from ? data.min : data.v[0].p;
+      setCents($('[data-buy-price]', form), cents);
+      var fr = $('[data-buy-from]', form); if (fr) fr.hidden = !from;
+      var was = $('[data-buy-was]', form); if (was) { was.hidden = !(v && v.c); was.textContent = v && v.c ? money2(v.c) : ''; }
+      var st = $('[data-buy-stock]', form);
+      if (st) {
+        var k = !v ? (data.v.some(function (x) { return x.s !== 0; }) ? 'in' : 'out') : v.s === 0 ? 'out' : v.s != null && v.s <= 5 ? 'low' : 'in';
+        st.className = 'buy__stock is-' + k;
+        st.innerHTML = I(k === 'out' ? 'x' : 'check') + '<span>' + esc(k === 'low' ? String(tx.low || '{}').replace('{}', v.s) : tx[k] || '') + '</span>';
+      }
+      var max = v && v.s != null ? Math.max(1, Math.min(99, v.s)) : 99;
+      qin.max = max;
+      var q = Math.max(1, Math.min(max, parseInt(qin.value, 10) || 1)); qin.value = q;
+      $('[data-qty-step="-1"]', form).disabled = q <= 1;
+      $('[data-qty-step="1"]', form).disabled = q >= max;
+      setCents($('[data-buy-total]', form), cents * q);
+      var missing = data.opts.filter(function (o) { return sel[o.name] == null; })[0];
+      var hint = $('[data-buy-hint]', form);
+      if (hint) { hint.hidden = !missing; var hs = $('span', hint); if (hs) hs.textContent = missing ? missing.choose : ''; }
+      var off = !v || v.s === 0;
+      add.disabled = off; if (off) add.setAttribute('aria-disabled', 'true'); else add.removeAttribute('aria-disabled');
+      // the variant's own photo (a colour) in the dialog or the gallery of the product page
+      if (v && v.img && changed) form.dispatchEvent(new CustomEvent('hw:variant-image', { bubbles: true, detail: { src: v.img } }));
+    }
+    form.addEventListener('change', function (e) {
+      var n = e.target.getAttribute && e.target.getAttribute('data-opt-input');
+      if (n) { sel[n] = e.target.value; if (done) done.hidden = true; form.classList.remove('is-done'); update(n); }
+      if (e.target === qin) update();
+    });
+    qin.addEventListener('input', function () { if (qin.value !== '') update(); });
+    form.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-qty-step]'); if (!b || b.disabled) return;
+      qin.value = (parseInt(qin.value, 10) || 1) + +b.getAttribute('data-qty-step');
+      update();
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = match();
+      if (!v) {
+        var miss = data.opts.filter(function (o) { return sel[o.name] == null; })[0];
+        var first = miss && inputs(miss.name).filter(function (i) { return !i.disabled; })[0];
+        if (first) first.focus();
+        return;
+      }
+      if (v.s === 0) return;
+      var q = Math.max(1, Math.min(+qin.max || 99, parseInt(qin.value, 10) || 1));
+      addToCart(v.id, q, v.s);
+      if (done) {
+        var what = $('[data-buy-done-what]', done); if (what) what.textContent = ' ' + q + ' × ' + v.n;
+        done.hidden = false; form.classList.add('is-done');
+        if (form.classList.contains('is-dialog')) { var go = $('[data-buy-checkout]', done); if (go) go.focus(); }
+        else { done.setAttribute('role', 'status'); }
+      } else toast(esc(v.n) + ' ' + L('added to your cart') + ' <a href="/cart">' + L('View cart') + '</a>');
+    });
+    update();
+  }
+
+  // ---------- the buy dialog: opened by a Buy button ([data-buy]) without leaving the page ----------
+  var dlg = null, opener = null, dlgSeq = 0;
+  function focusables(root) {
+    return $$('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', root)
+      .filter(function (el) { return el.offsetParent !== null || el === document.activeElement; });
+  }
+  function dialog() {
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog');
+    dlg.className = 'buy-dialog';
+    dlg.setAttribute('aria-modal', 'true');
+    dlg.setAttribute('aria-labelledby', 'buy-dlg-title');
+    dlg.innerHTML = '<div class="buy-dialog__box"><button type="button" class="buy-dialog__x" data-buy-close aria-label="' + esc(L('Close')) + '">' + I('x') + '</button><div class="buy-dialog__body" data-buy-body></div></div>';
+    document.body.appendChild(dlg);
+    // a click on the dim area around the box closes it, as does Esc and every [data-buy-close]
+    dlg.addEventListener('mousedown', function (e) { dlg._down = e.target === dlg; });
+    dlg.addEventListener('click', function (e) { if ((e.target === dlg && dlg._down) || e.target.closest('[data-buy-close]')) closeBuy(); });
+    dlg.addEventListener('cancel', function (e) { e.preventDefault(); closeBuy(); });
+    // Tab stays inside the dialog
+    dlg.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeBuy(); return; }
+      if (e.key !== 'Tab') return;
+      var f = focusables(dlg); if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
+    dlg.addEventListener('hw:variant-image', function (e) { var img = $('[data-buy-img] img', dlg); if (img && e.detail && e.detail.src) img.src = e.detail.src; });
+    return dlg;
+  }
+  function closeBuy() {
+    if (!dlg || !dlg.open) return;
+    dlg.close();
+    document.documentElement.classList.remove('buy-open');
+    if (opener && opener.isConnected) opener.focus();
+    opener = null;
+  }
+  function openBuy(btn) {
+    var id = +btn.getAttribute('data-buy'), url = btn.getAttribute('data-url');
+    var d = dialog();
+    if (typeof d.showModal !== 'function') { if (url) location.href = url; return; }
+    opener = btn;
+    var body = $('[data-buy-body]', d), seq = ++dlgSeq;
+    body.innerHTML = '<div class="buy-dlg is-loading" aria-busy="true"><div class="buy-dlg__img"><span class="product__ph"></span></div><div class="buy-dlg__body"><h2 class="buy-dlg__title" id="buy-dlg-title">' + esc(btn.getAttribute('data-name') || '') + '</h2><p class="buy-dlg__wait">' + esc(L('Loading…')) + '</p></div></div>';
+    if (!d.open) d.showModal();
+    document.documentElement.classList.add('buy-open');
+    $('[data-buy-close]', d).focus();
+    fetch('/shop-api/product/' + id + '/buy?lang=' + encodeURIComponent(LANG), { headers: { Accept: 'application/json', 'X-Hemweb-Lang': LANG }, credentials: 'same-origin' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || L('Something went wrong')); return j; }); })
+      .then(function (j) {
+        if (seq !== dlgSeq || !d.open) return;
+        body.innerHTML = j.html;
+        var form = $('[data-buy-form]', body);
+        initBuy(form);
+        // the first option still to choose (the size), else "Add to cart"
+        var miss = form && $('[data-opt][data-missing] input:not([disabled])', form);
+        (miss || (form && $('[data-buy-add]:not([disabled])', form)) || $('[data-buy-close]', d)).focus();
+      })
+      .catch(function (err) {
+        if (seq !== dlgSeq) return;
+        body.innerHTML = '<div class="buy-dlg"><div class="buy-dlg__body"><h2 class="buy-dlg__title" id="buy-dlg-title">' + esc(btn.getAttribute('data-name') || '') + '</h2><p class="form-error">' + esc(err.message) + '</p>' + (url ? '<p><a class="btn btn-ghost-dark" href="' + esc(url) + '">' + esc(btn.getAttribute('data-name') || '') + '</a></p>' : '') + '</div></div>';
+      });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (document.body.classList.contains('is-editing')) return;
+    var buy = e.target.closest('[data-buy]');
+    if (buy) { e.preventDefault(); openBuy(buy); return; }
+    var b = e.target.closest('[data-add-to-cart]');
+    if (!b) return;
+    e.preventDefault();
+    addToCart(+b.getAttribute('data-add-to-cart'), 1, null);
+    toast(esc(b.getAttribute('data-name')) + ' ' + L('added to your cart') + ' <a href="/cart">' + L('View cart') + '</a>');
+  });
+
+  // the product page's own buy form, and its photo gallery: thumbnails (buttons), previous / next, arrow keys
+  $$('[data-buy-form]').forEach(initBuy);
+  $$('[data-gallery]').forEach(function (g) {
+    var main = $('[data-gallery-main]', g), thumbs = $$('[data-gallery-thumb]', g);
+    if (!main || !thumbs.length) return;
+    var at = 0;
+    function show(i, focus) {
+      at = (i + thumbs.length) % thumbs.length;
+      main.src = thumbs[at].getAttribute('data-gallery-thumb');
+      thumbs.forEach(function (t, k) { t.setAttribute('aria-pressed', String(k === at)); });
+      if (focus) thumbs[at].focus();
+    }
+    thumbs.forEach(function (t, k) {
+      t.addEventListener('click', function () { show(k); });
+      t.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(k + 1, true); }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(k - 1, true); }
+      });
+    });
+    $$('[data-gallery-step]', g).forEach(function (b) { b.addEventListener('click', function () { show(at + +b.getAttribute('data-gallery-step')); }); });
+    // a colour chosen in the buy form: its photo
+    document.addEventListener('hw:variant-image', function (e) {
+      if (!e.detail || !e.detail.src || e.target.closest('dialog')) return;
+      var k = thumbs.findIndex(function (t) { return t.getAttribute('data-gallery-thumb') === e.detail.src; });
+      if (k >= 0) show(k); else main.src = e.detail.src;
+    });
   });
 
   // ======================= checkout =======================
@@ -166,9 +400,9 @@
     function payLabel() {
       var pay = $('[data-pay]', app), p = provider();
       if (!pay || pay.disabled && pay.getAttribute('aria-busy') === 'true') return;
-      if (p && p.manual) { pay.textContent = T('Place order'); return; }
+      if (p && p.manual) { pay.innerHTML = I('check') + '<span>' + esc(T('Place order')) + '</span>'; return; }
       var q = lastQuote && priced && lastQuote.cents === priced.total_cents ? lastQuote.q : null;
-      pay.innerHTML = esc(T('Pay {}', '\u0000')).replace('\u0000', q ? esc(coinAmount(q)) : priced ? priceTag(priced.total_cents, true) : '');
+      pay.innerHTML = I('lock') + '<span>' + esc(T('Pay {}', '\u0000')).replace('\u0000', q ? esc(coinAmount(q)) : priced ? priceTag(priced.total_cents, true) : '') + '</span>';
     }
     function cryptoCost(c) {
       var totals = $('[data-cart-totals]', app);
@@ -214,10 +448,10 @@
         $('[data-cart-lines]', app).innerHTML = c.lines.map(function (l) {
           var max = l.stock == null ? 99 : Math.min(99, l.stock);
           return '<div class="ck-line">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') +
-            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + '">' + esc(l.name) + '</a><small>' + priceTag(l.unit_cents) + ' ' + T('each') + (l.list_cents && l.list_cents !== l.unit_cents ? ' <s>' + priceTag(l.list_cents) + '</s>' : l.compare_cents ? ' <s>' + money(l.compare_cents) + '</s>' : '') +
+            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + (l.options && Object.keys(l.options).length ? '?variant=' + l.id : '') + '">' + esc(l.name) + '</a><small>' + priceTag(l.unit_cents) + ' ' + T('each') + (l.list_cents && l.list_cents !== l.unit_cents ? ' <s>' + priceTag(l.list_cents) + '</s>' : l.compare_cents ? ' <s>' + money(l.compare_cents) + '</s>' : '') +
               (l.units > 1 ? ' · ' + T('{} per {}', money(Math.round(l.unit_cents / l.units)), esc(T(l.unit_label || 'item'))) : '') + (l.deposit_cents ? ' · ' + T('+ {} deposit', money(l.deposit_cents)) : '') + '</small></div>' +
-            '<div class="ck-qty"><button type="button" data-dec="' + l.id + '" aria-label="' + T('Less') + '"' + (l.qty <= 1 ? ' disabled' : '') + '>−</button><input type="number" min="1" max="' + max + '" value="' + l.qty + '" data-qty="' + l.id + '" aria-label="' + T('Quantity') + '"><button type="button" data-inc="' + l.id + '" aria-label="' + T('More') + '"' + (l.qty >= max ? ' disabled' : '') + '>+</button></div>' +
-            '<b class="ck-line__total">' + priceTag(l.total_cents) + '</b><button type="button" class="ck-remove" data-remove="' + l.id + '" aria-label="' + T('Remove') + ': ' + esc(l.name) + '">×</button></div>';
+            '<div class="ck-qty"><button type="button" data-dec="' + l.id + '" aria-label="' + esc(L('Less')) + '"' + (l.qty <= 1 ? ' disabled' : '') + '>' + (I('minus') || '−') + '</button><input type="number" min="1" max="' + max + '" value="' + l.qty + '" data-qty="' + l.id + '" aria-label="' + esc(L('Quantity')) + '"><button type="button" data-inc="' + l.id + '" aria-label="' + esc(L('More')) + '"' + (l.qty >= max ? ' disabled' : '') + '>' + (I('plus') || '+') + '</button></div>' +
+            '<b class="ck-line__total">' + priceTag(l.total_cents) + '</b><button type="button" class="ck-remove" data-remove="' + l.id + '" aria-label="' + esc(L('Remove')) + ': ' + esc(l.name) + '" title="' + esc(L('Remove')) + '">' + (I('trash') || '×') + '</button></div>';
         }).join('');
         $('[data-summary-lines]', app).innerHTML = c.lines.map(function (l) {
           return '<div class="ck-sline">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') + '<span class="ck-sline__q">' + l.qty + '</span><span>' + esc(l.name) + '</span><b>' + priceTag(l.total_cents) + '</b></div>';

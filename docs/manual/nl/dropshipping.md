@@ -1,6 +1,6 @@
 # Dropshipping
 
-Met dropshipping verkoop je producten van een leverancier, en de leverancier stuurt de bestelling naar je klant. **Dropshipping** in het menu koppelt je leveranciers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify**, **AliExpress** en elke **Shopify**-winkel waarvan je de producten mag doorverkopen.
+Met dropshipping verkoop je producten van een leverancier, en de leverancier stuurt de bestelling naar je klant. **Dropshipping** in het menu koppelt je leveranciers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify**, **AliExpress**, **Contrado**, **TrepStar** en elke **Shopify**-winkel waarvan je de producten mag doorverkopen.
 
 ## Een leverancier koppelen
 
@@ -43,6 +43,52 @@ Met **Printful** verkoop je je eigen ontwerpen (hoodies, T-shirts, petten, mutse
 4. Vink **Import new products by themselves** aan: bij elke update komen alle producten van de winkel in je shop (elke maat en kleur als product), met de mockups van Printful als foto’s, de beschrijving van het Printful-product en een categorie naar het soort product: T-shirts, Long sleeves, Tank tops, Hoodies & sweatshirts, Kids, Caps & hats, Beanies, Mugs, Bottles & tumblers, Stickers, Pins & badges, Phone cases, Tote bags, Socks, Posters & prints, Home & living, Clothing of Accessories. Producten die je in Printful weghaalt, worden in je shop verborgen.
 
 De productiekosten van Printful zijn je inkoopprijs; je opslag, minimale winst en btw komen erbovenop. Als een klant betaalt, gaat de bestelling als concept naar Printful dat jij bevestigt (of **Automatisch**: meteen bevestigd en betaald met je kaart of tegoed bij Printful).
+
+## Jouw ontwerp op print-on-demandproducten van CJdropshipping
+
+Sommige producten van CJdropshipping worden gemaakt met je eigen logo of tekst (CJ print on demand; zo'n product toont **pod** als je het opent). Importeer het product zoals gewoonlijk en koppel daarna je ontwerp onder **Dropshipping → Eigen producten → Ontwerpen op geïmporteerde producten**:
+
+- **Afbeelding op een printvlak**: kies het printbestand uit de mediabibliotheek en vul het **Ontwerpvlak** in zoals CJ het voor dat product noemt (bijvoorbeeld `LogoArea`, `Front` of `Design Area`).
+- **Afbeelding en voorbeeld (CJ POD 3.0)**: het printbestand en één voorbeeldafbeelding (een mockup).
+- **Alleen tekst**: een korte tekst die CJ voor je drukt, met het ontwerpvlak (niet voor POD 3.0-producten).
+
+Als een klant betaalt, gaat het ontwerp met de bestelling naar CJ (`podProperties`), zodat het product met jouw logo wordt gemaakt zonder dat je iets hoeft te doen. Het printbestand is je **oorspronkelijke upload** (niet de kleinere WebP-kopie uit de mediabibliotheek): upload een transparante PNG op volle grootte. CJ haalt het op een privéadres van je site op, dus vul het openbare adres van je shop in (**Shop → Instellingen**). Een bestelling met een ontwerp dat CJ niet aanneemt (geen ontwerpvlak) mislukt voordat er iets besteld is, met een melding.
+
+*Na te gaan met je CJ-account:* welke van je producten POD 2.0 of 3.0 zijn en hoe hun ontwerpvlakken heten; de documentatie van CJ geeft daar geen lijst van.
+
+## Nieuwe Printify-producten met jouw ontwerp
+
+Onder **Dropshipping → Eigen producten → Nieuw Printify-product** maak je een Printify-product zonder het in Printify te ontwerpen: vul het **blueprint-id** in (het nummer in het adres van het product in de catalogus van Printify, bijvoorbeeld `printify.com/app/products/5341/…` voor een acryl sleutelhanger), het **printpartner-id** (leeg: de eerste die het maakt; kies een Europese als die er is), een naam, de prijs bij Printify en je ontwerpafbeelding. De afbeelding komt gecentreerd op de voorkant (of het printvlak dat je noemt), op alle varianten of de variant-id's die je opgeeft. Het product wordt daarna in je shop geïmporteerd en besteld zoals elk Printify-product.
+
+## Contrado: Zippo-aanstekers met je eigen print en meer
+
+Contrado (Verenigd Koninkrijk) drukt op bestelling zonder minimum, ook echte **Zippo-aanstekers** met jouw print, tassen, woonaccessoires en kleding. De API-documentatie van Contrado is alleen open met een Contrado-ontwikkelaarsaccount, dus het CMS plaatst Contrado-bestellingen (nog) niet zelf:
+
+1. Zet Contrado aan onder **Dropshipping → Instellingen → Contrado** en vul de landen in waarheen het mag verzenden (leeg: overal). Er is geen sleutel nodig.
+2. Kies onder **Dropshipping → Eigen producten → Een product toevoegen met zijn leveranciers-id** Contrado en vul de productcode bij Contrado in, de naam, wat het jou kost (en de valuta), een foto en je printbestand. Het wordt met je opslag in je shop geïmporteerd.
+3. Een betaalde bestelling staat onder **Leveranciersbestellingen** met de productcode, het adres van je printbestand en het verzendadres, en een knop naar Contrado. Bestel het daar en vul daarna het bestelnummer van Contrado en later de tracking in: de shopbestelling wordt verzonden en je klant krijgt jouw verzendmail.
+
+**Aanstekers gaan zonder brandstof.** Gasaanstekers zijn gevaarlijke stoffen (UN 1057) die niet gevuld per post mogen; Contrado verstuurt zijn Zippo's leeg (lont en vuursteen zitten erbij). Een product met *lighter*, *Zippo* of *aansteker* in de naam wordt vanzelf gemarkeerd als **zonder brandstof**, en de beschrijving in de shop zegt dat. Contrado verzendt uit het Verenigd Koninkrijk: bestellingen naar de EU zijn import (btw en mogelijk douane).
+
+*Na te gaan met je Contrado-account (My Account → API Integration):* het bestel-endpoint en de velden van de Helix-API, hoe een ontwerp wordt meegestuurd, testbestellingen en de tracking die het teruggeeft. Daarna kunnen bestellingen automatisch.
+
+## TrepStar: USB-sticks met je eigen ontwerp
+
+TrepStar (VS) maakt USB-sticks met jouw ontwerp en data per stuk.
+
+1. Maak het product in je TrepStar-dashboard (ontwerp, data, verpakking) en noteer het **product-ID**.
+2. Vul onder **Dropshipping → Instellingen → TrepStar** je **API-sleutel** in (TrepStar → account settings, onderaan), de verzendmethode (`standard`, `rtrackstandard` met tracking, of `priority`) en de landen, en kies **Opslaan en testen**.
+3. Voeg onder **Dropshipping → Eigen producten** het product toe met zijn TrepStar-product-ID, wat het jou kost en een foto.
+
+TrepStar-bestellingen beginnen als **Handmatig**. Kies **Concept** om ze hier klaar te zetten en te versturen als je bevestigt, of **Automatisch** om ze meteen te versturen. Zolang je **Echte bestellingen** niet aanvinkt, gaat elke bestelling als **testbestelling** naar TrepStar: je ziet hem in het TrepStar-dashboard, maar hij wordt nooit gemaakt. Echte bestellingen worden betaald uit je TrepStar-saldo (een bestelling wacht zolang het saldo leeg is). Status en de USPS-tracking komen terug op de bestelling. Adressen in de VS en Canada hebben een staat of provincie nodig. TrepStar verzendt uit de VS met USPS; de tracking kan bij de grens stoppen tenzij je priority kiest, en bestellingen naar de EU zijn import.
+
+*Na te gaan met je TrepStar-account:* de douanewaarde die het voor EU-bestellingen gebruikt (standaard $6,00).
+
+## Wat niet te automatiseren is
+
+- Goedkope bedrukte gasaanstekers (Clipper, BIC) worden alleen in grote aantallen verkocht (honderden tegelijk), en gevulde gasaanstekers mogen niet als pakket.
+- Bongs, grinders, rolling trays en vloeitjes met je logo: er is geen leverancier gevonden die ze per stuk maakt en bestellingen via een API aanneemt. Dienbladen van Printify kunnen als rolling tray dienen.
+- AliExpress-producten "met eigen logo": de bestelling gaat automatisch, maar het ontwerp moet je per bericht naar de verkoper sturen.
 
 ## Producten van meer leveranciers in één winkelwagen
 

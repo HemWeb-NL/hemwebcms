@@ -18,6 +18,9 @@ const local = require('./local');
 const addr = require('./address-formats');
 const lookup = require('./address-lookup');
 const world = require('./countries');
+const V = require('./variants');          // products with variants: sizes, colours (10 Dec 2026)
+const catalog = require('./catalog');     // cards, the product page and the buy form (10 Dec 2026)
+const { icon } = require('./icons');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -94,7 +97,7 @@ function orderWindow(s = settings(), lang = siteLang()) {
 const ORDER_STATUSES = ['pending_payment', 'paid', 'processing', 'shipped', 'completed', 'canceled', 'expired', 'failed', 'refunded'];
 const PAID = ['paid', 'processing', 'shipped', 'completed'];
 
-function productRow(p) { return p && { ...p, active: !!p.active, featured: !!p.featured, price: p.price_cents / 100, url: '/product/' + p.slug }; }
+function productRow(p) { return p && { ...p, active: !!p.active, featured: !!p.featured, price: p.price_cents / 100, url: '/product/' + p.slug, group_key: p.group_key || '', options: V.readOptions(p), images: V.readImages(p) }; }
 function loadOrder(where, v) {
   const o = db.get().prepare(`SELECT * FROM orders WHERE ${where} = ?`).get(v);
   return o && { ...o, customer: db.json.parse(o.customer, {}), items: db.json.parse(o.items, []), payment_provider: o.payment_provider || (o.payment_id ? 'mollie' : null), point: db.json.parse(o.pickup_point, null) };
@@ -115,7 +118,7 @@ function priceCart(items, s = settings(), { delivery = 'ship', method } = {}) {
     // a deposit (on bottles, crates, cans) is charged on top and follows the product's VAT rate
     const dep = (p.deposit_cents || 0) * qty;
     const vat = Math.round(p.price_cents * qty + dep - (p.price_cents * qty + dep) / (1 + p.vat_rate / 100));
-    lines.push({ id: p.id, name: p.name, slug: p.slug, image: p.image, qty, unit_cents: p.price_cents, total_cents: p.price_cents * qty, vat_rate: p.vat_rate, vat_cents: vat, stock: p.stock,
+    lines.push({ id: p.id, name: V.lineName(p), slug: p.slug, options: V.readOptions(p), image: p.image, qty, unit_cents: p.price_cents, total_cents: p.price_cents * qty, vat_rate: p.vat_rate, vat_cents: vat, stock: p.stock,
       deposit_cents: p.deposit_cents || 0, deposit_total_cents: dep, units: p.units || null, unit_label: p.unit_label || '', compare_cents: p.compare_cents > p.price_cents ? p.compare_cents : null, category: p.category || '' });
   }
   // a discount for large orders, taken off every unit price (so lines, totals and the payment providers agree)
@@ -312,6 +315,12 @@ const CATALOG_SORTS = { manual: 'sort, id', newest: 'id DESC', price_asc: 'price
 
 module.exports = {
   id: 'shop', name: 'Webshop', version: '1.2.0',
+  // the Dutch for the texts of the product page, the buy dialog and the shop's icons (10 Dec 2026), next to
+  // src/i18n/nl.json (which goes first): core/modules.js gives every module's `strings` to core/ui-i18n.js
+  strings: { nl: require('./i18n-shop-ux.nl.json') },
+  // what this shop can do, for site modules that work with older CMS versions too (pepecoin.be's merch section):
+  // 'buy-dialog' ([data-buy] buttons open the buy dialog), 'product-lang' (/<lang>/product/<slug>), 'variants'
+  features: ['buy-dialog', 'product-lang', 'variants'],
   description: 'Products, a step-by-step checkout, orders and customer accounts, with Mollie, Stripe, PayPal, Skrill, Tikkie, Rabo Smart Pay, ING Checkout, Revolut, bunq or bank transfer, payment methods with their own fees and a finance overview.',
   permissions: { 'shop.products': 'Manage products', 'shop.orders': 'View and handle orders', 'shop.settings': 'Change shop and payment settings', 'shop.customers': 'View and manage customer accounts' },
   admin: [
@@ -453,6 +462,19 @@ module.exports = {
         CREATE INDEX orders_source_id ON orders(source_id);
       `);
     },
+  }, {
+    // 10 Dec 2026: a product with variants (a T-shirt in black and white, each in S … 3XL) is one product to the
+    // customer: its variants share a group_key, options says what differs ({"Colour":"Black","Size":"M"}), images are
+    // more photos. Products made before are products on their own; dropshipped ones are grouped by dropship_003.
+    id: 'shop_009_variants', version: '1.16.0', order: 16, description: 'Webshop: products with variants (size, colour …) and more photos per product',
+    up(d) {
+      d.exec(`
+        ALTER TABLE products ADD COLUMN group_key TEXT NOT NULL DEFAULT '';
+        ALTER TABLE products ADD COLUMN options TEXT NOT NULL DEFAULT '';
+        ALTER TABLE products ADD COLUMN images TEXT NOT NULL DEFAULT '';
+        CREATE INDEX products_group ON products(group_key);
+      `);
+    },
   }],
 
   blocks: {
@@ -469,11 +491,11 @@ module.exports = {
         { name: 'per_category', type: 'number', label: 'Per category at first (0 = one list)', hint: 'With search and categories on: every category under its own heading with this many products and a link to all of them. Searching or choosing a category shows everything that fits.', default: 0 },
         ...blocks.COLLECTION_FIELDS(),
         { name: 'ratio', type: 'select', label: 'Image shape', options: [['landscape', 'Landscape 4:3'], ['square', 'Square'], ['portrait', 'Portrait 3:4'], ['wide', 'Wide 16:9']], default: 'landscape' },
-        { name: 'show', type: 'checks', label: 'Show', options: [['image', 'Image'], ['summary', 'Short description'], ['price', 'Price'], ['button', 'Add-to-cart button'], ['badge', 'Sale / sold out labels'], ['category', 'Category']], default: ['image', 'summary', 'price', 'button', 'badge'] },
-        { name: 'button_text', type: 'text', label: 'Button text', default: 'Add to cart' },
+        { name: 'show', type: 'checks', label: 'Show', options: [['image', 'Image'], ['summary', 'Short description'], ['price', 'Price'], ['button', 'Buy button'], ['badge', 'Sale / sold out labels'], ['category', 'Category']], default: ['image', 'summary', 'price', 'button', 'badge'] },
+        { name: 'button_text', type: 'text', label: 'Button text', hint: 'Empty: “Buy”. The button opens a window to choose the size, colour and quantity.', default: '' },
         { name: 'more', type: 'link', label: 'Button below the products, e.g. “View all”' },
       ],
-      defaults: { title: 'Shop', limit: 0, source: 'all', sort: 'manual', ratio: 'landscape', show: ['image', 'summary', 'price', 'button', 'badge'], button_text: 'Add to cart' },
+      defaults: { title: 'Shop', limit: 0, source: 'all', sort: 'manual', ratio: 'landscape', show: ['image', 'summary', 'price', 'button', 'badge'], button_text: '' },
       render(d, ctx) {
         const { f, h, t } = ctx;
         const lim = Math.max(0, Math.min(100, +d.limit || 0));
@@ -484,13 +506,15 @@ module.exports = {
         // search, category and sorting chosen by the visitor (?q=…&cat=…&sort=…), not while editing
         const q = d.filters && !ctx.edit && ctx.req && ctx.req.query ? ctx.req.query : {};
         const fq = String(q.q || '').trim().slice(0, 60), fcat = String(q.cat || '').trim().slice(0, 80), fsort = CATALOG_SORTS[q.sort] && q.sort !== 'manual' ? String(q.sort) : '';
-        const cats = d.filters ? db.get().prepare(`SELECT category, COUNT(*) n FROM products WHERE ${where.join(' AND ')} AND category != '' GROUP BY lower(category) ORDER BY MIN(sort), category`).all(...args) : [];
+        // a product with variants counts once (10 Dec 2026)
+        const cats = d.filters ? catalog.categories(db.get(), where, args) : [];
         if (fq) { where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')"); const like = '%' + fq.replace(/[\\%_]/g, (m) => '\\' + m) + '%'; args.push(like, like, like, like); }
         if (fcat) { where.push('lower(category) = lower(?)'); args.push(fcat); }
         const order = CATALOG_SORTS[fsort || d.sort] || 'sort, id';
         // the category or the search in the page's title (10 Dec 2026)
         if (ctx.extra && !ctx.edit && (fcat || fq)) { const cat = fcat && cats.find((c) => c.category.toLowerCase() === fcat.toLowerCase()); ctx.extra.subtitle = fcat ? (cat ? cat.category : fcat) : t('Search: {}', fq); }
-        const list = db.get().prepare(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY ${order} ${lim ? 'LIMIT ' + lim : ''}`).all(...args);
+        // one card per product: a product with variants once, with its lowest price (catalog.rows)
+        const list = catalog.rows(db.get(), { where, args, order, limit: lim });
         const bar = d.filters ? (() => {
           const base = (ctx.path || '') + '';
           const link = (extra) => { const u = new URLSearchParams(); if (fq) u.set('q', fq); if (fsort) u.set('sort', fsort); for (const [k, v] of Object.entries(extra)) { if (v) u.set(k, v); else u.delete(k); } const x = u.toString(); return h.esc(base + (x ? '?' + x : '') + '#products'); };
@@ -499,25 +523,14 @@ module.exports = {
     <label class="shop-filter__q"><span class="sr">${t('Search')}</span><input type="search" name="q" value="${h.esc(fq)}" placeholder="${t('Search by name or brand')}" maxlength="60"></label>
     ${fcat ? `<input type="hidden" name="cat" value="${h.esc(fcat)}">` : ''}
     <label class="shop-filter__sort"><span class="sr">${t('Sort')}</span><select name="sort" data-autosubmit>${sorts.map(([v, l]) => `<option value="${v}"${(fsort || 'manual') === v ? ' selected' : ''}>${h.esc(l)}</option>`).join('')}</select></label>
-    <button class="btn btn-ghost-dark btn-sm">${t('Search')}</button>
+    <button class="btn btn-ghost-dark btn-sm">${icon('search')}<span>${t('Search')}</span></button>
   </form>
-  ${cats.length > 1 ? `<nav class="shop-cats" aria-label="${t('Categories')}"><a href="${link({ cat: '' })}"${!fcat ? ' aria-current="true"' : ''}>${t('All')}</a>${cats.map((c) => `<a href="${link({ cat: c.category })}"${fcat.toLowerCase() === c.category.toLowerCase() ? ' aria-current="true"' : ''}>${h.esc(c.category)} <small>${c.n}</small></a>`).join('')}</nav>` : ''}
+  ${cats.length > 1 ? `<nav class="shop-cats" aria-label="${t('Categories')}"><a href="${link({ cat: '' })}"${!fcat ? ' aria-current="true"' : ''}>${icon('grid')}<span>${t('All')}</span></a>${cats.map((c) => `<a href="${link({ cat: c.category })}"${fcat.toLowerCase() === c.category.toLowerCase() ? ' aria-current="true"' : ''}>${h.esc(c.category)} <small>${c.n}</small></a>`).join('')}</nav>` : ''}
   ${fq || fcat ? `<p class="shop-filter__count">${t('{} products', list.length)}${fq ? ' · ' + t('for “{}”', h.esc(fq)) : ''} · <a href="${h.esc(base)}#products">${t('Show all')}</a></p>` : ''}`;
         })() : '';
         const show = Array.isArray(d.show) ? d.show : ['image', 'summary', 'price', 'button', 'badge'];
-        const on = (k) => show.includes(k);
-        const card = (p) => {
-          const sale = p.compare_cents > p.price_cents;
-          const badge = on('badge') ? (p.stock === 0 ? `<span class="product__badge is-out">${t('Sold out')}</span>` : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
-          return `<article class="card product">
-      ${on('image') ? `<a href="/product/${h.esc(p.slug)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? h.img(p.image, '') : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
-      ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
-      <h3><a href="/product/${h.esc(p.slug)}">${h.esc(p.name)}</a></h3>
-      ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
-      ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price" data-cents="${p.price_cents}">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}${unitLine(p, h, t)}</span>` : '<span></span>'}
-      ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : `<span class="badge">${t('Sold out')}</span>`) : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || t('Add to cart'))}</button>`) : ''}</div>` : ''}
-    </article>`;
-        };
+        // the card with its Buy button, which opens the buy dialog (catalog.card, shop.js)
+        const card = (p) => catalog.card(p, { h, t, show, buttonText: d.button_text, lang: ctx.lang });
         const cards = list.map(card);
         // (10 Dec 2026) every category under its own heading with its first products and a link to all of them, until the
         // visitor searches or chooses a category
@@ -542,7 +555,7 @@ module.exports = {
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
   ${bar}
   ${grouped || (cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Products'), t }) : `<p>${fq || fcat ? t('No products found.') : t('No products yet.')}</p>`)}
-  ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${h.esc(d.more.label || t('View all'))}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
+  ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${ctx.edit ? h.esc(d.more.label || t('View all')) : `${icon('bag')}<span>${h.esc(d.more.label || t('View all'))}</span>`}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
 </div></section>`;
       },
     },
@@ -659,7 +672,11 @@ module.exports = {
   // the age question over every page (minimum age set): shown by shop.js until the visitor answers yes
   pageFoot(ctx) {
     const s = settings();
-    const coin = require('./payments/coin-price').foot(ctx);   // prices also in a coin (for example PEP)
+    // the icons and texts shop.js draws with (the cart's buttons, the buy dialog), in the page's language (10 Dec 2026)
+    const boot = ctx.shopEnabled && !ctx.edit ? `<script type="application/json" id="hw-shop-boot">${JSON.stringify({ lang: ctx.lang || '',
+      icons: Object.fromEntries(['minus', 'plus', 'trash', 'x', 'lock', 'arrow-right', 'arrow-left', 'check', 'cart'].map((k) => [k, icon(k)])),
+      t: Object.fromEntries(['Close', 'Something went wrong', 'Loading…', 'added to your cart', 'View cart', 'Quantity', 'Less', 'More', 'Remove'].map((k) => [k, ctx.t(k)])) }).replace(/</g, '\\u003c')}</script>` : '';
+    const coin = boot + require('./payments/coin-price').foot(ctx);   // prices also in a coin (for example PEP)
     if (!(s.min_age > 0) || s.age_gate === false || ctx.edit) return coin;
     const t = ctx.t, n = s.min_age;
     return coin + `<div class="age-gate" data-age-gate hidden role="dialog" aria-modal="true" aria-labelledby="age-gate-q">
@@ -852,6 +869,14 @@ module.exports = {
         units: (() => { const v = b.units !== undefined ? b.units : cur.units; const n = parseInt(v, 10); return !Number.isFinite(n) || n <= 1 ? null : Math.min(n, 1000); })(),
         unit_label: String(b.unit_label ?? cur.unit_label ?? '').trim().slice(0, 30),
         brand: String(b.brand ?? cur.brand ?? '').trim().slice(0, 80),
+        // variants (10 Dec 2026): the group its variants share, what makes it different, more photos
+        group_key: String(b.group_key ?? cur.group_key ?? '').trim().replace(/\s+/g, ' ').slice(0, 120),
+        options: (() => { const o = V.parseOptions(b.options !== undefined ? b.options : cur.options); return Object.keys(o).length ? JSON.stringify(o) : ''; })(),
+        images: (() => {
+          const v = b.images !== undefined ? b.images : V.readImages(cur);
+          const list = (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/)).map((u) => security.safeUrl(String(u || '').trim())).filter((u) => u && /^(https?:\/\/|\/)/.test(u));
+          return list.length ? JSON.stringify([...new Set(list)].slice(0, 20)) : '';
+        })(),
       };
     };
 
@@ -859,8 +884,8 @@ module.exports = {
       try {
         const p = productInput(req.body);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) p.slug += '-' + crypto.randomBytes(2).toString('hex');
-        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents, weight_grams, deposit_cents, units, unit_label, brand)
-          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents, @weight_grams, @deposit_cents, @units, @unit_label, @brand)`).run(p);
+        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents, weight_grams, deposit_cents, units, unit_label, brand, group_key, options, images)
+          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents, @weight_grams, @deposit_cents, @units, @unit_label, @brand, @group_key, @options, @images)`).run(p);
         res.status(201).json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid)) });
       } catch (e) { next(e); }
     });
@@ -872,7 +897,7 @@ module.exports = {
         const p = productInput(req.body, cur);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, cur.id)) throw err(409, 'Another product already uses this URL');
         d().prepare(`UPDATE products SET slug=@slug, name=@name, summary=@summary, description=@description, price_cents=@price_cents,
-          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, weight_grams=@weight_grams, deposit_cents=@deposit_cents, units=@units, unit_label=@unit_label, brand=@brand, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
+          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, weight_grams=@weight_grams, deposit_cents=@deposit_cents, units=@units, unit_label=@unit_label, brand=@brand, group_key=@group_key, options=@options, images=@images, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
         res.json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(cur.id)) });
       } catch (e) { next(e); }
     });
@@ -1597,32 +1622,51 @@ module.exports = {
     });
 
     // ---- public pages rendered through the theme layout (in the site's language) ----
-    app.get('/product/:slug', gate, (req, res, next) => {
+    // the product page (10 Dec 2026): breadcrumb, the shop's categories, a photo gallery, the options (size, colour …),
+    // quantity and "Add to cart", the description and more products of its category (catalog.productPage). Every
+    // variant's address shows the product; ?variant=<id> (the cart's link) has every option of that variant chosen.
+    // On a site in several languages also /<lang>/product/<slug>, in that language.
+    app.get(['/product/:slug', '/:lang/product/:slug'], gate, (req, res, next) => {
       if (settings().storefront === false) return next(); // no shop on this site, only payments (10 Dec 2026)
-      const p = d().prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug);
+      const i18n = require('../../core/i18n');
+      if (req.params.lang && (!i18n.multi() || !i18n.languages().includes(req.params.lang))) return next();
+      const lang = req.params.lang || i18n.fromPath(req.path) || i18n.defaultLang();
+      const Tl = (x, ...a) => ui.t(lang, x, ...a);
+      let p = d().prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug);
       if (!p) return next();
-      const sale = p.compare_cents > p.price_cents;
+      const want = +req.query.variant || 0;
+      if (want && want !== p.id && p.group_key) { const q = d().prepare('SELECT * FROM products WHERE id = ? AND group_key = ? AND active = 1').get(want, p.group_key); if (q) p = q; }
+      const fam = V.family(d(), p);
+      const s = settings();
       const base = baseUrl(req);
       const abs = (u) => (/^https?:\/\//.test(u) ? u : base + u);
-      // structured data for search engines (price, stock, brand)
-      const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, description: p.summary || undefined, sku: String(p.id), image: p.image ? abs(p.image) : undefined, category: p.category || undefined,
+      const shop = pages.shopPage(lang);
+      const cats = catalog.categories(d());
+      const fk = catalog.famKey(p);
+      let related = p.category ? catalog.rows(d(), { where: ['active = 1', 'lower(category) = lower(?)'], args: [p.category], limit: 8, exclude: fk }) : [];
+      if (related.length < 4) related = related.concat(catalog.rows(d(), { where: ['active = 1', ...(p.category ? ['lower(category) != lower(?)'] : [])], args: p.category ? [p.category] : [], order: 'featured DESC, sort, id', limit: 8 - related.length, exclude: fk }));
+      // structured data for search engines (price, stock, brand), as the page had it before; a product with variants:
+      // its price range. The head and meta of this page: render.custom's title/description/extra.og below (the shop's SEO
+      // work may replace this block)
+      const offer = (x) => ({ '@type': 'Offer', url: base + '/product/' + x.slug, priceCurrency: s.currency || 'EUR', price: (x.price_cents / 100).toFixed(2), availability: x.stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock', ...(Object.keys(V.readOptions(x)).length ? { name: V.lineName(x), sku: String(x.id) } : {}) });
+      const ld = { '@context': 'https://schema.org', '@type': 'Product', name: fam.base, description: p.summary || undefined, sku: String(p.id), image: fam.images.length ? fam.images.slice(0, 6).map(abs) : undefined, category: p.category || undefined,
         brand: p.brand ? { '@type': 'Brand', name: p.brand } : undefined,
-        offers: { '@type': 'Offer', url: base + '/product/' + p.slug, priceCurrency: settings().currency || 'EUR', price: (p.price_cents / 100).toFixed(2), availability: p.stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock' } };
-      const html = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
-<section class="page-head"><div class="wrap">${p.category ? `<p class="eyebrow">${h.esc(p.category)}</p>` : ''}<h1>${h.esc(p.name)}</h1></div></section>
-<section class="sec"><div class="wrap product-detail">
-  <figure class="product-detail__img">${p.image ? h.img(p.image, p.name) : '<span class="product__ph"></span>'}${sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : ''}</figure>
-  <div class="product-detail__info">
-    ${p.brand ? `<p class="product__brand">${h.esc(p.brand)}</p>` : ''}
-    <p class="lead">${h.esc(p.summary)}</p>
-    <p class="price price-lg"><span data-cents="${p.price_cents}">${h.money(p.price_cents)}</span>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''} <small>${T('incl. {}% VAT', p.vat_rate)}</small></p>
-    ${unitLine(p, h, T) ? `<p class="price-unit-lg">${unitLine(p, h, T)}</p>` : ''}
-    ${sale ? `<p class="price-save">${T('You save {}', h.money(p.compare_cents - p.price_cents))}</p>` : ''}
-    ${p.stock === 0 ? `<p class="badge">${T('Sold out')}</p>` : `<div class="actions"><button class="btn btn-red" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${T('Add to cart')}</button><a class="btn btn-ghost-dark" href="/cart">${T('View cart')}</a></div>`}
-    <div class="prose">${security.sanitizeHtml(p.description)}</div>
-  </div>
-</div></section>`;
-      render.custom(req, res, { title: p.name, description: p.summary || p.name, html, extra: { og: { type: 'product', image: p.image ? abs(p.image) : '' } } });
+        offers: fam.variants.length > 1 ? { '@type': 'AggregateOffer', priceCurrency: s.currency || 'EUR', lowPrice: (fam.min / 100).toFixed(2), highPrice: (fam.max / 100).toFixed(2), offerCount: fam.variants.length, offers: fam.variants.slice(0, 50).map(offer) } : offer(p) };
+      const html = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>\n`
+        + catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang });
+      render.custom(req, res, { title: fam.base, description: p.summary || fam.base, html, extra: { og: { type: 'product', image: fam.images[0] ? abs(fam.images[0]) : '' } } });
+    });
+    // the buy dialog's content for a product (shop.js opens it from a Buy button): its photo, name, options, quantity and
+    // "Add to cart", in the page's language (?lang= or the X-Hemweb-Lang header)
+    app.get('/shop-api/product/:id/buy', gate, (req, res) => {
+      if (settings().storefront === false) return res.status(404).json({ error: 'Not found' });
+      const p = d().prepare('SELECT * FROM products WHERE id = ? AND active = 1').get(+req.params.id);
+      if (!p) return res.status(404).json({ error: 'This product is no longer for sale' });
+      const raw = String(req.query.lang || req.get('x-hemweb-lang') || '').toLowerCase().slice(0, 2);
+      const lang = /^[a-z]{2}$/.test(raw) ? raw : siteLang();
+      const Tl = (x, ...a) => ui.t(lang, x, ...a);
+      const fam = V.family(d(), p);
+      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang }), close: Tl('Close') });
     });
 
     // coin logos for the crypto payments (payments/coin-logos.js), also for other sites

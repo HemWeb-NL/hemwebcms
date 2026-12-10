@@ -287,7 +287,9 @@ module.exports = {
       if (c === null) { const x = await cost(cfg, v.variant_id); c = x.cents; currency = currency || x.currency; }
       const preview = list(v.files).find((f) => f.type === 'preview') || list(v.files)[0];
       variants.push({ id: String(v.id), sku: text(v.sku, 80), name: text(v.name, 150).replace(new RegExp('^' + String(sp.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[-/]\\s*'), ''), cost_cents: c, retail_cents: cents(v.retail_price),
-        stock: v.availability_status && v.availability_status !== 'active' ? 0 : null, image: httpsUrl(preview && preview.preview_url) || httpsUrl(v.product && v.product.image) });
+        stock: v.availability_status && v.availability_status !== 'active' ? 0 : null, image: httpsUrl(preview && preview.preview_url) || httpsUrl(v.product && v.product.image),
+        // its colour and size as Printful names them (10 Dec 2026), when it does
+        options: Object.fromEntries([['Colour', v.color || (cv && cv.color)], ['Size', v.size || (cv && cv.size)]].filter(([, x]) => x).map(([k, x]) => [k, text(x, 60)])) });
     }
     // the mockups of every variant (each colour), the store's thumbnail first
     const mockups = svs.flatMap((v) => list(v.files).filter((f) => f.type === 'preview').map((f) => httpsUrl(f.preview_url)));

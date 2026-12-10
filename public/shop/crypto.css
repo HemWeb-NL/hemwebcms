@@ -44,7 +44,7 @@
 .cx-row { display: grid; grid-template-columns: 5.5rem 1fr auto; align-items: center; gap: .5rem .75rem; padding: .55rem 0; border-bottom: 1px solid var(--cx-line); }
 .cx-address { overflow-wrap: anywhere; font-size: .92rem; }
 .cx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.cx-copy { font: inherit; font-size: .8rem; font-weight: 600; padding: .35rem .75rem; border-radius: 99px; border: 1px solid var(--cx-line); background: transparent; color: inherit; cursor: pointer; }
+.cx-copy { display: inline-flex; align-items: center; gap: .3rem; font: inherit; font-size: .8rem; font-weight: 600; padding: .35rem .75rem; border-radius: 99px; border: 1px solid var(--cx-line); background: transparent; color: inherit; cursor: pointer; }
 .cx-copy:hover { border-color: currentColor; }
 .cx-copy.is-ok { border-color: #1a7f37; color: #1a7f37; }
 .cx-warn { margin: .25rem 0 0; font-size: .88rem; font-weight: 600; color: var(--cx-accent); }
@@ -79,3 +79,6 @@
 .cx-netfee { margin: -.2rem 0 0; font-size: .85rem; opacity: .75; }
 dt.cx-net, dd.cx-net { opacity: .8; }
 @media (min-width: 40rem) { .cx-pay { grid-template-columns: 1fr auto; } .cx-pay > * { grid-column: 1; } .cx-pay > .cx-qr { grid-column: 2; grid-row: 1 / span 4; align-self: start; } }
+
+/* the icons on the buttons (10 Dec 2026) */
+.cx-copy .i, .cx-btn .i { width: 1.1em; height: 1.1em; flex: none; }

@@ -36,8 +36,9 @@
     var b = e.target.closest('button');
     if (!b) return;
     if (b.hasAttribute('data-copy')) {
-      var v = b.getAttribute('data-copy'), old = b.textContent;
-      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(function () { b.textContent = T('Copied'); b.classList.add('is-ok'); setTimeout(function () { b.textContent = old; b.classList.remove('is-ok'); }, 1600); }).catch(function () {
+      // the button keeps its icon: only its text says "Copied" for a moment
+      var v = b.getAttribute('data-copy'), lab = b.querySelector('span') || b, old = lab.textContent;
+      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(function () { lab.textContent = T('Copied'); b.classList.add('is-ok'); setTimeout(function () { lab.textContent = old; b.classList.remove('is-ok'); }, 1600); }).catch(function () {
         var el = b.previousElementSibling; if (el) { var r = document.createRange(); r.selectNodeContents(el); var s = getSelection(); s.removeAllRanges(); s.addRange(r); }
       });
       return;

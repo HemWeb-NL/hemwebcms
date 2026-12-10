@@ -53,6 +53,9 @@ test('search, import with photos and the price from the rules, and a paid order 
   const prods = (await admin.get('/admin/api/shop/products')).json.products;
   const black = prods.find((p) => p.id === imp.json.imported[0].product_id);
   assert.equal(black.name, 'Clear phone case – Black'); assert.equal(black.price_cents, 695); assert.equal(black.stock, 40); assert.equal(black.category, 'Phone cases');
+  // the variants are one product in the shop, the colour an option (10 Dec 2026)
+  assert.equal(black.group_key, 'ds:cj:P-CASE'); assert.deepEqual(black.options, { Colour: 'Black' });
+  assert.deepEqual(prods.find((p) => p.id === imp.json.imported[1].product_id).options, { Colour: 'Red' });
   assert.match(black.image, /^\/uploads\//, 'the photo is in the media library');
   assert.doesNotMatch(black.description, /<script/, 'supplier HTML is cleaned');
   // importing again updates the same products
@@ -134,6 +137,13 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   const small = imp.json.imported.find((x) => x.variant === 'S'), medium = imp.json.imported.find((x) => x.variant === 'M');
   assert.ok(Math.abs(small.cost_cents - 2273) <= 1, `$25 at 1.10 is about €22.73 (${small.cost_cents})`);
   assert.equal(medium.stock, 0, 'a sold-out size is not for sale');
+  // one product with a size to choose (10 Dec 2026): S for sale, M sold out, nothing chosen for the customer
+  const tee = (await admin.get('/admin/api/shop/products')).json.products.find((p) => p.id === small.product_id);
+  assert.equal(tee.group_key, 'ds:shopify:frog-tee'); assert.deepEqual(tee.options, { Size: 'S' });
+  const page = (await client(srv.base).get('/product/' + tee.slug)).text;
+  assert.match(page, /data-opt="Size" data-kind="size" data-missing/);
+  assert.match(page, /value="M" data-opt-input="Size" disabled/, 'the sold-out size cannot be chosen');
+  assert.match(page, /data-buy-add[^>]*disabled/);
   const prods = async () => (await admin.get('/admin/api/shop/products')).json.products;
   assert.doesNotMatch((await prods()).find((p) => p.id === small.product_id).description, /<script/);
 

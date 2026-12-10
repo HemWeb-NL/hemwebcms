@@ -1,6 +1,6 @@
 # Dropshipping
 
-With dropshipping you sell products from a supplier, and the supplier sends the order to your customer. **Dropshipping** in the menu connects your suppliers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify**, **AliExpress** and any **Shopify** store whose products you may resell.
+With dropshipping you sell products from a supplier, and the supplier sends the order to your customer. **Dropshipping** in the menu connects your suppliers: **CJdropshipping**, **BigBuy**, **Printful**, **Printify**, **AliExpress**, **Contrado**, **TrepStar** and any **Shopify** store whose products you may resell.
 
 ## Connecting a supplier
 
@@ -43,6 +43,52 @@ With **Printful** you sell your own designs (hoodies, t-shirts, caps, beanies, m
 4. Tick **Import new products by themselves**: at every update all products of the store come into your shop (each size and colour as a product), with Printful’s mockups as photos, the description of the Printful product, and a category from the kind of product: T-shirts, Long sleeves, Tank tops, Hoodies & sweatshirts, Kids, Caps & hats, Beanies, Mugs, Bottles & tumblers, Stickers, Pins & badges, Phone cases, Tote bags, Socks, Posters & prints, Home & living, Clothing or Accessories. Products you remove in Printful are hidden in your shop.
 
 Printful’s production cost is your cost; your markup, minimum profit and VAT go on top. When a customer pays, the order goes to Printful as a draft you confirm (or **Automatic**: confirmed at once and charged to your Printful card or balance).
+
+## Your design on CJdropshipping print-on-demand products
+
+Some CJdropshipping products are made with your own logo or text (CJ print on demand; such a product shows **pod** when you open it). Import the product as usual, then attach your design under **Dropshipping → Custom products → Designs on imported products**:
+
+- **Image on a print area**: choose the print file from the media library and fill in the **Design area** as CJ names it for that product (for example `LogoArea`, `Front` or `Design Area`).
+- **Image and preview (CJ POD 3.0)**: the print file and one preview image (a mockup).
+- **Text only**: a short text CJ prints for you, with its design area (not for POD 3.0 products).
+
+When a customer pays, the design goes with the order to CJ (`podProperties`), so the item is made with your logo without you doing anything. The print file is your **original upload** (not the smaller WebP copy of the media library): upload a transparent PNG at full size. CJ fetches it from your site at a private address, so fill in your shop's public address (**Shop → Settings**). An order with a design CJ cannot take (no design area) fails before anything is ordered, with a notification.
+
+*To check with your CJ account:* which of your products are POD 2.0 or 3.0 and the names of their design areas; CJ's documentation gives no list of them.
+
+## New Printify products with your design
+
+Under **Dropshipping → Custom products → New Printify product** you make a Printify product without designing it in Printify: fill in the **blueprint id** (the number in the address of the product in Printify's catalogue, for example `printify.com/app/products/5341/…` for an acrylic keychain), the **print provider id** (empty: the first one that makes it; choose a European one where there is one), a name, the price at Printify and your design image. The image goes centred on the front (or the print area you name), on all variants or the variant ids you list. The product is then imported into your shop and ordered like any Printify product.
+
+## Contrado: custom Zippo lighters and more
+
+Contrado (UK) prints on demand with no minimum, including genuine **Zippo lighters** with your print, bags, homeware and clothing. Contrado's API documentation is only open with a Contrado developer account, so the CMS does not place Contrado orders itself (yet):
+
+1. Under **Dropshipping → Settings → Contrado**, switch it on and fill in the countries it may ship to (empty: everywhere). No key is needed.
+2. Under **Dropshipping → Custom products → Add a product by its supplier id**, choose Contrado and fill in the product code at Contrado, the name, what it costs you (and its currency), a photo and your print file. It is imported into your shop with your markup.
+3. A paid order is listed under **Supplier orders** with the product code, the address of your print file and the shipping address, and a button to Contrado. Order it there, then fill in Contrado's order number and later the tracking: the shop order ships and your customer gets your shipping email.
+
+**Lighters ship without fuel.** Gas lighters are dangerous goods (UN 1057) that may not be sent by post filled; Contrado sends its Zippos empty (wick and flint included). A product with *lighter* or *Zippo* in its name is marked **ships without fuel** by itself, and its description in the shop says so. Contrado ships from the UK: orders to the EU are imports (VAT and possibly customs).
+
+*To check with your Contrado account (My Account → API Integration):* the Helix API's order endpoint and fields, how a design is attached, test orders and the tracking it returns. Then orders can be placed automatically.
+
+## TrepStar: custom USB sticks
+
+TrepStar (US) makes USB sticks with your artwork and data one at a time.
+
+1. Make the product in your TrepStar dashboard (artwork, data, packaging) and note its **product ID**.
+2. Under **Dropshipping → Settings → TrepStar**, fill in your **API key** (TrepStar → account settings, at the bottom), the shipping method (`standard`, `rtrackstandard` with tracking, or `priority`) and the countries, and choose **Save and test**.
+3. Under **Dropshipping → Custom products**, add the product by its TrepStar product ID with what it costs you and a photo.
+
+TrepStar orders start as **Manual**. Choose **Draft** to have them ready here and sent when you confirm, or **Automatic** to send them at once. Until you tick **Live orders**, every order goes to TrepStar as a **test order**: you see it in the TrepStar dashboard but it is never made. Live orders are paid from your TrepStar balance (an order waits on hold while the balance is empty). Status and the USPS tracking come back onto the order. Addresses in the US and Canada need a state or province. TrepStar ships from the US by USPS; tracking may stop at the border unless you choose priority, and orders to the EU are imports.
+
+*To check with your TrepStar account:* the customs value it uses for EU orders (its default is $6.00).
+
+## What cannot be automated
+
+- Cheap printed gas lighters (Clipper, BIC) are sold only in bulk (hundreds at a time), and filled gas lighters cannot go by parcel post.
+- Bongs, grinders, rolling trays and papers with your logo: no supplier was found that makes one at a time and takes orders through an API. Printify trays can stand in for rolling trays.
+- AliExpress "custom logo" products: the order goes automatically, but the artwork must be sent to the seller by message.
 
 ## Products of more than one supplier in one cart
 

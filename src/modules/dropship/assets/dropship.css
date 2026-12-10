@@ -34,3 +34,6 @@
 .ds .err { color: var(--red-text); }
 .ds .table { width: 100%; }
 @media (max-width: 40rem) { .ds .table thead { display: none; } .ds .table tr { display: block; border-bottom: 1px solid var(--line); padding: .5rem 0; } .ds .table td { display: block; border: 0; padding: .15rem 0; } .ds .ds-actions { white-space: normal; } }
+/* Custom products: one design form per imported product (10 Dec 2026) */
+.ds .ds-design { border-top: 1px solid var(--line); padding: .8rem 0; }
+.ds .ds-design:first-of-type { border-top: 0; }

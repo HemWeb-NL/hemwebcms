@@ -56,7 +56,7 @@ test('a Dutch install: Dutch example site, website texts, form errors, emails an
     assert.match(home, /Webapplicaties op maat die gewoon werken/, 'example content in Dutch');
     assert.match(home, /href="\/over-ons"/); assert.match(home, /href="\/diensten\/hosting"/);
     assert.match(home, />Naar de inhoud</); assert.match(home, /Gerealiseerd door HemWeb/);
-    assert.match(home, /In winkelwagen/);
+    assert.match(home, /data-buy="\d+"[^>]*>(?:<svg[\s\S]*?<\/svg>)?<span>Kopen<\/span>/, 'the Buy button of a product card, in Dutch');
     assert.equal((await visitor.get('/over-ons/werkwijze')).status, 200);
     const contact = (await visitor.get('/contact')).text;
     assert.match(contact, /Stuur ons een bericht/); assert.match(contact, />Naam</); assert.match(contact, /Toon de kaart/); assert.match(contact, /Openingstijden|Telefoon/);

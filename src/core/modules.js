@@ -28,6 +28,9 @@
  *                        fields: [...] | (req) => [...],     // module as cards on Settings or Integrations (fields as
  *                        get(req) → values, save(values, req), // in blocks; type 'secret' is never sent back), each a
  *                        actions: [{ id, label, icon, run(values, req) → { message } }] }],  // shared live form
+ *     strings: { nl: { English: Dutch }, fr: { … } },  // the module's texts in other languages (core/ui-i18n.js add):
+ *                                                      // Dutch where src/i18n/nl.json has none; other languages for
+ *                                                      // the website texts on a page in that language
  *     tests: { name, description, dir, files: ['test'], env: { NAME: value | null }, concurrency, timeout },  // the
  *                                                      // module's own tests (node --test) as a suite on Admin → Tests
  *     adminAssets: { scripts: [], styles: [] },        // files in assetsDir, loaded by the admin app
@@ -110,8 +113,11 @@ function registerStatic() {
   for (const m of list()) {
     rbac.register(m.name, m.permissions || {});
     for (const [type, def] of Object.entries(m.blocks || {})) blocks.register(type, { ...def, module: m.id });
+    // the module's own texts in other languages (10 Dec 2026): strings: { nl: { English: Dutch }, fr: {…} } (core/ui-i18n.js)
+    if (m.strings && typeof m.strings === 'object') for (const [lang, map] of Object.entries(m.strings)) ui().add(lang, map);
   }
 }
+const ui = () => require('./ui-i18n');
 
 function setupAll(ctx) {
   for (const m of list()) {

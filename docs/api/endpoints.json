@@ -826,6 +826,36 @@
     "variants"
    ]
   },
+  "GET /dropship/items": {
+   "module": "dropship",
+   "en": "Products added by their supplier id (Contrado, TrepStar), optionally of one supplier (`provider`).",
+   "nl": "Producten die op hun leveranciers-id zijn toegevoegd (Contrado, TrepStar), eventueel van één leverancier (`provider`).",
+   "query": [
+    "provider"
+   ],
+   "body": []
+  },
+  "POST /dropship/items": {
+   "module": "dropship",
+   "en": "Add or change a product by its supplier id (`provider`, `id`, `title`, `cost` or `cost_cents`, `currency`, `price_cents`, `image` from the media library, `countries`, `no_fuel`, `url`, `description`, `weight_grams`) and import it into the shop, with a print file (`design`); `import: false` only saves it.",
+   "nl": "Een product op zijn leveranciers-id toevoegen of wijzigen (`provider`, `id`, `title`, `cost` of `cost_cents`, `currency`, `price_cents`, `image` uit de mediabibliotheek, `countries`, `no_fuel`, `url`, `description`, `weight_grams`) en in de shop importeren, met een printbestand (`design`); `import: false` bewaart het alleen.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /dropship/items/:provider/:id": {
+   "module": "dropship",
+   "en": "Remove a product added by its supplier id; at the next update its shop product is no longer for sale.",
+   "nl": "Een op leveranciers-id toegevoegd product verwijderen; bij de volgende update is het shopproduct niet meer te koop.",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/items/:provider/:id/import": {
+   "module": "dropship",
+   "en": "Import a product added by its supplier id into the shop again (`category`, `design`).",
+   "nl": "Een op leveranciers-id toegevoegd product opnieuw in de shop importeren (`category`, `design`).",
+   "query": [],
+   "body": []
+  },
   "GET /dropship/orders": {
    "module": "dropship",
    "en": "The orders sent on to suppliers, with their status.",
@@ -869,6 +899,34 @@
     "provider"
    ]
   },
+  "GET /dropship/printify/blueprints": {
+   "module": "dropship",
+   "en": "Printify's catalogue: the blueprints (what is printed on), filtered by words (`q`).",
+   "nl": "De catalogus van Printify: de blueprints (waarop gedrukt wordt), gefilterd op woorden (`q`).",
+   "query": [],
+   "body": []
+  },
+  "POST /dropship/printify/create": {
+   "module": "dropship",
+   "en": "Create a Printify product with an image of the media library (`blueprint_id`, `print_provider_id`, `title`, `price_cents`, `image`, `variants`, `position`, `x`, `y`, `scale`) and import it into the shop (`import: false`: only create it).",
+   "nl": "Een Printify-product maken met een afbeelding uit de mediabibliotheek (`blueprint_id`, `print_provider_id`, `title`, `price_cents`, `image`, `variants`, `position`, `x`, `y`, `scale`) en in de shop importeren (`import: false`: alleen maken).",
+   "query": [],
+   "body": []
+  },
+  "GET /dropship/printify/providers": {
+   "module": "dropship",
+   "en": "The print providers that make a Printify blueprint (`blueprint`).",
+   "nl": "De printpartners die een Printify-blueprint maken (`blueprint`).",
+   "query": [],
+   "body": []
+  },
+  "GET /dropship/printify/variants": {
+   "module": "dropship",
+   "en": "The variants and print areas of a Printify blueprint at a print provider (`blueprint`, `print_provider`).",
+   "nl": "De varianten en printvlakken van een Printify-blueprint bij een printpartner (`blueprint`, `print_provider`).",
+   "query": [],
+   "body": []
+  },
   "GET /dropship/product": {
    "module": "dropship",
    "en": "One product of a supplier with its variants and costs (`provider`, `id`).",
@@ -895,6 +953,27 @@
     "auto_price",
     "markup_pct"
    ]
+  },
+  "GET /dropship/products/:id/design": {
+   "module": "dropship",
+   "en": "The design attached to an imported product: print file, area, text, preview and the addresses the supplier fetches them from.",
+   "nl": "Het ontwerp bij een geïmporteerd product: printbestand, vlak, tekst, voorbeeld en de adressen waar de leverancier ze ophaalt.",
+   "query": [],
+   "body": []
+  },
+  "PUT /dropship/products/:id/design": {
+   "module": "dropship",
+   "en": "Attach a design to an imported product, sent with its orders (CJ: podProperties): `kind` (image, pod3, text), `image` and `preview` from the media library, `area`, `text`.",
+   "nl": "Een ontwerp aan een geïmporteerd product koppelen, dat met de bestellingen meegaat (CJ: podProperties): `kind` (image, pod3, text), `image` en `preview` uit de mediabibliotheek, `area`, `text`.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /dropship/products/:id/design": {
+   "module": "dropship",
+   "en": "Remove the design of an imported product.",
+   "nl": "Het ontwerp van een geïmporteerd product verwijderen.",
+   "query": [],
+   "body": []
   },
   "GET /dropship/providers": {
    "module": "dropship",

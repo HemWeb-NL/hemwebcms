@@ -1,5 +1,5 @@
 'use strict';
-// A stand-in for the dropshipping suppliers (CJdropshipping, Printful, a Shopify store), the ECB exchange rates, the free-image searches
+// A stand-in for the dropshipping suppliers (CJdropshipping, Printful, Printify, TrepStar, a Shopify store), the ECB exchange rates, the free-image searches
 // (Openverse, Wikimedia Commons) and the photos they point to. The CMS sends every supplier address to it with
 // HEMWEB_DROPSHIP_MOCK=<base> (as <base>/<host><path>); photos are served from <base>/img/<name>.png.
 const http = require('http');
@@ -36,6 +36,10 @@ function dropshipMock({ port = 0 } = {}) {
     countries: [{ code: 'NL', name: 'Netherlands', states: null }, { code: 'BE', name: 'Belgium', states: null }, { code: 'DE', name: 'Germany', states: null }, { code: 'FR', name: 'France', states: null },
       { code: 'US', name: 'United States', states: [{ code: 'CA', name: 'California' }, { code: 'NY', name: 'New York' }, { code: 'AL', name: 'Alabama' }] }, { code: 'CA', name: 'Canada', states: [{ code: 'ON', name: 'Ontario' }, { code: 'AB', name: 'Alberta' }] }],
   };
+  // TrepStar: products made in its dashboard (their ids), the orders it got (by invoice) and their status
+  const trepstar = { products: ['139610', '139611'], orders: [], status: {} };
+  // Printify: the catalogue (a blueprint, its print providers and variants) and the shop's products
+  const printify = { uploads: [], products: [], orders: [] };
   const server = http.createServer(async (req, res) => {
     let body = ''; for await (const ch of req) body += ch;
     const url = new URL(req.url, 'http://x'), p = url.pathname;
@@ -58,6 +62,10 @@ function dropshipMock({ port = 0 } = {}) {
       }
       if (req.headers['cj-access-token'] !== 'cj-token-1') return json(200, { code: 1600001, result: false, message: 'Invalid token' });
       if (q === '/product/listV2') return ok({ pageNumber: 1, totalPages: 1, content: [{ productList: [{ id: 'P-CASE', nameEn: 'Clear phone case', bigImage: `${base}/img/case.png`, sellPrice: '2.50' }, { id: 'P-LAMP', nameEn: 'Desk lamp', bigImage: `${base}/img/lamp.png`, sellPrice: '11.00 -- 13.00' }] }] });
+      if (q === '/product/query' && call.query.pid === 'P-POD') {
+        return ok({ pid: 'P-POD', productNameEn: 'Custom logo USB stick', description: 'Your logo on a USB stick.', bigImage: `${base}/img/usb.png`, productType: '7', customization: 1, customizationVersion: 2, productWeight: 20,
+          variants: [{ vid: 'V-USB16', variantSku: 'USB-16', variantNameEn: '16 GB', variantSellPrice: 4.2, inventories: [{ countryCode: 'CN', totalInventory: 500 }] }] });
+      }
       if (q === '/product/query') {
         if (call.query.pid !== 'P-CASE') return json(200, { code: 1601000, result: false, message: 'Product not found' });
         return ok({ pid: 'P-CASE', productNameEn: 'Clear phone case', description: '<p>Thin and <b>clear</b>.</p><script>alert(1)</script>', bigImage: `${base}/img/case.png`, productImageSet: [`${base}/img/case.png`, `${base}/img/case2.png`], productWeight: 40,
@@ -121,6 +129,54 @@ function dropshipMock({ port = 0 } = {}) {
       return bad(404, 'Not found ' + q);
     }
 
+    // ---------------- TrepStar (HTTP Gateway API: plain text and XML) ----------------
+    if (p.startsWith('/www.trepstar.com/')) {
+      const f = Object.fromEntries(new URLSearchParams(body || url.search));
+      const txt = (t) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(t); };
+      const fail = (code, m) => txt(`<html><body>[ERRORMSGBEGIN] ERRCODE#${code} [FAILURE] ${m} [ERRORMSGEND]</body></html>`);
+      if (p === '/www.trepstar.com/custdata.asp') {
+        if (f.API_KEY !== 'ts-key') return fail('000661', 'API Key does not match.');
+        if (f.source !== 'cdfulfill' || f.ordermethod !== 'url') return fail('000002', 'Invalid access.');
+        if (!f.productid) return fail('000010', 'ProductID was blank.');
+        if (!f.name) return fail('000013', 'Name was blank.');
+        if (f.productid.split('x').some((id) => !trepstar.products.includes(id))) return fail('000555', 'Product does not belong to this account.');
+        if (trepstar.orders.some((o) => o.invoice === f.invoice)) return fail('000035', 'This is a duplicate Order.');
+        trepstar.orders.push(f);
+        trepstar.status[f.invoice] = { status: 'PROCESSING', err: f.mode === 'test' ? '20' : '0', method: 'standard+tracking', tracking: '' };
+        return txt('<html><body>Order received [SUCCESS]</body></html>');
+      }
+      if (p === '/www.trepstar.com/custdataXML.asp') {
+        const xml = (inner) => { res.writeHead(200, { 'Content-Type': 'text/xml' }); res.end(`<?xml version="1.0"?><Response><Status1>${inner}</Status1></Response>`); };
+        if (f.API_KEY !== 'ts-key') return xml('<ErrorNum>200</ErrorNum><ErrorDesc>Incorrect email or password</ErrorDesc>');
+        const st = trepstar.status[f.Invoice];
+        if (!st) return xml('<ErrorNum>300</ErrorNum><ErrorDesc>Record not found</ErrorDesc>');
+        return xml(`<ErrorNum>0</ErrorNum><ErrorDesc></ErrorDesc><CustName>x</CustName><Invoice>${f.Invoice}</Invoice><OrderStatus>${st.status}</OrderStatus><OrderStatusErrNum>${st.err}</OrderStatusErrNum><OrderStatusErrDesc></OrderStatusErrDesc><ShippingMethod>${st.method}</ShippingMethod><ShipDate>12/10/2026</ShipDate><TrackingID>${st.tracking}</TrackingID>`);
+      }
+    }
+
+    // ---------------- Printify (a shop, its catalogue, uploads, new products) ----------------
+    if (p.startsWith('/api.printify.com/v1')) {
+      if (req.headers.authorization !== 'Bearer pfy-token') return json(401, { error: 'Unauthenticated.' });
+      const q = p.slice('/api.printify.com/v1'.length);
+      if (q === '/shops.json') return json(200, [{ id: 42, title: 'Pepe shop', sales_channel: 'custom_integration' }]);
+      if (q === '/catalog/blueprints.json') return json(200, [{ id: 5341, title: 'Acrylic Keychain', brand: 'Generic brand', model: 'AK', images: [`${base}/img/keychain.png`] }, { id: 1086, title: 'Round Pins', brand: 'Tecre', model: 'RP', images: [] }]);
+      if (q === '/catalog/blueprints/5341/print_providers.json') return json(200, [{ id: 26, title: 'Print Geek', location: { country: 'US' } }, { id: 99, title: 'EU Prints', location: { country: 'DE' } }]);
+      if (/^\/catalog\/blueprints\/5341\/print_providers\/(26|99)\/variants\.json$/.test(q)) return json(200, { id: 5341, title: 'Acrylic Keychain', variants: [
+        { id: 70001, title: '1.5" × 1.5"', options: { size: '1.5" × 1.5"' }, placeholders: [{ position: 'front', height: 450, width: 450 }] },
+        { id: 70002, title: '2" × 2"', options: { size: '2" × 2"' }, placeholders: [{ position: 'front', height: 600, width: 600 }] }] });
+      if (q === '/uploads/images.json' && req.method === 'POST') { const up = { id: 'img' + (printify.uploads.length + 1), file_name: call.json.file_name, body: call.json }; printify.uploads.push(up); return json(200, { id: up.id, file_name: up.file_name, preview_url: `${base}/img/up.png` }); }
+      if (q === '/shops/42/products.json' && req.method === 'POST') {
+        const b = call.json, id = 'pfy' + (printify.products.length + 1);
+        printify.products.push({ id, title: b.title, description: b.description, body: b, images: [{ src: `${base}/img/keychain-mock.png`, is_default: true, variant_ids: b.variants.map((v) => v.id) }],
+          variants: b.variants.map((v) => ({ id: v.id, sku: 'SKU' + v.id, title: v.id === 70001 ? '1.5" × 1.5"' : '2" × 2"', cost: v.id === 70001 ? 450 : 520, price: v.price, is_enabled: true, is_available: true })) });
+        return json(200, { id, title: b.title });
+      }
+      let m = /^\/shops\/42\/products\/([^/]+)\.json$/.exec(q);
+      if (m) { const pr = printify.products.find((x) => x.id === m[1]); return pr ? json(200, pr) : json(404, { error: 'Not found' }); }
+      if (q === '/shops/42/products.json') return json(200, { current_page: 1, last_page: 1, data: printify.products });
+      return json(404, { error: 'Not found ' + q });
+    }
+
     // ---------------- a Shopify store (shop.example.com, Admin API at frog-shop.myshopify.com) ----------------
     if (p.startsWith('/shop.example.com/')) {
       const q = p.slice('/shop.example.com'.length);
@@ -174,7 +230,7 @@ function dropshipMock({ port = 0 } = {}) {
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     base = `http://127.0.0.1:${server.address().port}`;
     printful.products[0].thumbnail_url = img('tee'); printful.products[0].variants[0].files[0].preview_url = img('tee-s');
-    resolve({ base, calls, shopify, printful, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
+    resolve({ base, calls, shopify, printful, trepstar, printify, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
   }));
 }
 

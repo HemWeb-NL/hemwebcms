@@ -26,7 +26,9 @@ const common = require('./providers/common');
 
 const PERM = 'dropship.manage';
 // written out one by one: the release build (dist) bundles only requires it can read, not require('./providers/' + id)
-const PROVIDERS = [require('./providers/cj'), require('./providers/bigbuy'), require('./providers/printful'), require('./providers/printify'), require('./providers/aliexpress'), require('./providers/shopify')];
+const PROVIDERS = [require('./providers/cj'), require('./providers/bigbuy'), require('./providers/printful'), require('./providers/printify'), require('./providers/aliexpress'), require('./providers/shopify'), require('./providers/contrado'), require('./providers/trepstar')];
+// designs on supplier products, products added by their supplier id, new Printify products (custom.js)
+const custom = require('./custom');
 const byId = (id) => PROVIDERS.find((p) => p.id === id);
 const d = () => db.get();
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -39,7 +41,7 @@ const dec = (v) => { try { return v ? security.decrypt(v) : ''; } catch { return
 function cfgFor(id, s = settings()) {
   const p = byId(id), raw = s.providers[id] || {};
   if (!p) return null;
-  const c = { enabled: !!raw.enabled, order_mode: MODES[raw.order_mode] ? raw.order_mode : 'draft' };
+  const c = { enabled: !!raw.enabled, order_mode: MODES[raw.order_mode] ? raw.order_mode : p.defaultMode || 'draft' };
   for (const f of p.fields) c[f.name] = f.secret ? dec(raw[f.name]) : f.type === 'checkbox' ? !!raw[f.name] : raw[f.name] || '';
   return c;
 }
@@ -129,6 +131,10 @@ async function importProduct(b, userId = null) {
   for (const u of prod.images.slice(0, nImg)) { try { gallery.push(await require('../media/remote').importImage(u, { name: prod.title, alt: prod.title, credit: p.name, license: 'Supplier product photo', source: u, userId })); } catch { /* a missing photo: skip */ } }
   const varImg = new Map();
   const markup = b.markup_pct !== undefined && b.markup_pct !== '' ? Math.max(0, Math.min(+b.markup_pct, 1000)) : s.markup_pct;
+  // the variants of one supplier product are one product in the shop (10 Dec 2026): one group, and what makes each
+  // different as options (Colour, Size), from the supplier's own option names or from the names ("Black / M")
+  const opts = variantOptions(prod.variants);
+  const group = `ds:${p.id}:${prod.id}`.slice(0, 120);
   const out = [];
   for (const v of vars) {
     if (nImg && v.image && !prod.images.slice(0, nImg).includes(v.image) && !varImg.has(v.image) && varImg.size < 30) {
@@ -141,7 +147,8 @@ async function importProduct(b, userId = null) {
     const name = vars.length > 1 && v.name ? `${prod.title} – ${v.name}` : prod.title;
     const img = (varImg.get(v.image) || gallery[0] || {}).url || '';
     const body = { name: name.slice(0, 150), summary: b.summary !== undefined ? String(b.summary).slice(0, 300) : '', description: b.description !== undefined ? String(b.description) : prod.description, price_cents: price, vat_rate: [0, 9, 21].includes(+s.vat_rate) ? +s.vat_rate : 21,
-      stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(b.category || prod.category || '').slice(0, 80), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null };
+      stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(b.category || prod.category || '').slice(0, 80), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null,
+      group_key: group, options: opts.get(v.id) || {}, images: gallery.map((g) => g.url).filter(Boolean) };
     const existing = linkOf(p.id, prod.id, v.id);
     let product;
     if (existing && d().prepare('SELECT 1 FROM products WHERE id = ?').get(existing.product_id)) product = (await shopCall('PUT', `/shop/products/${existing.product_id}`, body)).product;
@@ -154,6 +161,17 @@ async function importProduct(b, userId = null) {
     out.push({ product_id: product.id, name: product.name, url: product.url, price_cents: price, cost_cents: cost, stock: body.stock, variant: v.name || null });
   }
   return { ok: true, supplier: p.name, title: prod.title, imported: out, images: gallery.length, skipped_variants: skipped, note: skipped ? `Only the first ${max} variants were imported (max_variants).` : undefined };
+}
+
+// the options of a supplier product's variants → Map(variant id → { Colour: 'Black', Size: 'M' }): the supplier's own
+// (variant.options, when every variant has them), else split from the variant names (shop/variants.js)
+function variantOptions(variants) {
+  const V = require('../shop/variants');
+  const list = Array.isArray(variants) ? variants : [];
+  const own = list.map((v) => V.parseOptions(v && v.options));
+  if (list.length && own.every((o) => Object.keys(o).length)) return new Map(list.map((v, i) => [v.id, own[i]]));
+  const split = V.splitNames(list.map((v) => v.name || '')) || [];
+  return new Map(list.map((v, i) => [v.id, list.length > 1 || (v.name && split[i] && (split[i].Size || split[i].Colour)) ? split[i] || {} : {}]));
 }
 
 // ------------------------------------------------------------------ sync (stock, cost, price)
@@ -368,7 +386,7 @@ function linesByProvider(order) {
     const l = d().prepare('SELECT * FROM dropship_links WHERE product_id = ?').get(+it.id);
     if (!l) continue;
     if (!by.has(l.provider)) by.set(l.provider, []);
-    by.get(l.provider).push({ shop_product_id: +it.id, name: it.name, qty: +it.qty || 1, product_id: l.supplier_product_id, variant_id: l.supplier_variant_id, sku: l.sku });
+    by.get(l.provider).push({ shop_product_id: +it.id, name: it.name, qty: +it.qty || 1, product_id: l.supplier_product_id, variant_id: l.supplier_variant_id, sku: l.sku, design: custom.designFor(+it.id) });
   }
   return by;
 }
@@ -393,7 +411,7 @@ async function forward(orderId, { provider = null, mode = null } = {}) {
     };
     if (m === 'manual') {
       const link = p.cartLink && p.ready(c) ? p.cartLink(c, { order, lines }) : null;
-      results.push(save('manual', `order ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')} by hand (${link ? link.host : p.name})`, { data: link ? { cart: link.cart } : {} }));
+      results.push(save('manual', p.manualMessage ? p.manualMessage(c, { order, lines }) : `order ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')} by hand (${link ? link.host : p.name})`, { data: link ? { cart: link.cart } : {} }));
       if (link) notify('Order {} is ready to order at {}', [order.number, link.host], 'Open the filled-in checkout under Dropshipping → Supplier orders and pay it.', '#/s/dropship/orders');
       continue;
     }
@@ -504,7 +522,7 @@ async function refreshOrders() {
 
 // ------------------------------------------------------------------ admin screens (server-rendered)
 const money = (c, cur = 'EUR') => (c === null || c === undefined ? '–' : new Intl.NumberFormat('nl-NL', { style: 'currency', currency: cur }).format(c / 100));
-const tabs = (cur) => `<nav class="ds-tabs">${[['', 'Find products'], ['products', 'Imported'], ['orders', 'Supplier orders'], ['settings', 'Settings']].map(([p, l]) => `<a href="/admin/screen/dropship/${p}"${p === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+const tabs = (cur) => `<nav class="ds-tabs">${[['', 'Find products'], ['products', 'Imported'], ['custom', 'Custom products'], ['orders', 'Supplier orders'], ['settings', 'Settings']].map(([p, l]) => `<a href="/admin/screen/dropship/${p}"${p === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 const note = (n) => (n ? `<p class="ds-note">${esc(n)}</p>` : '');
 
 function searchScreen(req, res, { result = null, note: n = '', error = '' } = {}) {
@@ -639,9 +657,36 @@ module.exports = {
       db1.exec(`CREATE TABLE IF NOT EXISTS dropship_ship (provider TEXT NOT NULL, supplier_product_id TEXT NOT NULL, country TEXT NOT NULL, ok INTEGER NOT NULL,
           checked_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (provider, supplier_product_id, country));`);
     },
-  }],
+  }, {
+    // 10 Dec 2026: the variants of one supplier product, imported as products of their own, become one product in the
+    // shop: one group (shop_009_variants), the options split from their names ("Black / M" → Colour, Size) and the
+    // supplier's photos as the gallery. Products grouped by hand already are left as they are.
+    id: 'dropship_003_variant_groups', version: '1.16.0', order: 82, description: 'Dropshipping: the variants of a supplier product grouped as one product with options (size, colour)',
+    up(db1) {
+      const cols = db1.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+      if (!cols.includes('group_key')) return;
+      const V = require('../shop/variants');
+      const rows = db1.prepare(`SELECT l.provider, l.supplier_product_id spid, l.title, l.images, p.id, p.name, p.group_key, p.options, p.images pimages
+        FROM dropship_links l JOIN products p ON p.id = l.product_id ORDER BY l.provider, l.supplier_product_id, p.sort, p.id`).all();
+      const groups = new Map();
+      for (const r of rows) { const k = r.provider + '\u0000' + r.spid; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+      const up = db1.prepare('UPDATE products SET group_key = ?, options = ?, images = ? WHERE id = ?');
+      for (const list of groups.values()) {
+        if (list.some((r) => r.group_key)) continue;
+        // the variant's part of the name: "Pepe hoodie – Black / M" → "Black / M"
+        const names = list.map((r) => { const t = String(r.title || ''); return t && r.name.startsWith(t + ' – ') ? r.name.slice(t.length + 3) : ''; });
+        const split = names.some(Boolean) ? V.splitNames(names) || [] : [];
+        list.forEach((r, i) => {
+          const o = split[i] && Object.keys(split[i]).length && (list.length > 1 || split[i].Size || split[i].Colour) ? JSON.stringify(split[i]) : '';
+          let imgs = r.pimages || '';
+          if (!imgs) { try { const a = JSON.parse(r.images || '[]'); if (Array.isArray(a) && a.length) imgs = JSON.stringify(a.filter((u) => typeof u === 'string').slice(0, 20)); } catch { /* none */ } }
+          up.run(`ds:${r.provider}:${r.spid}`.slice(0, 120), o, imgs, r.id);
+        });
+      }
+    },
+  }, ...custom.migrations],
 
-  setup({ api, screens, events }) {
+  setup({ api, app, screens, events }) {
     try { require('../notifications').TYPES.dropship = { label: 'Dropshipping orders that need you', perm: PERM }; } catch {}
     const need = rbac.requirePerm(PERM);
     const wrap = (fn) => async (req, res, next) => { try { res.json(await fn(req)); } catch (e) { next(e.status ? e : err(502, e.message)); } };
@@ -675,6 +720,9 @@ module.exports = {
       res.json({ link: d().prepare('SELECT * FROM dropship_links WHERE id = ?').get(l.id) });
     });
     api.post('/dropship/sync', need, wrap((req) => sync({ productId: req.body && req.body.product_id })));
+    const hooks = { importProduct, byId, ready, providers: () => PROVIDERS, ctx: () => ctxFor(), tabs };
+    custom.apiRoutes(api, need, hooks);
+    custom.publicRoutes(app);
     api.get('/dropship/orders', need, (_req, res) => res.json({ orders: d().prepare('SELECT r.*, o.number FROM dropship_orders r JOIN orders o ON o.id = r.order_id ORDER BY r.id DESC LIMIT 300').all().map(rowOut) }));
     api.post('/dropship/orders/forward', need, wrap(async (req) => ({ results: await forward(+req.body.order_id, { provider: req.body.provider || null, mode: MODES[req.body.mode] ? req.body.mode : null }) })));
     api.post('/dropship/orders/:id/confirm', need, wrap(async (req) => ({ results: await confirm(+req.params.id) })));
@@ -736,6 +784,7 @@ module.exports = {
       catch (e) { searchScreen(req, res, { error: e.message }); }
     });
     screens.get('/products', (req, res) => productsScreen(req, res));
+    custom.screenRoutes(screens, hooks);
     screens.post('/sync', async (req, res) => { const r = await sync(); productsScreen(req, res, r.busy ? 'An update is already running' : `Updated ${r.updated}${r.failed ? `, ${r.failed} failed` : ''}`); });
     screens.get('/orders', (req, res) => ordersScreen(req, res));
     screens.post('/orders/:id/:act', async (req, res) => {
@@ -791,5 +840,5 @@ module.exports = {
     const c = cfgFor(p.id), ready = Boolean(c && c.enabled && p.ready(c));
     return { id: p.id, name: p.name, ready, canShipList: typeof p.shipList === 'function', shipList: async () => (ready && p.shipList ? p.shipList(cfgFor(p.id)) : null) };
   },
-  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, sync, autoImport, checkShipping, forward, confirm, store, PROVIDERS },
+  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, variantOptions, sync, autoImport, checkShipping, forward, confirm, store, PROVIDERS },
 };
