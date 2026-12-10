@@ -597,6 +597,15 @@
     });
 
     // ---------- start ----------
+    // back from a sign-in with Google, Microsoft or Apple that did not work: say why, above the checkout (10 Dec 2026)
+    (function () {
+      var q = new URLSearchParams(location.search), e = q.get('error');
+      if (!e) return;
+      var p = document.createElement('p'); p.className = 'form-error ck-signin-error'; p.setAttribute('role', 'alert');
+      p.textContent = T('Signing in did not work: {}', e.slice(0, 300));
+      app.insertBefore(p, app.firstChild);
+      q.delete('error'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+    })();
     accountUi();
     price().then(function () {
       var want = (location.hash || '').slice(1);

@@ -3301,6 +3301,7 @@
 "Prices in euros": "Prijzen in euro’s",
 "Prices in {}": "Prijzen in {}",
 "{} coins": "{} munten",
+"Signing in did not work: {}": "Inloggen is niet gelukt: {}",
 "Signing in from a new device": "Inloggen vanaf een nieuw apparaat",
 "Ask for confirmation by e-mail when someone signs in from a new device": "Om bevestiging per e-mail vragen als iemand inlogt vanaf een nieuw apparaat",
 "Known devices": "Bekende apparaten",

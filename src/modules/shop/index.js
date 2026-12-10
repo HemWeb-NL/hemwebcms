@@ -1542,7 +1542,12 @@ module.exports = {
         customers.signIn(req, res, c.id, provider);
         customers.hop(res, next || '/account', T('Signing you in…'));
       },
-      fail(req, res, message) { customers.hop(res, '/account?error=' + encodeURIComponent(message), message); },
+      // back where the sign-in started (the checkout: /cart#details), with the reason; else the account page
+      fail(req, res, message, info = {}) {
+        const back = info && /^\/(?!\/)[^\s]*$/.test(String(info.next || '')) ? String(info.next) : '/account';
+        const [path, hash] = back.split('#');
+        customers.hop(res, `${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(message)}${hash ? '#' + hash : ''}`, message);
+      },
     });
 
     // ---- public pages rendered through the theme layout (in the site's language) ----
