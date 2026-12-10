@@ -11,6 +11,7 @@
     'Paying in crypto costs a little more: pick a coin to see the amount.': 'Betalen met crypto kost iets meer: kies een munt om het bedrag te zien.',
     '≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.': '≈ {} tegen de koers van nu, met de cryptotoeslag en de netwerkkosten. Het precieze bedrag ligt vast zodra je bestelt.',
     'Paying in crypto costs a little more; the exact amount follows when you order.': 'Betalen met crypto kost iets meer; het precieze bedrag zie je zodra je bestelt.',
+    'With the crypto surcharge and the network fees, at today’s rate. The exact amount is fixed when you order.': 'Met de cryptotoeslag en de netwerkkosten, tegen de koers van nu. Het precieze bedrag ligt vast zodra je bestelt.',
     'Quantity': 'Aantal', 'Remove': 'Verwijderen', 'Subtotal': 'Subtotaal', 'Shipping': 'Verzending', 'Free': 'Gratis', 'Total': 'Totaal', 'Including {} VAT': 'Inclusief {} btw',
     'Something went wrong': 'Er ging iets mis', 'each': 'per stuk', 'Less': 'Minder', 'More': 'Meer', 'Pick-up': 'Afhalen',
     'Add {} more for free shipping': 'Nog {} voor gratis verzending', 'You get free shipping': 'Je krijgt gratis verzending',
@@ -180,12 +181,16 @@
           lastQuote = { cents: c.total_cents, q: q }; payLabel();
           box.innerHTML = '<div class="line"><span>' + T('Crypto costs') + '</span><span>' + priceTag(Math.round(q.extra * 100)) + '</span></div>' +
             '<div class="line total"><span>' + T('You pay') + '</span><span>' + esc(coinAmount(q)) + '</span></div>' +
-            '<p class="note">' + T('≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.', money(Math.round(q.total * 100))) + '</p>';
+            '<p class="note">' + (siteCurrency() === 'EUR' ? T('≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.', money(Math.round(q.total * 100)))
+              : T('With the crypto surcharge and the network fees, at today’s rate. The exact amount is fixed when you order.')) + '</p>';
         })
         .catch(function () { if (seq === cqSeq) box.innerHTML = '<p class="note">' + T('Paying in crypto costs a little more; the exact amount follows when you order.') + '</p>'; })
         .then(function () { box.removeAttribute('aria-busy'); });
     }
     app.addEventListener('change', function (e) { if (e.target.name === 'coin' || e.target.name === 'provider') cryptoCost(priced); });
+    // the site's currency (its currency menu): euros, or another currency where the euro amounts are left out
+    function siteCurrency() { try { return (localStorage.getItem('hw-currency') || 'EUR').toUpperCase(); } catch (e) { return 'EUR'; } }
+    window.addEventListener('hw:currency', function () { if (priced) cryptoCost(priced); });
     function price() {
       var items = read();
       if (!items.length) {

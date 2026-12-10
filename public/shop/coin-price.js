@@ -48,8 +48,9 @@
       if (el.getAttribute('data-eur-text') !== el.textContent && el.textContent !== shown) el.setAttribute('data-eur-text', el.textContent);
       var eurText = el.getAttribute('data-eur-text') || euro(c);
       // only what changed is written: every write would wake the observer again
-      if (code !== 'EUR' && shown) { set(el, shown); if (alt) set(alt, eurText); }
-      else { set(el, eurText); var k = rate && !MENU ? inCode(c, SYM) : null; if (alt) set(alt, k ? '≈ ' + k : ''); }
+      // another currency chosen: only that currency, the euro price hidden (10 Dec 2026)
+      if (code !== 'EUR' && shown) { set(el, shown); if (alt) { set(alt, ''); alt.hidden = true; } }
+      else { set(el, eurText); var k = rate && !MENU ? inCode(c, SYM) : null; if (alt) { set(alt, k ? '≈ ' + k : ''); alt.hidden = !k; } }
       if (alt && !alt.title) alt.title = me.getAttribute('data-note') || '';
     }
     busy = false;
