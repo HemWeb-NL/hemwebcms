@@ -141,7 +141,7 @@ async function importProduct(b, userId = null) {
     const name = vars.length > 1 && v.name ? `${prod.title} – ${v.name}` : prod.title;
     const img = (varImg.get(v.image) || gallery[0] || {}).url || '';
     const body = { name: name.slice(0, 150), summary: b.summary !== undefined ? String(b.summary).slice(0, 300) : '', description: b.description !== undefined ? String(b.description) : prod.description, price_cents: price, vat_rate: [0, 9, 21].includes(+s.vat_rate) ? +s.vat_rate : 21,
-      stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(b.category || '').slice(0, 80), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null };
+      stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(b.category || prod.category || '').slice(0, 80), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null };
     const existing = linkOf(p.id, prod.id, v.id);
     let product;
     if (existing && d().prepare('SELECT 1 FROM products WHERE id = ?').get(existing.product_id)) product = (await shopCall('PUT', `/shop/products/${existing.product_id}`, body)).product;
@@ -234,18 +234,25 @@ async function checkShipping({ customer, lines, delivery, T = (x, ...a) => { let
     by.get(l.provider).push({ name: it.name, qty: +it.qty || 1, product_id: l.supplier_product_id, variant_id: l.supplier_variant_id });
   }
   const s = settings();
-  for (const [pid, ls] of by) {
+  const cc = String((customer || {}).country || '').toUpperCase();
+  // a cart with products of several suppliers (a Shopify store and Printful): every supplier is asked, at the same time
+  const answers = await Promise.all([...by].map(async ([pid, ls]) => {
     const p = byId(pid), c = cfgFor(pid, s);
-    if (!p || !p.checkShipping || !c.enabled || !p.ready(c)) continue;
-    const r = await p.checkShipping(c, { address: customer, lines: ls }).catch(() => ({ ok: true }));   // the supplier cannot be asked: no block
+    if (!p || !p.checkShipping || !c.enabled || !p.ready(c)) return null;
+    const r = await p.checkShipping(c, { address: customer, lines: ls }).catch(() => ({ ok: true, unchecked: true }));   // the supplier cannot be asked: no block
     // written down for the checkout's country list (one product: its answer; refused for the country: all of them)
-    const cc = String((customer || {}).country || '').toUpperCase();
     if (r && /^[A-Z]{2}$/.test(cc) && !r.unchecked && (r.ok === true || r.reason === 'country') && (ls.length === 1 || r.ok === true)) for (const x of ls) shipNote(pid, x.product_id, cc, r.ok === true);
-    if (r && r.ok === false) {
-      const what = ls.length === 1 ? ls[0].name : ls.map((x) => x.name).join(', ');
-      throw Object.assign(new Error(r.reason === 'country' ? T('{} cannot be shipped to this country.', what) : T('{} cannot be shipped to this address: {}', what, r.message || T('check the address'))), { status: 400, field: r.reason === 'country' ? 'country' : r.field || 'postal_code' });
-    }
-  }
+    return r && r.ok === false ? { ls, r } : null;
+  }));
+  // refused by one or more of them: the products each refuses and why, in one message (the country first)
+  const refused = answers.filter(Boolean);
+  if (!refused.length) return;
+  const names = (ls) => ls.map((x) => x.name).join(', ');
+  const country = refused.filter((x) => x.r.reason === 'country'), address = refused.filter((x) => x.r.reason !== 'country');
+  const parts = [];
+  if (country.length) parts.push(T('{} cannot be shipped to this country.', country.map((x) => names(x.ls)).join(', ')));
+  for (const x of address) parts.push(T('{} cannot be shipped to this address: {}', names(x.ls), x.r.message ? T(x.r.message) : T('check the address')));
+  throw Object.assign(new Error(parts.join(' ')), { status: 400, field: country.length ? 'country' : address[0].r.field || 'postal_code' });
 }
 
 // ------------------------------------------------------------------ where each supplier product can go (10 Dec 2026)
@@ -256,7 +263,9 @@ async function checkShipping({ customer, lines, delivery, T = (x, ...a) => { let
 const SHIP_DAYS = 14;
 const SHIP_FIRST = ['NL', 'BE', 'DE', 'FR', 'GB', 'US', 'CA', 'AU', 'ES', 'IT', 'AT', 'CH', 'IE', 'LU', 'DK', 'SE', 'NO', 'FI', 'PL', 'PT', 'CZ', 'NZ', 'JP'];
 const shipWanted = new Map();   // provider|product → { provider, spid, variant, countries, at }: carts waiting for answers
-let shipBusy = false, shipPauseUntil = 0;
+let shipBusy = false;
+const shipPause = new Map();   // provider → until when it is not asked (it said "too many questions" or did not answer)
+const paused = (provider) => Date.now() < (shipPause.get(provider) || 0);
 const shipOrder = (list, first = []) => [...new Set([...first.filter((c) => list.includes(c)), ...SHIP_FIRST.filter((c) => list.includes(c)), ...list])];
 function shipKnown(provider, spid) {
   try {
@@ -280,11 +289,11 @@ function shipLinks(items) {
   return [...seen.values()];
 }
 async function shipAsk(p, c, link, countries) {
-  if (!countries.length || Date.now() < shipPauseUntil) return 0;
+  if (!countries.length || paused(link.provider)) return 0;
   const got = await p.shipProbe(c, { variant_id: link.variant, countries }).catch(() => []);
   let n = 0;
   for (const g of got) {
-    if (g.ok === null) { shipPauseUntil = Date.now() + 120e3; continue; }   // the store did not answer: a pause
+    if (g.ok === null) { shipPause.set(link.provider, Date.now() + 120e3); continue; }   // the supplier did not answer: a pause for it (the others go on)
     shipNote(link.provider, link.spid, g.country, g.ok); n++;
   }
   return n;
@@ -314,11 +323,11 @@ async function shipFilter({ items, countries, want }) {
 }
 // every quarter minute: a few countries of a product a cart waits for, else of any dropshipped product not known yet
 async function shipCrawl() {
-  if (shipBusy || Date.now() < shipPauseUntil) return;
+  if (shipBusy) return;
   shipBusy = true;
   try {
     const s = settings();
-    let job = [...shipWanted.values()].sort((a, b) => b.at - a.at)[0];
+    let job = [...shipWanted.values()].filter((j) => !paused(j.provider)).sort((a, b) => b.at - a.at)[0];
     if (job) shipWanted.delete(`${job.provider}|${job.spid}`);
     if (!job) {
       let shop = null;
@@ -326,7 +335,7 @@ async function shipCrawl() {
       const countries = shop.countryList(shop.settings());
       for (const l of d().prepare('SELECT provider, supplier_product_id spid, MIN(supplier_variant_id) variant FROM dropship_links GROUP BY provider, supplier_product_id ORDER BY MIN(id)').all()) {
         const p = byId(l.provider), c = cfgFor(l.provider, s);
-        if (!p || !p.shipProbe || !c || !c.enabled || !p.ready(c)) continue;
+        if (!p || !p.shipProbe || !c || !c.enabled || !p.ready(c) || paused(l.provider)) continue;
         const listed = p.shipList ? await p.shipList(c).catch(() => null) : null;
         const known = shipKnown(l.provider, l.spid);
         const open = countries.filter((cc) => (!listed || listed.includes(cc)) && !known.has(cc));
@@ -696,7 +705,8 @@ module.exports = {
     waiting.unref();
 
     // before an order is made: can each supplier ship to the customer's address? (Shopify: the store's countries and its
-    // own shipping rates for the address); refused with the supplier's reason, so nobody pays for what cannot be delivered
+    // own shipping rates for the address; Printful: its countries and its shipping rates); refused with the supplier's
+    // reason and the products it is about, so nobody pays for what cannot be delivered
     try { require('../shop').addCheckoutCheck(checkShipping); } catch (e) { console.error('[dropship] checkout check:', e.message); }
     // the checkout's countries: only where the cart's products can go; the answers asked in the background
     try { require('../shop').addShipFilter(shipFilter); } catch (e) { console.error('[dropship] ship filter:', e.message); }
@@ -774,5 +784,12 @@ module.exports = {
   // for the setup wizard: the suppliers and saving their settings
   providerInfo: () => PROVIDERS.map((p) => ({ id: p.id, name: p.name, help: p.help, fields: p.fields.map(({ name, label, secret, type, placeholder }) => ({ name, label, secret: !!secret, type: type || 'text', placeholder: placeholder || '' })) })),
   saveSettings,
+  // for a site's own module (pepecoin.be: the shop's countries): is a supplier on with its keys, and where does it ship
+  // to (its list of country codes; null: anywhere or unknown). Its settings and keys stay in here.
+  supplier(id) {
+    const p = byId(String(id || '')); if (!p) return null;
+    const c = cfgFor(p.id), ready = Boolean(c && c.enabled && p.ready(c));
+    return { id: p.id, name: p.name, ready, canShipList: typeof p.shipList === 'function', shipList: async () => (ready && p.shipList ? p.shipList(cfgFor(p.id)) : null) };
+  },
   _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, sync, autoImport, checkShipping, forward, confirm, store, PROVIDERS },
 };

@@ -33,6 +33,25 @@ Before a customer pays, the store is asked whether it ships to their address: it
 
 Only resell a store with the owner’s permission. You sell to your customer, so returns within the 14-day cooling-off period and the warranty are your responsibility.
 
+## Your own Printful products
+
+With **Printful** you sell your own designs (hoodies, t-shirts, caps, beanies, mugs, stickers, pins, posters, phone cases, tote bags …), printed and shipped by Printful when a customer orders.
+
+1. In Printful, make a store of the kind **Manual order / API** and design your products in it.
+2. Make a **private token**: at developers.printful.com → **Your tokens** (or Printful → **Settings → API**), for that store, with the scopes `orders` (read and write) and `sync_products` (read). Copy it at once; Printful shows it only once. Private tokens expire: make a new one when Printful says so.
+3. Under **Dropshipping → Settings → Printful**, paste the token under **Private token** and choose **Save and test**. A token for your whole account (instead of one store) also needs the **Store id** (the number of the store in Printful); a store token does not.
+4. Tick **Import new products by themselves**: at every update all products of the store come into your shop (each size and colour as a product), with Printful’s mockups as photos, the description of the Printful product, and a category from the kind of product: T-shirts, Long sleeves, Tank tops, Hoodies & sweatshirts, Kids, Caps & hats, Beanies, Mugs, Bottles & tumblers, Stickers, Pins & badges, Phone cases, Tote bags, Socks, Posters & prints, Home & living, Clothing or Accessories. Products you remove in Printful are hidden in your shop.
+
+Printful’s production cost is your cost; your markup, minimum profit and VAT go on top. When a customer pays, the order goes to Printful as a draft you confirm (or **Automatic**: confirmed at once and charged to your Printful card or balance).
+
+## Products of more than one supplier in one cart
+
+A cart can hold products of different suppliers, for example merch of a Shopify store and your own Printful products:
+
+- **Countries.** Each supplier is asked, in the background, which of your shop’s countries it ships each product to (Printful: its list of countries and its shipping rates). The checkout only offers the countries *every* product in the cart can go to.
+- **The address.** Before payment every supplier in the cart is asked about the customer’s address. If one refuses (a country it does not ship to, a postal code it does not accept, a missing state for the US, Canada or Australia), the checkout says which product cannot go there and why, and no order is made. A supplier that cannot be reached at that moment does not block the order.
+- **Orders.** One paid order becomes one order per supplier, each with only its own products and the same shipping address. The customer gets the shipping email once every supplier has shipped.
+
 ## Orders
 
 When an order is paid, its dropshipped lines go to their supplier. Per supplier you choose how:

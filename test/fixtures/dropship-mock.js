@@ -24,6 +24,18 @@ function dropshipMock({ port = 0 } = {}) {
       variants: [{ id: 101, title: 'S', price: '25.00', sku: 'TEE-S', available: true }, { id: 102, title: 'M', price: '25.00', sku: 'TEE-M', available: false }] },
     { id: 2, handle: 'frog-mug', title: 'Frog mug', product_type: 'Mugs', vendor: 'Frog', tags: [], images: [], variants: [{ id: 201, title: 'Default Title', price: '12.00', sku: 'MUG', available: true }] },
   ] };
+  // the Printful store: products designed on catalogue products (a tee without one, to test the fallbacks)
+  const img = (n) => `${base}/img/${n}.png`;
+  const printful = {
+    pageMax: 100, refuse: {}, noRates: [], orders: [], limited: false, down: false,
+    products: [
+      { id: 555, name: 'Bakery tee', thumbnail_url: null, variants: [{ id: 9001, variant_id: 4011, name: 'Bakery tee - S', sku: 'TEE-S', retail_price: '24.95', files: [{ type: 'preview', preview_url: null }] }] },
+    ],
+    catalog: {},
+    categories: [{ id: 24, parent_id: 6, title: "Men's T-shirts" }, { id: 7, parent_id: 1, title: 'Hoodies' }, { id: 112, parent_id: 4, title: 'Mugs' }, { id: 202, parent_id: 4, title: 'Stickers' }, { id: 230, parent_id: 4, title: 'Pins' }, { id: 15, parent_id: 2, title: "Kids' clothing" }],
+    countries: [{ code: 'NL', name: 'Netherlands', states: null }, { code: 'BE', name: 'Belgium', states: null }, { code: 'DE', name: 'Germany', states: null }, { code: 'FR', name: 'France', states: null },
+      { code: 'US', name: 'United States', states: [{ code: 'CA', name: 'California' }, { code: 'NY', name: 'New York' }, { code: 'AL', name: 'Alabama' }] }, { code: 'CA', name: 'Canada', states: [{ code: 'ON', name: 'Ontario' }, { code: 'AB', name: 'Alberta' }] }],
+  };
   const server = http.createServer(async (req, res) => {
     let body = ''; for await (const ch of req) body += ch;
     const url = new URL(req.url, 'http://x'), p = url.pathname;
@@ -60,17 +72,53 @@ function dropshipMock({ port = 0 } = {}) {
       return json(404, { code: 404, result: false, message: 'Unknown CJ path ' + q });
     }
 
-    // ---------------- Printful ----------------
+    // ---------------- Printful (a store with designed products on catalogue products; a test can change it) ----------------
     if (p.startsWith('/api.printful.com')) {
-      if (req.headers.authorization !== 'Bearer pf-token') return json(401, { code: 401, error: { message: 'Unauthorized' } });
+      if (req.headers.authorization !== 'Bearer pf-token') return json(401, { code: 401, result: 'Unauthorized', error: { reason: 'Unauthorized', message: 'Unauthorized' } });
       const q = p.slice('/api.printful.com'.length);
+      const bad = (s, msg) => json(s, { code: s, result: msg, error: { reason: s === 429 ? 'TooManyRequests' : 'BadRequest', message: msg } });
+      if (printful.limited) return bad(429, 'Too Many Requests');
+      if (printful.down) return json(500, { code: 500, result: 'Internal error', error: { reason: 'InternalError', message: 'Internal error' } });
+      const sync = (sp) => ({ sync_product: { id: sp.id, name: sp.name, thumbnail_url: sp.thumbnail_url, variants: sp.variants.length },
+        sync_variants: sp.variants.map((v) => ({ id: v.id, variant_id: v.variant_id, name: v.name, sku: v.sku, retail_price: v.retail_price, availability_status: 'active', files: v.files || [],
+          ...(v.product_id ? { product: { variant_id: v.variant_id, product_id: v.product_id, image: `${base}/img/cat-${v.product_id}.png`, name: (printful.catalog[v.product_id] || {}).product?.title || '' } } : {}) })) });
       if (q === '/stores') return json(200, { code: 200, result: [{ id: 1, name: 'Bakery shirts' }] });
-      if (q === '/store/products') return json(200, { code: 200, result: [{ id: 555, name: 'Bakery tee', thumbnail_url: `${base}/img/tee.png` }], paging: { total: 1 } });
-      if (q === '/store/products/555') return json(200, { code: 200, result: { sync_product: { id: 555, name: 'Bakery tee', thumbnail_url: `${base}/img/tee.png` }, sync_variants: [{ id: 9001, variant_id: 4011, name: 'Bakery tee - S', sku: 'TEE-S', retail_price: '24.95', files: [{ type: 'preview', preview_url: `${base}/img/tee-s.png` }] }] } });
+      if (q === '/store/products') {
+        // Printful's own page size is 100; the stand-in gives at most pageMax, so paging is tested with a few products
+        const off = +(call.query.offset || 0), lim = Math.min(+(call.query.limit || 20), printful.pageMax);
+        return json(200, { code: 200, result: printful.products.slice(off, off + lim).map((x) => ({ id: x.id, name: x.name, thumbnail_url: x.thumbnail_url, variants: x.variants.length, synced: x.variants.length })), paging: { total: printful.products.length, offset: off, limit: lim } });
+      }
+      let m = /^\/store\/products\/(\d+)$/.exec(q);
+      if (m) { const sp = printful.products.find((x) => x.id === +m[1]); return sp ? json(200, { code: 200, result: sync(sp) }) : bad(404, 'Not found'); }
+      m = /^\/store\/variants\/(\d+)$/.exec(q);
+      if (m) { const v = printful.products.flatMap((x) => x.variants).find((x) => x.id === +m[1]); return v ? json(200, { code: 200, result: { id: v.id, variant_id: v.variant_id, name: v.name, product: { variant_id: v.variant_id, product_id: v.product_id } } }) : bad(404, 'Not found'); }
       if (q === '/products/variant/4011') return json(200, { code: 200, result: { variant: { id: 4011, price: '9.25', currency: 'EUR' } } });
-      if (q === '/orders' && req.method === 'POST') return json(200, { code: 200, result: { id: 777, status: call.query.confirm === 'true' ? 'pending' : 'draft' } });
-      if (q === '/orders/777/confirm') return json(200, { code: 200, result: { id: 777, status: 'pending' } });
-      return json(404, { code: 404, error: { message: 'Not found ' + q } });
+      m = /^\/products\/(\d+)$/.exec(q);
+      if (m) { const cp = printful.catalog[m[1]]; return cp ? json(200, { code: 200, result: cp }) : bad(404, 'Not found'); }
+      if (q === '/categories') return json(200, { code: 200, result: { categories: printful.categories } });
+      if (q === '/countries') return json(200, { code: 200, result: printful.countries });
+      if (q === '/shipping/rates' && req.method === 'POST') {
+        const r = (call.json && call.json.recipient) || {}, items = (call.json && call.json.items) || [];
+        const known = new Set(Object.values(printful.catalog).flatMap((cp) => cp.variants.map((v) => v.id)));
+        if (items.some((i) => !known.has(i.variant_id))) return bad(400, 'Item 0: Invalid catalog variant');
+        if (printful.refuse[r.country_code]) return bad(400, printful.refuse[r.country_code]);
+        if (['US', 'CA', 'AU'].includes(r.country_code) && !r.state_code) return bad(400, 'Recipient: State code is missing');
+        if (r.country_code === 'US' && r.zip === '00000') return bad(400, 'Recipient: Invalid ZIP code');
+        if (printful.noRates.includes(r.country_code)) return json(200, { code: 200, result: [] });
+        return json(200, { code: 200, result: [{ id: 'STANDARD', name: 'Flat Rate (3-4 business days after fulfillment)', rate: '4.39', currency: 'EUR', minDeliveryDays: 3, maxDeliveryDays: 4 }] });
+      }
+      if (q === '/orders' && req.method === 'POST') {
+        const ext = call.json && call.json.external_id;
+        if (ext && printful.orders.some((o) => o.external_id === ext)) return bad(400, 'Order with this external ID already exists');
+        const o = { id: 777 + printful.orders.length, external_id: ext, status: call.query.confirm === 'true' ? 'pending' : 'draft', body: call.json };
+        printful.orders.push(o);
+        return json(200, { code: 200, result: { id: o.id, external_id: o.external_id, status: o.status } });
+      }
+      m = /^\/orders\/@(.+)$/.exec(q);
+      if (m) { const o = printful.orders.find((x) => x.external_id === decodeURIComponent(m[1])); return o ? json(200, { code: 200, result: { id: o.id, external_id: o.external_id, status: o.status } }) : bad(404, 'Not found'); }
+      m = /^\/orders\/(\d+)\/confirm$/.exec(q);
+      if (m && req.method === 'POST') { const o = printful.orders.find((x) => x.id === +m[1]); if (o) o.status = 'pending'; return json(200, { code: 200, result: { id: +m[1], status: 'pending' } }); }
+      return bad(404, 'Not found ' + q);
     }
 
     // ---------------- a Shopify store (shop.example.com, Admin API at frog-shop.myshopify.com) ----------------
@@ -125,7 +173,8 @@ function dropshipMock({ port = 0 } = {}) {
   });
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => {
     base = `http://127.0.0.1:${server.address().port}`;
-    resolve({ base, calls, shopify, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
+    printful.products[0].thumbnail_url = img('tee'); printful.products[0].variants[0].files[0].preview_url = img('tee-s');
+    resolve({ base, calls, shopify, printful, env: { HEMWEB_DROPSHIP_MOCK: base, HEMWEB_TEST_PRIVATE_FETCH: '1' }, close: () => server.close() });
   }));
 }
 

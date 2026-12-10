@@ -18,7 +18,8 @@ async function request(name, url, { query, ...opts } = {}) {
   const u = new URL(mockUrl(url));
   for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v));
   try { return await call(name, u.toString(), { timeout: 30000, ...opts }); }
-  catch (e) { throw new SupplierError(e.message, e.status || 502); }
+  // the supplier's own HTTP status (providerStatus: 404, 429 …) and answer (detail) go along for whoever needs them
+  catch (e) { throw Object.assign(new SupplierError(e.message, e.status || 502), { providerStatus: e.providerStatus, detail: e.detail }); }
 }
 
 // "12.5", 12.5, "12.50 -- 15.00", "$3.20" → cents of the first number

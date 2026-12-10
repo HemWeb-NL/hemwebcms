@@ -33,6 +33,25 @@ Voordat een klant betaalt, wordt de winkel gevraagd of hij naar het adres verzen
 
 Verkoop een winkel alleen door met toestemming van de eigenaar. Jij verkoopt aan je klant, dus retouren binnen de bedenktijd van 14 dagen en de garantie zijn jouw verantwoordelijkheid.
 
+## Je eigen Printful-producten
+
+Met **Printful** verkoop je je eigen ontwerpen (hoodies, T-shirts, petten, mutsen, mokken, stickers, buttons, posters, telefoonhoesjes, tassen …), die Printful drukt en verstuurt als een klant bestelt.
+
+1. Maak in Printful een winkel van het soort **Manual order / API** en ontwerp daarin je producten.
+2. Maak een **privétoken**: op developers.printful.com → **Your tokens** (of Printful → **Settings → API**), voor die winkel, met de rechten `orders` (lezen en schrijven) en `sync_products` (lezen). Kopieer hem meteen; Printful laat hem maar één keer zien. Privétokens verlopen: maak een nieuwe als Printful dat meldt.
+3. Plak de token onder **Dropshipping → Instellingen → Printful** bij **Private token** en kies **Save and test**. Een token voor je hele account (in plaats van één winkel) heeft ook de **Store id** nodig (het nummer van de winkel in Printful); een winkeltoken niet.
+4. Vink **Import new products by themselves** aan: bij elke update komen alle producten van de winkel in je shop (elke maat en kleur als product), met de mockups van Printful als foto’s, de beschrijving van het Printful-product en een categorie naar het soort product: T-shirts, Long sleeves, Tank tops, Hoodies & sweatshirts, Kids, Caps & hats, Beanies, Mugs, Bottles & tumblers, Stickers, Pins & badges, Phone cases, Tote bags, Socks, Posters & prints, Home & living, Clothing of Accessories. Producten die je in Printful weghaalt, worden in je shop verborgen.
+
+De productiekosten van Printful zijn je inkoopprijs; je opslag, minimale winst en btw komen erbovenop. Als een klant betaalt, gaat de bestelling als concept naar Printful dat jij bevestigt (of **Automatisch**: meteen bevestigd en betaald met je kaart of tegoed bij Printful).
+
+## Producten van meer leveranciers in één winkelwagen
+
+Een winkelwagen kan producten van verschillende leveranciers bevatten, bijvoorbeeld merch van een Shopify-winkel en je eigen Printful-producten:
+
+- **Landen.** Elke leverancier wordt op de achtergrond gevraagd naar welke landen van je winkel hij elk product verzendt (Printful: zijn lijst met landen en zijn verzendtarieven). Het afrekenen biedt alleen de landen aan waar *elk* product in de winkelwagen naartoe kan.
+- **Het adres.** Voor de betaling wordt elke leverancier in de winkelwagen gevraagd naar het adres van de klant. Weigert er één (een land waar hij niet naartoe verzendt, een postcode die hij niet accepteert, een ontbrekende staat voor de VS, Canada of Australië), dan zegt het afrekenen welk product daar niet heen kan en waarom, en wordt er geen bestelling gemaakt. Een leverancier die op dat moment niet bereikbaar is, houdt de bestelling niet tegen.
+- **Bestellingen.** Eén betaalde bestelling wordt één bestelling per leverancier, elk met alleen zijn eigen producten en hetzelfde verzendadres. De klant krijgt de verzendmail zodra elke leverancier verzonden heeft.
+
 ## Bestellingen
 
 Als een bestelling betaald is, gaan de dropshipregels naar hun leverancier. Per leverancier kies je hoe:
