@@ -118,6 +118,7 @@
         '<div class="card form" id="ss-ship-general"></div><div id="ss-ship" class="stack"></div></div>' +
         '<div class="card" id="ss-form"><h2>Shop</h2></div></div>';
       drawShipping(s);
+      if (window.HWShopSeo) HWShopSeo.settings($('.shop-set > .stack', c));   // search engines and Google Shopping (shop-seo-admin.js)
       var fields = [
         { name: 'checkout_enabled', type: 'checkbox', label: 'Checkout is open' },
         { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']], hint: 'Applies to every payment method.' },

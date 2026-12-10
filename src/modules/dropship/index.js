@@ -661,7 +661,7 @@ module.exports = {
     // 10 Dec 2026: the variants of one supplier product, imported as products of their own, become one product in the
     // shop: one group (shop_009_variants), the options split from their names ("Black / M" → Colour, Size) and the
     // supplier's photos as the gallery. Products grouped by hand already are left as they are.
-    id: 'dropship_003_variant_groups', version: '1.16.0', order: 82, description: 'Dropshipping: the variants of a supplier product grouped as one product with options (size, colour)',
+    id: 'dropship_003_variant_groups', version: '1.16.0', order: 83, description: 'Dropshipping: the variants of a supplier product grouped as one product with options (size, colour)',
     up(db1) {
       const cols = db1.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
       if (!cols.includes('group_key')) return;

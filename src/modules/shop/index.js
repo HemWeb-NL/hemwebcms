@@ -21,6 +21,7 @@ const world = require('./countries');
 const V = require('./variants');          // products with variants: sizes, colours (10 Dec 2026)
 const catalog = require('./catalog');     // cards, the product page and the buy form (10 Dec 2026)
 const { icon } = require('./icons');
+const seo = require('./seo');             // webshop SEO: titles, canonical addresses, structured data, sitemap, feed (10 Dec 2026)
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -315,9 +316,10 @@ const CATALOG_SORTS = { manual: 'sort, id', newest: 'id DESC', price_asc: 'price
 
 module.exports = {
   id: 'shop', name: 'Webshop', version: '1.2.0',
-  // the Dutch for the texts of the product page, the buy dialog and the shop's icons (10 Dec 2026), next to
+  // the Dutch for the texts of the product page, the buy dialog and the shop's icons, and of the webshop SEO (the
+  // product editor's search section, the SEO settings, the shop page per category) (10 Dec 2026), next to
   // src/i18n/nl.json (which goes first): core/modules.js gives every module's `strings` to core/ui-i18n.js
-  strings: { nl: require('./i18n-shop-ux.nl.json') },
+  strings: { nl: { ...require('./i18n-shop-ux.nl.json'), ...require('./i18n-shop-seo.nl.json') } },
   // what this shop can do, for site modules that work with older CMS versions too (pepecoin.be's merch section):
   // 'buy-dialog' ([data-buy] buttons open the buy dialog), 'product-lang' (/<lang>/product/<slug>), 'variants'
   features: ['buy-dialog', 'product-lang', 'variants'],
@@ -515,6 +517,7 @@ module.exports = {
         if (ctx.extra && !ctx.edit && (fcat || fq)) { const cat = fcat && cats.find((c) => c.category.toLowerCase() === fcat.toLowerCase()); ctx.extra.subtitle = fcat ? (cat ? cat.category : fcat) : t('Search: {}', fq); }
         // one card per product: a product with variants once, with its lowest price (catalog.rows)
         const list = catalog.rows(db.get(), { where, args, order, limit: lim });
+        seo.catalog(ctx, { d, list, cats, fcat, fq });   // the shop page: canonical per category, noindex for search, ItemList (./seo.js)
         const bar = d.filters ? (() => {
           const base = (ctx.path || '') + '';
           const link = (extra) => { const u = new URLSearchParams(); if (fq) u.set('q', fq); if (fsort) u.set('sort', fsort); for (const [k, v] of Object.entries(extra)) { if (v) u.set(k, v); else u.delete(k); } const x = u.toString(); return h.esc(base + (x ? '?' + x : '') + '#products'); };
@@ -1637,24 +1640,16 @@ module.exports = {
       const want = +req.query.variant || 0;
       if (want && want !== p.id && p.group_key) { const q = d().prepare('SELECT * FROM products WHERE id = ? AND group_key = ? AND active = 1').get(want, p.group_key); if (q) p = q; }
       const fam = V.family(d(), p);
-      const s = settings();
-      const base = baseUrl(req);
-      const abs = (u) => (/^https?:\/\//.test(u) ? u : base + u);
       const shop = pages.shopPage(lang);
       const cats = catalog.categories(d());
       const fk = catalog.famKey(p);
       let related = p.category ? catalog.rows(d(), { where: ['active = 1', 'lower(category) = lower(?)'], args: [p.category], limit: 8, exclude: fk }) : [];
       if (related.length < 4) related = related.concat(catalog.rows(d(), { where: ['active = 1', ...(p.category ? ['lower(category) != lower(?)'] : [])], args: p.category ? [p.category] : [], order: 'featured DESC, sort, id', limit: 8 - related.length, exclude: fk }));
-      // structured data for search engines (price, stock, brand), as the page had it before; a product with variants:
-      // its price range. The head and meta of this page: render.custom's title/description/extra.og below (the shop's SEO
-      // work may replace this block)
-      const offer = (x) => ({ '@type': 'Offer', url: base + '/product/' + x.slug, priceCurrency: s.currency || 'EUR', price: (x.price_cents / 100).toFixed(2), availability: x.stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock', ...(Object.keys(V.readOptions(x)).length ? { name: V.lineName(x), sku: String(x.id) } : {}) });
-      const ld = { '@context': 'https://schema.org', '@type': 'Product', name: fam.base, description: p.summary || undefined, sku: String(p.id), image: fam.images.length ? fam.images.slice(0, 6).map(abs) : undefined, category: p.category || undefined,
-        brand: p.brand ? { '@type': 'Brand', name: p.brand } : undefined,
-        offers: fam.variants.length > 1 ? { '@type': 'AggregateOffer', priceCurrency: s.currency || 'EUR', lowPrice: (fam.min / 100).toFixed(2), highPrice: (fam.max / 100).toFixed(2), offerCount: fam.variants.length, offers: fam.variants.slice(0, 50).map(offer) } : offer(p) };
-      const html = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>\n`
-        + catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang });
-      render.custom(req, res, { title: fam.base, description: p.summary || fam.base, html, extra: { og: { type: 'product', image: fam.images[0] ? abs(fam.images[0]) : '' } } });
+      // title, description, canonical address (every variant's address and ?variant= point at the product), Open Graph /
+      // X product tags, JSON-LD Product or ProductGroup with its variants, breadcrumb and hreflang (./seo.js)
+      const S = seo.productPage(req, p, { lang, fam });
+      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt });
+      render.custom(req, res, { title: S.title, description: S.description, noindex: S.noindex, html, extra: S.extra });
     });
     // the buy dialog's content for a product (shop.js opens it from a Buy button): its photo, name, options, quantity and
     // "Add to cart", in the page's language (?lang= or the X-Hemweb-Lang header)
@@ -1721,3 +1716,6 @@ module.exports = {
     });
   },
 };
+
+// webshop SEO (./seo.js): /shop-sitemap.xml, /shop-feed.xml, robots.txt lines, a product's SEO fields (10 Dec 2026)
+seo.extend(module.exports);

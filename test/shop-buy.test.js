@@ -151,7 +151,8 @@ test('the product page: breadcrumb, categories, gallery, buy form, description, 
   assert.match(rel, /Second hoodie/); assert.doesNotMatch(rel, /Pepe hoodie/); assert.match(rel, /data-buy="\d+"/);
   // one H1, the product's name; the main photo with its alt text and size
   assert.equal((html.match(/<h1[\s>]/g) || []).length, 1);
-  assert.match(html, /<img src="\/img\/hoodie-black.png" alt="Pepe hoodie" data-gallery-main width="900" height="900"/);
+  // (the webshop SEO's img: a photo outside the media library has no known size, so the gallery's square)
+  assert.match(html, /<img src="\/img\/hoodie-black.png" alt="Pepe hoodie" fetchpriority="high" decoding="async" width="900" height="900" data-gallery-main>/);
   assert.ok(svgsHidden(html));
   // the cart's link to a variant (?variant=) has every option chosen, so it can be added again at once
   const exact = (await client(srv.base).get(`/product/${hoodie[0].slug}?variant=${hoodie[2].id}`)).text;

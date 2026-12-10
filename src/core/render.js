@@ -93,7 +93,8 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     // share buttons for the page (or opts.url) with the networks of Settings → Social media: shareButtons({ style, labels, title })
     shareButtons: (opts) => (modules.isEnabled('social') ? social().shareButtons(ctx, opts) : ''),
     // the site search (module search): the theme shows a search button in the header
-    searchHref: modules.isEnabled('search') ? `${i18n.multi() ? '/' + lang : ''}/search` : '',
+    // (and the module's switch under Search in the admin; the button opens the instant search, 10 Dec 2026)
+    searchHref: modules.isEnabled('search') && require('../modules/search').publicOn() ? `${i18n.multi() ? '/' + lang : ''}/search` : '',
     esc, h: blocks.helpers,
     fixed(key) {
       if (depth.n > 2) return '';
@@ -131,11 +132,40 @@ function context(req, { page = null, title = '', description = '', noindex = fal
 const social = () => require('../modules/social');
 const withMeta = (html, ctx) => (modules.isEnabled('social') ? social().addMeta(html, ctx) : html);
 
+// what a module or a block hands over for the page's head (the shop's SEO, 10 Dec 2026): extra.head (structured data,
+// language links), extra.noindex (search results), extra.metaDescription (a category's description)
+function seoExtra(ctx) {
+  const x = ctx.extra;
+  if (!x || ctx.edit) return;
+  if (x.metaDescription) ctx.description = String(x.metaDescription);
+  if (x.noindex) ctx.noindex = true;
+  if (x.head) ctx.head += String(x.head);
+}
+// extra.canonical (the page's canonical address) and extra.meta ({ 'og:type': 'product', 'twitter:card': … }) take the
+// place of the theme's own tags of the same name (a theme that writes og:type "website" itself), or are added
+function seoTags(html, ctx) {
+  const x = ctx.extra;
+  if (!x || ctx.edit || (!x.canonical && !x.meta)) return html;
+  const end = html.search(/<\/head>/i);
+  if (end < 0) return html;
+  let head = html.slice(0, end);
+  const add = [];
+  const put = (re, tag) => { let done = false; head = head.replace(re, () => (done ? '' : ((done = true), tag))); if (!done) add.push(tag); };
+  if (x.canonical) put(/<link\b[^>]*\brel=["']canonical["'][^>]*>/gi, `<link rel="canonical" href="${esc(x.canonical)}">`);
+  for (const [k, v] of Object.entries(x.meta || {})) {
+    if (v === undefined || v === null || v === '' || !/^[\w:.-]+$/.test(k)) continue;
+    const attr = /^(og|product|article|fb|profile|book):/.test(k) ? 'property' : 'name';
+    put(new RegExp(`<meta\\b[^>]*\\b(?:property|name)=["']${k.replace(/[.:-]/g, '\\$&')}["'][^>]*>`, 'gi'), `<meta ${attr}="${esc(k)}" content="${esc(String(v))}">`);
+  }
+  return head + (add.length ? add.join('\n') + '\n' : '') + html.slice(end);
+}
+
 function send(res, ctx, status = 200) {
   // a block that narrows the page (the shop's category or search, 10 Dec 2026) puts that before the page's title, so
   // every such address has a title of its own
   if (ctx.extra && ctx.extra.subtitle && !ctx.edit) ctx.title = `${ctx.extra.subtitle} · ${ctx.title}`;
-  const html = withMeta(ctx.theme.layout(ctx), ctx);
+  seoExtra(ctx);
+  const html = withMeta(seoTags(ctx.theme.layout(ctx), ctx), ctx);
   res.status(status).set('Cache-Control', ctx.draft ? 'no-store' : 'no-cache').type('html').send(html);
 }
 
@@ -162,7 +192,8 @@ function build(req, { title, description, html, noindex, extra, template } = {})
   const ctx = context(req, { title, description, noindex, m: 'public', extra });
   ctx.template = template || 'default';
   ctx.content = html;
-  return withMeta(ctx.theme.layout(ctx), ctx);
+  seoExtra(ctx);
+  return withMeta(seoTags(ctx.theme.layout(ctx), ctx), ctx);
 }
 
 function notFound(req, res) {
@@ -226,4 +257,4 @@ function liveBlock(owner, state, blockId, user) {
   return b ? blocks.renderBlock(b, ctx, owner) : '';
 }
 
-module.exports = { handler, custom, build, notFound, context, mode, liveBlock, fixedPreview };
+module.exports = { handler, custom, build, notFound, context, mode, liveBlock, fixedPreview, seoTags };

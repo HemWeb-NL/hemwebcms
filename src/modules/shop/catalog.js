@@ -12,6 +12,7 @@
 // page's language), icons from ./icons.js.
 const V = require('./variants');
 const { icon } = require('./icons');
+const seo = require('./seo');   // photos with their alt text and size (webshop SEO, 10 Dec 2026)
 
 const FAM = "CASE WHEN group_key = '' OR group_key IS NULL THEN 'p' || id ELSE 'g' || group_key END";
 function rows(d, { where = ['active = 1'], args = [], order = 'sort, id', limit = 0, exclude = null } = {}) {
@@ -51,7 +52,7 @@ function card(p, { h, t, show = ['image', 'summary', 'price', 'button', 'badge']
   const badge = on('badge') ? (out ? `<span class="product__badge is-out">${t('Sold out')}</span>` : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
   const label = buttonText && buttonText !== 'Add to cart' ? h.esc(buttonText) : t('Buy');
   return `<article class="card product" data-product="${p.id}">
-      ${on('image') ? `<a href="${h.esc(url)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? h.img(p.image, '') : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
+      ${on('image') ? `<a href="${h.esc(url)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? seo.img(p.image, seo.alt(p)) : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
       ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
       <h3><a href="${h.esc(url)}">${h.esc(name)}</a></h3>
       ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
@@ -173,8 +174,11 @@ function dialogBody(fam, { T, h, lang = '' }) {
 }
 
 // ------------------------------------------------------------------ the product page
-// o: { p, fam, T, h, cats, related, shop: { href, filters }, all, ld }
-function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/', filters: false }, all = false, lang = '' }) {
+// the gallery's main photo: loaded first, with its alt text and its real size (the media library's) or a square
+// (the gallery shows every variant's photos in it, so a product with variants has its own name as alt text)
+const mainImg = (src, altText) => seo.img(src, altText, { eager: true, attrs: (seo.imageInfo(src) ? '' : 'width="900" height="900" ') + 'data-gallery-main' });
+// o: { p, fam, T, h, cats, related, shop: { href, filters }, all, lang, alt (the main photo's alt text, ./seo.js) }
+function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/', filters: false }, all = false, lang = '', alt = '' }) {
   const catHref = (c) => (shop.filters ? `${shop.href}?cat=${encodeURIComponent(c)}#products` : shop.href);
   const curCat = String(p.category || '').toLowerCase();
   const imgs = fam.images.length ? fam.images : [];
@@ -189,7 +193,7 @@ function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/'
   </nav>` : '';
   const sale = fam.min === fam.max && p.compare_cents > p.price_cents;
   const gallery = `<div class="pd-gallery" data-gallery>
-    <figure class="product-detail__img pd-main">${imgs.length ? `<img src="${h.esc(imgs[0])}" alt="${h.esc(fam.base)}" data-gallery-main width="900" height="900" fetchpriority="high" decoding="async">` : '<span class="product__ph"></span>'}${sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : ''}
+    <figure class="product-detail__img pd-main">${imgs.length ? mainImg(imgs[0], fam.variants.length > 1 || !alt ? fam.base : alt) : '<span class="product__ph"></span>'}${sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : ''}
       ${imgs.length > 1 ? `<button type="button" class="pd-nav pd-prev" data-gallery-step="-1" aria-label="${T('Previous photo')}">${icon('chevron-left')}</button><button type="button" class="pd-nav pd-next" data-gallery-step="1" aria-label="${T('Next photo')}">${icon('chevron-right')}</button>` : ''}
     </figure>
     ${imgs.length > 1 ? `<ul class="pd-thumbs" aria-label="${T('Photos')}">${imgs.map((u, i) => `<li><button type="button" data-gallery-thumb="${h.esc(u)}" aria-label="${h.esc(T('Photo {} of {}', i + 1, imgs.length))}" aria-pressed="${i === 0}"><img src="${h.esc(u)}" alt="" loading="lazy" decoding="async" width="96" height="96"></button></li>`).join('')}</ul>` : ''}

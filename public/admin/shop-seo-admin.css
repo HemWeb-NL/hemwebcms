@@ -1,0 +1,17 @@
+/* Webshop SEO in the admin (shop-seo-admin.js): the product editor's search section and preview, the SEO settings card */
+.shop-seo { margin-top: 1rem; padding: 0; }
+.shop-seo > details > summary { cursor: pointer; padding: .9rem 1.1rem; list-style: revert; }
+.shop-seo > details[open] > summary { border-bottom: 1px solid var(--line); }
+.shop-seo > details > .form, .shop-seo > details > .seo-preview { margin: 1rem 1.1rem; }
+.seo-preview { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-family: Arial, Helvetica, sans-serif; max-width: 600px; }
+.seo-preview__site { display: flex; align-items: center; gap: .6rem; }
+.seo-preview__site b { display: block; font-size: 14px; font-weight: 400; color: #202124; line-height: 1.2; }
+.seo-preview__site small { display: block; font-size: 12px; color: #4d5156; line-height: 1.3; overflow-wrap: anywhere; }
+.seo-preview__fav { width: 26px; height: 26px; border-radius: 50%; background: #f1f3f4; border: 1px solid #dadce0; flex: none; }
+.seo-preview__title { margin-top: .35rem; font-size: 20px; line-height: 1.3; color: #1a0dab; overflow-wrap: anywhere; }
+.seo-preview__desc { margin-top: .2rem; font-size: 14px; line-height: 1.58; color: #4d5156; overflow-wrap: anywhere; }
+.shop-seo.is-noindex .seo-preview { opacity: .45; background: repeating-linear-gradient(-45deg, #fff, #fff 8px, #f6f6f6 8px, #f6f6f6 16px); }
+.seo-count { margin-left: .4rem; font-size: .78rem; font-weight: 600; padding: .05rem .45rem; border-radius: 999px; background: #eef7ee; color: #1d6b2a; }
+.seo-count.is-over { background: #fdecea; color: #b3261e; }
+.seo-count.is-short { background: #fff4d6; color: #7a5200; }
+.shop-seo-settings .copy input { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: .85rem; }

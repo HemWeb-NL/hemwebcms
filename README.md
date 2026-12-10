@@ -121,6 +121,25 @@ For shops that deliver themselves, such as a drinks shop (`src/modules/shop/loca
 
 `sites/bierbaasdelft` is a complete site that runs on this CMS: its own folder with `data/`, `.env` and a site module (`modules/bierbaas`). Start it with `npm run start:bierbaas` (port 3100 by default; see its README). On an empty site the module imports the old Bier Baas Delft shop once: 44 products with photos, deposit and price per bottle, 5 categories as pages, 31 delivery areas with the map, opening hours, 18+, address lookup, the Delft blue theme, menus and pages. It adds the photo header with the postal code check, category tiles, a page per place (`/bezorgen/delft`), a sitemap and permanent redirects from the old addresses (`/bier/…`, `/winkelmand`, `/afrekenen`, …). Tests: `test/site-bierbaasdelft.test.js`.
 
+## Site search (Content → Search)
+
+Every site gets a fast search. The index is in memory (`src/modules/search/engine.js`, no packages): words folded (é → e,
+ß → ss), the title counts more than headings and tags, which count more than the text; the start of a word while typing,
+one typo in a word of 5 letters or more; built at the start and updated with only what changed (pages, blog posts and
+categories, products (a product with variants once) and product categories). A search takes a few milliseconds on thousands of documents (`Server-Timing`).
+
+- **Instant search on every page**: the theme's search button (or any element with `data-cms-search-open`), `/` or
+  `Ctrl`/`Cmd`+`K` open a search window; a site's own search form (action `…/search`) shows the results under its field.
+  Results grouped by kind, words marked, arrow keys, `Enter`, `Esc`; 80 ms after typing, a newer letter cancels the
+  request before it. Themes style it with CSS variables (`--cms-search-*`, see `public/site/search.css`).
+- **`/search`** (`/<lang>/search`): server-rendered, without JavaScript too, a filter per kind, 20 a page, `noindex`.
+- **Search** in the admin: on/off, which kinds it finds, synonyms, and what visitors search for and find nothing for
+  (per day, no IP addresses, kept 90 days).
+- **Site modules** add their own content and lookups:
+  `modules.list().find((m) => m.id === 'search').addSource({ id, kinds, list(), changed?, version?, events?, replaces? })`
+  and `addQueryHook({ id, run(q, { lang }) })` (e.g. a block height straight to an explorer); see the top of
+  `src/modules/search/index.js`.
+
 ## Calendar (Calendar)
 
 `src/modules/calendar`, screen in `public/admin/calendar-admin.js`. Everyone on the team has the calendar (permission `calendar.use`, given to every role when the module arrives); `calendar.manage` adds team calendars, the site's subscriptions and the settings.

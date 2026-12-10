@@ -2284,6 +2284,7 @@
     "image",
     "name",
     "price_cents",
+    "seo",
     "slug",
     "sort",
     "stock",
@@ -2332,6 +2333,7 @@
     "image",
     "name",
     "price_cents",
+    "seo",
     "slug",
     "sort",
     "stock",
@@ -2370,6 +2372,47 @@
    "nl": "Een product verwijderen (bestellingen houden hun regels).",
    "query": [],
    "body": []
+  },
+  "GET /shop/seo/meta": {
+   "module": "shop",
+   "en": "What the product editor’s search preview needs: the site’s name and public address, whether the price is in product titles, the currency, and the Dutch for the SEO screens.",
+   "nl": "Wat het zoekvoorbeeld in de producteditor nodig heeft: de naam en het openbare adres van de site, of de prijs in producttitels staat, de valuta, en het Nederlands voor de SEO-schermen.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/seo/settings": {
+   "module": "shop",
+   "en": "The shop’s SEO settings (structured data, product tags, sitemap, Merchant Center feed, brand, Google categories, category descriptions, returns, delivery times), the addresses of the feed and the shop sitemap, and how many products are in the feed.",
+   "nl": "De SEO-instellingen van de winkel (gestructureerde gegevens, producttags, sitemap, Merchant Center-feed, merk, Google-categorieën, omschrijvingen per categorie, retouren, levertijden), de adressen van de feed en de winkelsitemap, en hoeveel producten in de feed staan.",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/seo/settings": {
+   "module": "shop",
+   "en": "Change the shop’s SEO settings. Send only what you change; a return window (`return_policy: finite`) needs `return_days`.",
+   "nl": "De SEO-instellingen van de winkel wijzigen. Stuur alleen wat je wijzigt; een retourtermijn (`return_policy: finite`) heeft `return_days` nodig.",
+   "query": [],
+   "body": [
+    "brand",
+    "category_map",
+    "category_texts",
+    "condition",
+    "feed",
+    "google_category",
+    "handling_max",
+    "handling_min",
+    "return_days",
+    "return_fees",
+    "return_method",
+    "return_policy",
+    "sitemap",
+    "social_tags",
+    "structured_data",
+    "thin_category",
+    "title_price",
+    "transit_max",
+    "transit_min"
+   ]
   },
   "GET /shop/settings": {
    "module": "shop",
