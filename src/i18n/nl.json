@@ -3301,6 +3301,7 @@
 "Prices in euros": "Prijzen in euro’s",
 "Prices in {}": "Prijzen in {}",
 "{} coins": "{} munten",
+"Order {} is ready to order at {}": "Bestelling {} staat klaar om te bestellen bij {}",
 "Search: {}": "Zoeken: {}",
 "Test mode: a preview, the address is not a real one": "Testmodus: een voorbeeld, het adres is niet echt",
 "Dropshipping: the countries each supplier product can be shipped to, as the supplier answered": "Dropshipping: de landen waar elk product van een leverancier heen kan, zoals de leverancier antwoordde",

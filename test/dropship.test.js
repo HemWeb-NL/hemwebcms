@@ -190,6 +190,35 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   assert.equal(row.status, 'manual');
   assert.match(row.message, /https:\/\/shop\.example\.com\/cart\/101:2\?/); assert.match(row.message, /Kerkstraat 12a, 2611 AB Delft/i);
   assert.match(row.message, /checkout%5Bshipping_address%5D%5Bzip%5D=2611\+AB/, 'the checkout is filled in with the address');
+  // "Order at <store>" (10 Dec 2026): the filled-in checkout as a button, never with the customer's email; no "Place and
+  // pay now" for it (the CMS cannot place it without the owner's token); then the store's order number and the tracking
+  const SCR = { 'X-Hemweb-Screen': '1', Accept: 'text/html' };
+  let scr = (await admin.get('/admin/screen/dropship/orders', SCR)).text;
+  const btn = scr.match(/<a class="btn btn-sm btn-red" href="([^"]+)"[^>]*>Order at shop\.example\.com<\/a>/);
+  assert.ok(btn, 'the button is there');
+  assert.match(btn[1], /^https:\/\/shop\.example\.com\/cart\/101:2\?/);
+  assert.doesNotMatch(btn[1], /sanne/, 'the store gets no email of the customer');
+  assert.ok(!scr.includes(`/orders/${row.id}/confirm"`), 'no "Place and pay now" without the token');
+  assert.match(scr, /Ship to: Sanne de Vries, Kerkstraat 12a, 2611 AB Delft/i);
+  r = await admin.post(`/admin/api/dropship/orders/${row.id}/ordered`, {});
+  assert.equal(r.status, 400, 'an order number or the tracking is needed');
+  r = await admin.post(`/admin/api/dropship/orders/${row.id}/ordered`, { supplier_order_id: '#1001' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.results[0].status, 'confirmed'); assert.equal(r.json.results[0].supplier_order_id, '#1001');
+  scr = (await admin.get('/admin/screen/dropship/orders', SCR)).text;
+  assert.match(scr, /Shipped\? Add the tracking/);
+  assert.equal((await admin.post(`/admin/api/dropship/orders/${row.id}/ordered`, { tracking_url: 'javascript:alert(1)' })).status, 400);
+  r = await admin.post(`/admin/api/dropship/orders/${row.id}/ordered`, { carrier: 'USPS', tracking_code: '9400 1000', tracking_url: 'https://tools.usps.com/go/TrackConfirmAction?tLabels=94001000' });
+  assert.equal(r.json.results[0].status, 'shipped');
+  assert.deepEqual(r.json.results[0].tracking.map((t) => t.code), ['9400 1000']);
+  const shipped = (await admin.get(`/admin/api/shop/orders/${row.order_id}`)).json;
+  assert.equal((shipped.order || shipped).status, 'shipped', 'the shop order is shipped and the customer mailed');
+  // the supplier set to "manual": the same button
+  await admin.put('/admin/api/dropship/settings', { providers: { shopify: { order_mode: 'manual' } } });
+  row = await buy();
+  assert.equal(row.status, 'manual'); assert.match(row.message, /by hand \(shop\.example\.com\)/);
+  assert.match((await admin.get('/admin/screen/dropship/orders', SCR)).text, new RegExp(`/orders/${row.id}/ordered`));
+  await admin.put('/admin/api/dropship/settings', { providers: { shopify: { order_mode: 'draft' } } });
   // with the store owner's Admin API token: a draft order with the customer's address, confirmed, tracking back
   await admin.put('/admin/api/dropship/settings', { providers: { shopify: { admin_token: 'shpat-good' } } });
   r = await admin.post('/admin/api/dropship/test', { provider: 'shopify' });

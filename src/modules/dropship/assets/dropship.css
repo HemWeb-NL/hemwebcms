@@ -25,6 +25,12 @@
 .ds .ds-prov legend { font-weight: 700; padding: 0 .35rem; }
 .ds .ds-actions { white-space: nowrap; }
 .ds .ds-actions form { display: inline-block; margin: 0 .25rem .25rem 0; }
+.ds .ds-actions > a.btn { margin: 0 .25rem .25rem 0; }
+/* ordered by hand: the supplier's order number and the tracking (10 Dec 2026) */
+.ds .ds-byhand { white-space: normal; min-width: 14rem; margin-top: .35rem; }
+.ds .ds-byhand summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.ds .ds-byhand form { display: block; margin: .5rem 0 0; }
+.ds .ds-byhand .field { margin-bottom: .5rem; }
 .ds .err { color: var(--red-text); }
 .ds .table { width: 100%; }
 @media (max-width: 40rem) { .ds .table thead { display: none; } .ds .table tr { display: block; border-bottom: 1px solid var(--line); padding: .5rem 0; } .ds .table td { display: block; border: 0; padding: .15rem 0; } .ds .ds-actions { white-space: normal; } }

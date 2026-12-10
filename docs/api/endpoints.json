@@ -840,6 +840,18 @@
    "query": [],
    "body": []
   },
+  "POST /dropship/orders/:id/ordered": {
+   "module": "dropship",
+   "en": "Record an order you placed by hand at the supplier (its cart link): `supplier_order_id`, and once it ships `tracking_code`, `tracking_url` and `carrier`, which ships the shop order and mails the customer.",
+   "nl": "Een bestelling vastleggen die je zelf bij de leverancier plaatste (via de winkelwagenlink): `supplier_order_id`, en zodra hij verzonden is `tracking_code`, `tracking_url` en `carrier`, waarmee de bestelling verzonden is en de klant een mail krijgt.",
+   "query": [],
+   "body": [
+    "carrier",
+    "supplier_order_id",
+    "tracking_code",
+    "tracking_url"
+   ]
+  },
   "POST /dropship/orders/:id/refresh": {
    "module": "dropship",
    "en": "Ask the supplier for the order’s status and track & trace.",

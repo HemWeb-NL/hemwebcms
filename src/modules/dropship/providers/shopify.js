@@ -232,18 +232,31 @@ module.exports = {
     return { ok: true, rates };
   },
 
+  // only with the store owner's Admin API token can the CMS place an order itself; without one you order by hand with
+  // the cart link ("Order at <store>" under Dropshipping → Supplier orders)
+  canPlace: (cfg) => Boolean(cfg.admin_token),
+  // the store's cart with these products and its checkout filled in with the customer's shipping address: you only
+  // confirm and pay (with your own card, saved in Shop Pay or your browser; the CMS never sees or keeps card details).
+  // The checkout's email is yours (pay_email) or empty, never the customer's: the store mails you, not your customer.
+  cartLink(cfg, { order, lines }) {
+    const c = (order && order.customer) || {};
+    const [first, ...rest] = String(c.name || '').trim().split(/\s+/);
+    const fields = { 'checkout[email]': cfg.pay_email || '', 'checkout[shipping_address][first_name]': first || '', 'checkout[shipping_address][last_name]': rest.join(' '),
+      'checkout[shipping_address][company]': c.company || '', 'checkout[shipping_address][address1]': c.street || '', 'checkout[shipping_address][address2]': c.address2 || '', 'checkout[shipping_address][city]': c.city || '',
+      'checkout[shipping_address][zip]': c.postal_code || '', 'checkout[shipping_address][country]': c.country || '', 'checkout[shipping_address][province]': c.region || '', 'checkout[shipping_address][phone]': c.phone || '' };
+    const pre = new URLSearchParams(Object.entries(fields).filter(([, v]) => v !== ''));
+    const cart = `${base(cfg)}/cart/${lines.map((l) => `${encodeURIComponent(l.variant_id)}:${+l.qty || 1}`).join(',')}${String(pre) ? `?${pre}` : ''}`;
+    const addr = [c.name, c.company, c.street, c.address2, `${c.postal_code || ''} ${c.city || ''}`.trim(), c.region, c.country, c.phone].filter(Boolean).join(', ');
+    return { cart, host: base(cfg).replace(/^https:\/\//, ''), addr };
+  },
+
   async createOrder(cfg, { order, lines, auto }) {
     const c = order.customer || {};
     const [first, ...rest] = String(c.name || '').trim().split(/\s+/);
-    // the store's cart with these products, the checkout filled in with the customer's shipping address: you only pay
-    // (with your own card, saved in your browser or in Shop Pay; the CMS never sees or keeps card details)
-    const pre = new URLSearchParams({ 'checkout[email]': cfg.pay_email || c.email || '', 'checkout[shipping_address][first_name]': first || '', 'checkout[shipping_address][last_name]': rest.join(' '),
-      'checkout[shipping_address][address1]': c.street || '', 'checkout[shipping_address][address2]': c.address2 || '', 'checkout[shipping_address][city]': c.city || '', 'checkout[shipping_address][zip]': c.postal_code || '',
-      'checkout[shipping_address][country]': c.country || '', 'checkout[shipping_address][province]': c.region || '', 'checkout[shipping_address][phone]': c.phone || '' });
-    const cart = `${base(cfg)}/cart/${lines.map((l) => `${encodeURIComponent(l.variant_id)}:${l.qty}`).join(',')}?${pre}`;
+    const { cart, host } = module.exports.cartLink(cfg, { order, lines });
     const addr = [c.name, c.company, c.street, c.address2, `${c.postal_code || ''} ${c.city || ''}`.trim(), c.country, c.email, c.phone].filter(Boolean).join(', ');
     if (!cfg.admin_token) {
-      return { supplier_order_id: '', status: 'manual', data: { cart }, message: `order and pay at ${base(cfg)} for ${addr}: ${cart}` };
+      return { supplier_order_id: '', status: 'manual', data: { cart }, message: `order it at ${host} ("Order at ${host}" under Dropshipping → Supplier orders) for ${addr}: ${cart}` };
     }
     const r = await admin(cfg, '/draft_orders.json', { method: 'POST', json: { draft_order: {
       line_items: lines.map((l) => ({ variant_id: +l.variant_id, quantity: l.qty })),

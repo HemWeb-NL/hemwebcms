@@ -382,12 +382,18 @@ async function forward(orderId, { provider = null, mode = null } = {}) {
       orderEvent(order.id, `${p.name}: ${message}`);
       return rowOut(d().prepare('SELECT * FROM dropship_orders WHERE order_id = ? AND provider = ?').get(order.id, pid));
     };
-    if (m === 'manual') { results.push(save('manual', `order ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')} by hand (${p.name})`)); continue; }
+    if (m === 'manual') {
+      const link = p.cartLink && p.ready(c) ? p.cartLink(c, { order, lines }) : null;
+      results.push(save('manual', `order ${lines.map((l) => `${l.qty}× ${l.name}`).join(', ')} by hand (${link ? link.host : p.name})`, { data: link ? { cart: link.cart } : {} }));
+      if (link) notify('Order {} is ready to order at {}', [order.number, link.host], 'Open the filled-in checkout under Dropshipping → Supplier orders and pay it.', '#/s/dropship/orders');
+      continue;
+    }
     if (!p.ready(c)) { results.push(save('failed', 'no API details: fill them in under Dropshipping → Settings')); continue; }
     try {
       const r = await p.createOrder(c, { order, lines, auto: m === 'auto' }, ctx);
       results.push(save(r.status, r.message, { supplier_order_id: r.supplier_order_id, data: r.data }));
-      if (r.status === 'draft') notify('Dropshipping order {} waits for your confirmation', [order.number], r.message, '#/s/dropship/orders');
+      if (r.status === 'manual' && r.data && r.data.cart && p.cartLink) notify('Order {} is ready to order at {}', [order.number, p.cartLink(c, { order, lines }).host], 'Open the filled-in checkout under Dropshipping → Supplier orders and pay it.', '#/s/dropship/orders');
+      else if (r.status === 'draft') notify('Dropshipping order {} waits for your confirmation', [order.number], r.message, '#/s/dropship/orders');
     } catch (e) {
       results.push(save('failed', e.message));
       notify('Dropshipping order {} failed', [order.number], e.message, '#/s/dropship/orders');
@@ -408,9 +414,33 @@ async function confirm(rowId) {
   return [rowOut(d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(row.id))];
 }
 
+// ordered by hand at the supplier (its cart link): the supplier's order number, and later the tracking, which ships the
+// shop order and sends the customer the site's own shipping mail (10 Dec 2026)
+async function markOrdered(rowId, inp = {}) {
+  const row = d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(+rowId);
+  if (!row) throw err(404, 'Not found');
+  if (!['manual', 'failed', 'draft', 'confirmed'].includes(row.status)) throw err(400, 'This order is already shipped or cancelled');
+  const p = byId(row.provider) || { name: row.provider };
+  const ref = String(inp.supplier_order_id || '').trim().slice(0, 80);
+  const t = { carrier: String(inp.carrier || '').trim().slice(0, 60), code: String(inp.tracking_code || '').trim().slice(0, 80), url: String(inp.tracking_url || '').trim().slice(0, 500) };
+  if (t.url && !/^https:\/\/\S+$/i.test(t.url)) throw err(400, 'The tracking link must start with https://');
+  const hasTrack = Boolean(t.code || t.url);
+  if (!ref && !row.supplier_order_id && !hasTrack) throw err(400, 'Fill in the order number of the supplier, or the tracking');
+  const data = { ...db.json.parse(row.data, {}), by_hand: true };
+  const tracking = hasTrack ? [...db.json.parse(row.tracking, []).filter((x) => x.code !== t.code || !t.code), t] : db.json.parse(row.tracking, []);
+  const msg = hasTrack ? `shipped: ${[t.carrier, t.code].filter(Boolean).join(' ') || t.url}` : `ordered by hand${ref ? ` (order ${ref})` : ''}`;
+  d().prepare("UPDATE dropship_orders SET status = ?, supplier_order_id = COALESCE(NULLIF(?, ''), supplier_order_id), data = ?, tracking = ?, message = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(hasTrack ? 'shipped' : 'confirmed', ref, JSON.stringify(data), JSON.stringify(tracking), msg, row.id);
+  orderEvent(row.order_id, `${p.name}: ${msg}${t.url ? ' ' + t.url : ''}`);
+  if (hasTrack) await shippedToCustomer(row, t).catch((e) => console.error('[dropship] mail', e.message));
+  return [rowOut(d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(row.id))];
+}
+
 async function refreshOrder(row) {
   const p = byId(row.provider), c = cfgFor(row.provider);
   if (!p || !p.ready(c) || !row.supplier_order_id || !p.orderStatus) return row;
+  // ordered by hand (the cart link): its number is the store's, which the CMS cannot look up without the owner's token
+  if (db.json.parse(row.data, {}).by_hand && p.canPlace && !p.canPlace(c)) return row;
   const r = await p.orderStatus(c, row.supplier_order_id, ctxFor());
   const old = db.json.parse(row.tracking, []);
   const tracking = (r.tracking || []).filter((t) => t.code || t.url);
@@ -497,6 +527,37 @@ function productsScreen(req, res, n = '') {
     <td>${money(r.cost_cents, r.currency)}</td><td>${money(r.price_cents, r.currency)}${r.auto_price ? '' : ' <small class="muted">(by hand)</small>'}</td><td>${r.stock === null ? '∞' : r.stock}</td><td class="small muted">${esc(String(r.synced_at || '').slice(0, 16))}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Nothing imported yet: find products under "Find products".</p>'}</div></div>`, { title: 'Imported products' });
 }
 
+// the buttons of a supplier order: the store's filled-in checkout ("Order at <store>") when the CMS cannot place it
+// itself, then "Ordered" with the supplier's order number and, later, the tracking
+function actions(r) {
+  const p = byId(r.provider), c = p ? cfgFor(r.provider) : null, data = db.json.parse(r.data, {});
+  const canPlace = !p || !p.canPlace || p.canPlace(c);
+  const open = ['manual', 'failed'].includes(r.status);
+  let link = null;
+  if (p && p.cartLink && p.ready(c) && (open || (r.status === 'confirmed' && data.by_hand))) {
+    try { const o = loadShopOrder(r.order_id); link = o ? { ...p.cartLink(c, { order: o, lines: db.json.parse(r.lines, []) }), ...(data.cart && open ? { cart: data.cart } : {}) } : null; } catch { link = null; }
+  }
+  const out = [];
+  if (link && open) out.push(`<a class="btn btn-sm btn-red" href="${esc(link.cart)}" target="_blank" rel="noopener noreferrer">Order at ${esc(link.host)}</a>`);
+  if (['draft', 'manual', 'failed'].includes(r.status) && canPlace) out.push(`<form method="post" action="/admin/screen/dropship/orders/${r.id}/confirm"><button class="btn btn-sm${link ? '' : ' btn-red'}">${r.status === 'draft' ? 'Confirm and pay' : 'Place and pay now'}</button></form>`);
+  if (['manual', 'failed'].includes(r.status) && canPlace) out.push(`<form method="post" action="/admin/screen/dropship/orders/${r.id}/draft"><button class="btn btn-sm">Send as draft</button></form>`);
+  if (r.supplier_order_id && !data.by_hand) out.push(`<form method="post" action="/admin/screen/dropship/orders/${r.id}/refresh"><button class="btn btn-sm">Status</button></form>`);
+  // by hand: the order number once you ordered, the tracking once it ships
+  if (open || r.status === 'draft' || (r.status === 'confirmed' && data.by_hand)) {
+    const first = r.status !== 'confirmed';
+    out.push(`<details class="ds-byhand"${first ? '' : ' open'}><summary>${first ? 'Ordered by hand?' : 'Shipped? Add the tracking'}</summary>
+      ${link && first ? `<p class="small muted">Ship to: ${esc(link.addr)}</p>` : ''}
+      <form method="post" action="/admin/screen/dropship/orders/${r.id}/ordered">
+        ${first ? `<label class="field"><span>Order number at the supplier</span><input name="supplier_order_id" maxlength="80" placeholder="#1001"></label>` : ''}
+        <label class="field"><span>Tracking code${first ? ' (when it has shipped)' : ''}</span><input name="tracking_code" maxlength="80"></label>
+        <label class="field"><span>Tracking link</span><input name="tracking_url" type="url" maxlength="500" placeholder="https://"></label>
+        <label class="field"><span>Carrier</span><input name="carrier" maxlength="60" placeholder="USPS"></label>
+        <button class="btn btn-sm">${first ? 'Save: ordered' : 'Save: shipped'}</button>
+      </form></details>`);
+  }
+  return out.join('');
+}
+
 function ordersScreen(req, res, n = '') {
   const rows = d().prepare('SELECT r.*, o.number FROM dropship_orders r JOIN orders o ON o.id = r.order_id ORDER BY r.id DESC LIMIT 300').all();
   const label = { manual: 'By hand', draft: 'Draft: confirm', confirmed: 'Placed', shipped: 'Shipped', failed: 'Failed' };
@@ -505,7 +566,7 @@ function ordersScreen(req, res, n = '') {
   ${rows.map((r) => { const lines = db.json.parse(r.lines, []), tr = db.json.parse(r.tracking, []); return `<tr><td><a href="#/orders/${r.order_id}">${esc(r.number)}</a></td><td>${esc((byId(r.provider) || {}).name || r.provider)}${r.supplier_order_id ? `<br><small class="muted">${esc(r.supplier_order_id)}</small>` : ''}</td>
     <td><span class="pill ${r.status === 'failed' ? 'pill-failed' : r.status === 'draft' ? 'pill-provisioning' : ''}">${esc(label[r.status] || r.status)}</span>${r.supplier_status ? `<br><small class="muted">${esc(r.supplier_status)}</small>` : ''}</td>
     <td>${lines.map((l) => `${l.qty}× ${esc(l.name)}`).join('<br>')}<br><small class="muted">${esc(r.message)}</small>${tr.map((t) => `<br><small>${esc(t.carrier)} ${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.code || 'track')}</a>` : esc(t.code)}</small>`).join('')}</td>
-    <td class="ds-actions">${['draft', 'manual', 'failed'].includes(r.status) ? `<form method="post" action="/admin/screen/dropship/orders/${r.id}/confirm"><button class="btn btn-sm btn-red">${r.status === 'draft' ? 'Confirm and pay' : 'Place and pay now'}</button></form>` : ''}${['manual', 'failed'].includes(r.status) ? `<form method="post" action="/admin/screen/dropship/orders/${r.id}/draft"><button class="btn btn-sm">Send as draft</button></form>` : ''}${r.supplier_order_id ? `<form method="post" action="/admin/screen/dropship/orders/${r.id}/refresh"><button class="btn btn-sm">Status</button></form>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">No dropshipped orders yet. When a customer pays for an imported product, its order to the supplier shows here.</p>'}
+    <td class="ds-actions">${actions(r)}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted">No dropshipped orders yet. When a customer pays for an imported product, its order to the supplier shows here.</p>'}
   </div></div>`, { title: 'Supplier orders' });
 }
 
@@ -608,6 +669,7 @@ module.exports = {
     api.get('/dropship/orders', need, (_req, res) => res.json({ orders: d().prepare('SELECT r.*, o.number FROM dropship_orders r JOIN orders o ON o.id = r.order_id ORDER BY r.id DESC LIMIT 300').all().map(rowOut) }));
     api.post('/dropship/orders/forward', need, wrap(async (req) => ({ results: await forward(+req.body.order_id, { provider: req.body.provider || null, mode: MODES[req.body.mode] ? req.body.mode : null }) })));
     api.post('/dropship/orders/:id/confirm', need, wrap(async (req) => ({ results: await confirm(+req.params.id) })));
+    api.post('/dropship/orders/:id/ordered', need, wrap(async (req) => ({ results: await markOrdered(+req.params.id, req.body || {}) })));
     api.post('/dropship/orders/:id/refresh', need, wrap(async (req) => { const row = d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(+req.params.id); if (!row) throw err(404, 'Not found'); return { order: rowOut(await refreshOrder(row)) }; }));
 
     // a paid shop order: send its dropshipped lines on
@@ -674,6 +736,7 @@ module.exports = {
         if (req.params.act === 'confirm') r = await confirm(row.id);
         else if (req.params.act === 'draft') r = await forward(row.order_id, { provider: row.provider, mode: 'draft' });
         else if (req.params.act === 'refresh') r = [await refreshOrder(row)];
+        else if (req.params.act === 'ordered') r = await markOrdered(row.id, req.body || {});
         else throw err(404, 'Unknown action');
         ordersScreen(req, res, (r && r[0] && r[0].message) || 'Done');
       } catch (e) { ordersScreen(req, res, e.message); }
