@@ -105,6 +105,21 @@ A platform appears here once it is connected under **Social media → Connection
 7. Choose **When**: **Now**, **At** a date and time (your site’s time zone), or **Keep as a draft**.
 8. Choose **Save**.
 
+### Starting from a practice question, a product, …
+
+Some modules of your site offer things to post, with pictures they make themselves: a practice question, a product, a blog post. They appear at the top of **New post** under **Start from**.
+
+1. Choose **New post**, then under **Start from** the kind of thing to post. **Write it yourself** is the usual empty post.
+2. Set the choices (for example the language or the category), search if you like, and page through the list.
+3. Choose **Use this** next to the one you want.
+4. The text is filled in from the module's template, with the question, the category and the link in it. Change it as you like.
+5. The pictures are made for you: upright (4:5) for Facebook, Instagram and most platforms, tall (9:16) for TikTok and stories. Each platform gets the ones that fit. Untick a picture to leave it out, or choose **Make the images again**. You can still add images from the media library.
+6. Tick the platforms and choose **When**, as for any post.
+
+The post remembers what it was made from: the list of posts shows it (for example “Practice questions: What does this sign mean?”). Pictures made for posts are removed after 30 days, unless a post that still waits or failed needs them.
+
+Another page of the module may have a button that opens the composer with its item already chosen.
+
 ### Characters and images
 
 Every platform has its own limits. The table under the text shows, per platform, how many characters the post has and how many are allowed, counted the way that platform posts it: with the link where it adds it to the text. X and Mastodon count every link as 23 characters.
@@ -149,6 +164,30 @@ Deleting a published post only removes it from this list. To remove it from a pl
 Under **Share blog posts automatically** you tick the platforms and write the text. `{title}` is the title of the blog post, `{url}` its address and `{excerpt}` its summary. The default is `{title} {url}`.
 
 From then on, every blog post you publish for the first time is posted on those platforms, with its cover photo. A blog post with a publish date in the future is shared on that date. Editing a published blog post does not share it again, and blog posts from before you switched this on are not shared. When the text is too long for a platform, the summary and then the title are shortened.
+
+## Automatic posting
+
+**Social media → Automatic** holds schedules that post on their own. Every post a schedule makes is a normal post under **Posts**, with its result per platform, and is tried again when a platform is busy.
+
+### Making a schedule
+
+1. Choose **New schedule** and give it a name.
+2. Under **What to post**, choose a module (such as practice questions): each time, it picks an item for you, usually the one posted longest ago. Or choose **The same text every time**, for example for “Opening hours this week”; then fill in the text, a link and images.
+3. With a module, set its choices (language, category, …). Leave **Text** empty to use the module's own text, or write your own with its words in braces, such as `{vraag}` or `{link}`.
+4. Tick the platforms under **Post on**.
+5. Under **When**, choose every so many hours, days, weeks or months, the time, and for weeks the day of the week, for months the day of the month. Times are in your site's time zone; summer and winter time are taken care of. The 31st means the last day in a shorter month.
+6. Choose **Save**.
+
+The list says each schedule in plain words, such as “Every Monday at 10:00 an item of “Practice questions” goes to Facebook and Instagram”, with the next time.
+
+### The next post, now, skip, off
+
+- **Preview and details** shows what the next post will be: the text and the pictures, without posting anything. **Choose another item** picks again.
+- **Post one now** posts one at once; the next planned one stays as it was.
+- **Skip the next one** leaves out the next planned post.
+- **Turn off** stops the schedule until you **Turn on** again. **Delete** removes it; the posts it made stay.
+
+When the server was off at a planned time, the schedule posts once when it is back, and then follows its times again. When nothing can be posted (no item matches the choices, or no platform is connected), the schedule says so under **Last time**.
 
 ## Feeds
 

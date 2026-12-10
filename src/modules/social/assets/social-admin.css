@@ -43,3 +43,35 @@
 .sp-when{display:grid;gap:.4rem}.sp-when label{display:flex;gap:.5rem;align-items:center}
 .sp-errs{margin:0;padding-left:1.2rem}
 fieldset.sp{border:0;padding:0;margin:0;display:grid;gap:.5rem}fieldset.sp legend{font-weight:600;padding:0;margin-bottom:.4rem}
+
+/* "Start from" in the composer (features/posts.js, sources.js) */
+.soc-admin [hidden]{display:none!important}
+.sp-start{max-width:52rem;margin-bottom:1rem}
+.sp-from{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+.sp-from a{padding:.35rem .85rem;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--ink);font-weight:600;font-size:.92rem}
+.sp-from a.on{background:var(--red);border-color:var(--red);color:#fff}
+.sp-filter{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-items:end}
+.sp-items{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.sp-items li{display:grid;grid-template-columns:3.5rem 1fr auto;gap:.7rem;align-items:center;padding:.4rem .5rem;border:1px solid var(--line);border-radius:9px}
+.sp-items img,.sp-noimg{width:3.5rem;height:3.5rem;object-fit:cover;border-radius:6px;background:var(--slab-2);display:block}
+.sp-items small{display:block;color:var(--muted)}
+.sp-pager{align-items:center;gap:.5rem}
+.sp-chosen{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.7rem 0 0}
+.sp-imgs.sp-feed img,.sa-pv img{aspect-ratio:4/5}
+.sp-imgs.sp-tall{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}.sp-imgs.sp-tall img{aspect-ratio:9/16}
+.sp-more summary{cursor:pointer;font-weight:600;margin-bottom:.5rem}
+.sp-src{display:inline-block;margin-top:.15rem}
+@media (max-width:640px){.sp-items li{grid-template-columns:3rem 1fr}.sp-items li .btn{grid-column:1/-1;justify-self:start}}
+
+/* Automatic (features/automatic.js) */
+.sa-card.off{opacity:.78}
+.sa-head{gap:.6rem;align-items:center;flex-wrap:wrap}
+.sa-sum{margin:.4rem 0 .2rem;font-size:1.02rem}
+.sa-what{display:grid;gap:.5rem}
+.sa-what label{display:flex;gap:.6rem;align-items:flex-start;border:1px solid var(--line);border-radius:9px;padding:.55rem .75rem;cursor:pointer}
+.sa-what label:has(input:checked){border-color:var(--red)}
+.sa-what small{display:block;color:var(--muted)}
+.sa-when{display:flex;flex-wrap:wrap;gap:.5rem .8rem;align-items:center}
+.sa-when label{display:flex;gap:.4rem;align-items:center}
+.sa-n{width:5rem}
+.sa-tpl{white-space:pre-wrap;background:var(--slab-2);border-radius:8px;padding:.6rem .8rem;margin:0;font-size:.88rem;font-family:inherit}

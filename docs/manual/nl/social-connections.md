@@ -137,7 +137,14 @@ Je hebt een Pinterest-bedrijfsaccount nodig. Maak een app op developers.pinteres
 
 ### TikTok
 
-Maak een app op developers.tiktok.com (gratis) met **Login Kit** en **Content Posting API**. Zet Direct Post aan en vraag `user.info.basic` en `video.publish` aan. Geef hem het redirect-adres en verifieer het domein van je site: TikTok neemt alleen foto’s van geverifieerde adressen. Tot TikTok de app heeft geaudit, kan hij alleen posten op een privéaccount, en zie alleen jij de berichten. Berichten zijn fotoberichten met minstens één afbeelding; video’s worden van hieruit niet geplaatst.
+Maak een app op developers.tiktok.com (gratis) met **Login Kit** en **Content Posting API**. Geef hem het redirect-adres en verifieer het domein van je site: TikTok neemt alleen foto’s van geverifieerde adressen.
+
+Kies **Hoe er geplaatst wordt**:
+
+- **Als concept naar TikTok sturen (je maakt het af in de app)**: vraag `user.info.basic` en `video.upload` aan. De foto’s komen in je TikTok-inbox; open de melding in de TikTok-app, voeg eventueel muziek toe en plaats het. Dit werkt al voordat TikTok je app heeft gecontroleerd. TikTok staat 5 wachtende concepten per dag toe.
+- **Meteen plaatsen**: zet Direct Post aan en vraag `user.info.basic` en `video.publish` aan. Tot TikTok de app heeft gecontroleerd, kan hij alleen plaatsen op een privéaccount, en zie alleen jij de berichten. Na de controle kies je wie ze ziet.
+
+Koppel opnieuw nadat je **Hoe er geplaatst wordt** hebt veranderd. Staat je inlog alleen concepten toe, dan gaan berichten als concept, ook bij **Meteen plaatsen**; de TikTok-pagina onder Verbindingen zegt dat dan. TikTok krijgt de staande (9:16) plaatjes van een bericht dat van een module gemaakt is. Berichten zijn fotoberichten met minstens één afbeelding; video’s worden van hieruit niet geplaatst.
 
 ### Telegram
 

@@ -137,7 +137,14 @@ You need a Pinterest business account. Make an app at developers.pinterest.com/a
 
 ### TikTok
 
-Make an app at developers.tiktok.com (free) with **Login Kit** and **Content Posting API**. Switch on Direct Post and ask for `user.info.basic` and `video.publish`. Give it the redirect address and verify your site’s domain: TikTok only takes photos from verified addresses. Until TikTok has audited the app, it can only post to a private account, and only you see the posts. Posts are photo posts with at least one image; videos are not posted from here.
+Make an app at developers.tiktok.com (free) with **Login Kit** and **Content Posting API**. Give it the redirect address and verify your site’s domain: TikTok only takes photos from verified addresses.
+
+Choose **How to post**:
+
+- **Send to TikTok as a draft (you finish it in the app)**: ask for `user.info.basic` and `video.upload`. The photos arrive in your TikTok inbox; open the notification in the TikTok app, add music if you like and post. This works before TikTok has audited your app. TikTok allows 5 waiting drafts a day.
+- **Post directly**: switch on Direct Post and ask for `user.info.basic` and `video.publish`. Until TikTok has audited the app, it can only post to a private account, and only you see the posts. After the audit you choose who sees them.
+
+After changing **How to post**, connect again. If your sign-in only allows drafts, posts go as drafts even with **Post directly**; the TikTok page under Connections says so. TikTok gets the tall (9:16) pictures of a post made from a module. Posts are photo posts with at least one image; videos are not posted from here.
 
 ### Telegram
 

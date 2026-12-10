@@ -329,6 +329,46 @@ const FEATURES = (() => {
 })();
 for (const f of FEATURES) Object.assign(blocks, f.blocks || {});
 
+// ---------------------------------------------------------------- for site modules (SOURCES.md)
+// ctx.modules.list().find((m) => m.id === 'social').api
+const feature = (id) => FEATURES.find((f) => f.id === id);
+const api = {
+  connections: {
+    // a platform's keys, sign-in and page from a module's older setup; only when that platform has nothing yet (never
+    // overwrites what was set up here). Stored the same way as the Connections screens do (encrypted). → true when imported
+    import(platform, { creds = {}, tokens = null, account = null } = {}) {
+      const def = connect.get(String(platform || ''));
+      if (!def) return false;
+      const st = connect.status(def.id);
+      if (st.signedIn && def.oauth) return false;
+      if (Object.values(st.stored).some(Boolean) || connect.tokens(def.id)) return false;
+      const values = {};
+      for (const f of def.fields) if (creds && creds[f.name] !== undefined && creds[f.name] !== null) values[f.name] = String(creds[f.name]);
+      if (!Object.keys(values).length && !tokens) return false;
+      connect.setCreds(def.id, values);
+      if (tokens && typeof tokens === 'object') connect.setTokens(def.id, tokens);
+      if (account && account.id) connect.setAccount(def.id, account);
+      return true;
+    },
+  },
+  schedules: {
+    // { name, active, platforms, every, interval, at_time, weekday, monthday, source, filters, caption, next_run_at } → id
+    create: (values) => feature('automatic').createSchedule(values || {}),
+  },
+  history: {
+    // { source, item, platform, url, externalId, at, text } → the post's id
+    record: (values) => feature('posts').recordHistory(values || {}),
+  },
+  // the admin address of the composer with this item chosen
+  composeUrl({ source, item, filters } = {}) {
+    const src = require('./sources').get(source);
+    const q = [['from', String(source || '')]];
+    if (item !== undefined && item !== null && item !== '') q.push(['item', String(item)]);
+    if (filters && typeof filters === 'object') q.push(...(src ? require('./sources').filterParams(src, { ...require('./sources').defaults(src), ...filters }) : Object.entries(filters).map(([k, v]) => ['f_' + k, String(v)])));
+    return `/admin#/s/social/posts/new?${q.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`;
+  },
+};
+
 module.exports = {
   id: 'social', name: 'Social media',
   description: 'The site’s social media pages (Settings → Social media), share buttons and social media links as blocks, the tags that give shared links a preview, and the connections with the platforms: videos, reviews, posts and feeds (Admin → Social media).',
@@ -336,7 +376,7 @@ module.exports = {
   admin: [{ id: 'social', label: 'Social media', icon: 'megaphone', perm: admin.PERM, order: 16, group: 'Content', screen: '/' }],
   migrations: FEATURES.flatMap((f) => f.migrations || []),
   assetsDir: require('path').join(__dirname, 'assets'),
-  adminAssets: { styles: ['social-admin.css'] },
+  adminAssets: { styles: ['social-admin.css'], scripts: ['social-admin.js'] },
   settingsPanels: [panel],
   blocks,
   setup(ctx) {
@@ -351,6 +391,6 @@ module.exports = {
     for (const f of FEATURES) if (typeof f.pageHead === 'function') { try { extra += f.pageHead(ctx) || ''; } catch (e) { console.error(`[social] ${f.id} pageHead: ${e.message}`); } }
     return `<link rel="stylesheet" href="${esc(require('../../core/assets').siteAsset('social.css'))}">` + extra;
   },
-  connect, adminUi: admin.ui, FEATURES,
+  connect, adminUi: admin.ui, FEATURES, api, sources: require('./sources'),
   NETWORKS, SHARE, SHARE_DEFAULT, shareNetworks, profilesWithIcons, shareButtons, seedProfiles, settings, profiles, profileUrl, xHandle, linksHtml, footerLinks, shareHtml, addMeta, panel,
 };

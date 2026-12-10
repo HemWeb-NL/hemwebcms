@@ -9,6 +9,8 @@
  *     docs: 'https://developers.facebook.com/apps',                 // where a site owner makes the app / the key
  *     help: 'Make an app at … add the product …',                   // a short how-to (English; Dutch via nl.json)
  *     fields: [{ name: 'app_id', label: 'App ID' }, { name: 'app_secret', label: 'App secret', secret: true }],
+ *                                                                   // a field with options: [[value, label]] is a choice
+ *                                                                   // (the first one until another is saved)
  *     optional: ['api_key'],                                        // fields that may stay empty
  *     oauth: {                                                      // only for platforms that sign in a user/page
  *       authorizeUrl({ creds, redirectUri, state, codeChallenge }) → url,
@@ -24,7 +26,10 @@
  *     async reviews?(conn) → [{ id, author, avatar?, rating (1-5|null), text, date (ISO), url?, reply? }],
  *     async feed?(conn, { limit }) → [{ id, text, url, image?, video?, date (ISO), likes?, comments? }],
  *     async publish?(conn, post) → { id, url },                     // post: { text, link?, image? (absolute URL), images?, title? }
- *     limits?: { text: 280, images: 4, needsImage: true, link: true },
+ *     statusNote?(conn) → '',                                       // a line about the connection as it is (connection page)
+ *     limits?: { text: 280, images: 4, needsImage: true, link: true, format?: 'tall' },   // format 'tall': 9:16 images
+ *                                                                   // from post sources (TikTok, stories); else 4:5
+ *     publish may answer { id, url, note }: note is what the site owner still has to do (shown with the post)
  *   }
  *
  * conn: { id, def, creds, tokens, account, http, saveTokens(tokens), settings }
@@ -116,6 +121,7 @@ function setCreds(id, values) {
     for (const f of def.fields) {
       if (values[f.name] === undefined) continue;
       const v = String(values[f.name] || '').trim().slice(0, f.max || 2000);
+      if (Array.isArray(f.options) && v && !f.options.some((o) => String(o[0]) === v)) continue;   // a choice: only one of its options
       if (f.secret) { if (v) c[f.name] = security.encrypt(v); else if (values[f.name + '__clear']) delete c[f.name]; }
       else if (v) c[f.name] = v; else delete c[f.name];
     }

@@ -9,8 +9,14 @@
 - `features/<part>.js`: a part of Admin → Social media with its blocks, tables, screens and background work:
   `{ id, label, order, summary, blocks, migrations, screens(router, ui), setup(ctx, { connect, admin }), pageHead(ctx) }`.
 - `media-cache.js`: pictures from the platforms kept on this site (`url(remote)` → `/social-img/<hash>`).
-- Dutch for every text is in src/i18n/nl.json; the manual is docs/manual/*/social-media.md and social-connections.md.
-- `assets/social-admin.css`: the styles of the admin screens (the admin's CSP allows no inline <style>).
+- `sources.js`, `schedule.js`, `features/automatic.js`: post sources of modules ("Start from …" in the composer) and
+  automatic posting; the contract is SOURCES.md. `api` on the module (connections.import, schedules.create,
+  history.record, composeUrl) is for site modules that move their own social media here.
+- Dutch for every text is in src/i18n/nl.json, for sources and automatic posting (for now) in i18n-sources.nl.json
+  (admin.js `ui.t` reads both, and a source's own `i18n.nl`); the manual is docs/manual/*/social-media.md and social-connections.md.
+- `assets/social-admin.css`: the styles of the admin screens (the admin's CSP allows no inline <style>);
+  `assets/social-admin.js`: small helps on them (live character count, fields that depend on a choice, confirmations),
+  which work without it too.
 - `meta.js`: what the Facebook and Instagram connectors share (the Graph API version, appsecret_proof, errors).
 
 Tests point a platform at a local mock with `HEMWEB_SOCIAL_<ID>_API` (each connector reads its own base address from

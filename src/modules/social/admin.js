@@ -99,6 +99,11 @@ function setup(router, { features: f = [] } = {}) {
         const stored = s.stored[f.name];
         const val = f.secret ? '' : (stored || '');
         const ph = f.secret ? (stored ? '•••••••• (stored; type a new one to replace it)' : (f.placeholder || '')) : (f.placeholder || '');
+        // a choice (options: [[value, label]]): the first one until something is stored
+        if (Array.isArray(f.options) && !f.secret) {
+          return `<label class="field"><span>${esc(f.label)}</span><select name="${esc(f.name)}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(val || f.options[0][0]) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+  ${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
+        }
         return `<label class="field"><span>${esc(f.label)}${opt ? ' <small>(optional)</small>' : ''}</span>
   <input type="${f.secret ? 'password' : 'text'}" name="${esc(f.name)}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="off"${f.secret ? ' data-secret' : ''}>
   ${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
@@ -113,6 +118,9 @@ function setup(router, { features: f = [] } = {}) {
   <div><button class="btn btn-red">Use this one</button></div></form>`;
         else if (!accounts) accounts = '<p class="muted">The sign-in has no pages or accounts to choose from.</p>';
       }
+      // what the connector says about the connection as it is (TikTok: drafts only with this sign-in)
+      let note = '';
+      if (typeof d.statusNote === 'function') { try { note = d.statusNote(connect.peek(d.id)) || ''; } catch { /* nothing to say */ } }
       const help = `<div class="soc-help">${d.help ? String(d.help).split(/\n+/).map((l) => `<p>${esc(l)}</p>`).join('') : ''}${d.docs ? `<p><a href="${esc(d.docs)}" target="_blank" rel="noopener">Open the developer site of ${esc(d.name)}</a></p>` : ''}
   ${d.oauth ? `<p>The address to give ${esc(d.name)} for signing in (redirect URI): <code>${esc(redirectUri(req, d.id))}</code></p>` : ''}</div>`;
       res.screen(page(req, 'connections', `
@@ -120,6 +128,7 @@ function setup(router, { features: f = [] } = {}) {
 <div class="card stack"><header class="row">${brandIcon(d.id)}<h2 style="margin:0">${esc(d.name)}</h2><span class="right">${chip(s)}</span></header>
   ${help}
   ${s.error ? `<p class="soc-msg err">${esc(s.error)}</p>` : ''}
+  ${note ? `<p class="soc-msg" role="status">${esc(note)}</p>` : ''}
   <form method="post" action="${BASE}/connections/${d.id}" class="soc-form">${fields}<div class="row"><button class="btn btn-red">Save</button></div></form>
   <div class="row">
     ${d.oauth ? (s.configured ? `<a class="btn btn-dark" href="${BASE}/connect/${d.id}" target="_blank" rel="opener">${s.signedIn ? 'Sign in again' : `Connect with ${esc(d.name)}`}</a>` : '<span class="muted small">Save the keys first, then connect.</span>') : ''}
@@ -204,6 +213,30 @@ function setup(router, { features: f = [] } = {}) {
 }
 
 // helpers for the screens of features
-const ui = { page, esc, BASE, PERM, uiLang, t: (req, s, ...a) => ui18n.t(uiLang(req), s, ...a), brandIcon, chip, origin, connect, icons };
+// t: Dutch from a post source's own i18n.nl (SOURCES.md), from ./i18n-sources.nl.json (the texts of sources and
+// automatic posting) and from src/i18n/nl.json
+// (a finished sentence with values, such as an error, is matched against the {} patterns)
+let extraNl = null;
+function extra() {
+  if (extraNl) return extraNl;
+  let dict = {};
+  try { dict = require('./i18n-sources.nl.json'); } catch { /* none */ }
+  const patterns = Object.keys(dict).filter((k) => k.includes('{}')).map((k) => [new RegExp('^' + k.split('{}').map((x) => x.replace(/[.*+?^$()|[\]\\]/g, '\\$&')).join('(.+?)') + '$', 's'), dict[k]]);
+  return (extraNl = { dict, patterns });
+}
+function t(req, s, ...a) {
+  const l = uiLang(req);
+  if (ui18n.norm(l) !== 'nl') return ui18n.t(l, s, ...a);
+  // the words of a module's post source (its own i18n.nl), then these screens' own, then nl.json
+  const own = require('./sources').dictionary('nl');
+  if (typeof own[s] === 'string') return a.reduce((o, v) => o.replace('{}', v), own[s]);
+  const { dict, patterns } = extra();
+  if (typeof dict[s] === 'string') return a.reduce((o, v) => o.replace('{}', v), dict[s]);
+  const out = ui18n.t(l, s, ...a);
+  if (out !== s || a.length) return out;
+  for (const [re, to] of patterns) { const m = re.exec(String(s)); if (m) return m.slice(1).reduce((o, v) => o.replace('{}', v), to); }
+  return ui18n.tr(l, s);
+}
+const ui = { page, esc, BASE, PERM, uiLang, t, brandIcon, chip, origin, connect, icons };
 
 module.exports = { setup, ui, PERM, BASE, redirectUri };

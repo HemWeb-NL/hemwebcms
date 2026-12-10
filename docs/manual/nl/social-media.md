@@ -105,6 +105,21 @@ Een platform verschijnt hier zodra het gekoppeld is onder **Sociale media → Ve
 7. Kies **Wanneer**: **Nu**, **Om** een datum en tijd (de tijdzone van je site), of **Als concept bewaren**.
 8. Kies **Opslaan**.
 
+### Beginnen met een oefenvraag, een product, …
+
+Sommige modules van je site bieden dingen om te plaatsen, met plaatjes die ze zelf maken: een oefenvraag, een product, een blogbericht. Je vindt ze bovenaan **Nieuw bericht**, bij **Beginnen met**.
+
+1. Kies **Nieuw bericht** en daarna bij **Beginnen met** wat je wilt plaatsen. **Zelf schrijven** is het gewone lege bericht.
+2. Stel de keuzes in (bijvoorbeeld de taal of de categorie), zoek als je wilt en blader door de lijst.
+3. Kies **Gebruik deze** naast degene die je wilt.
+4. De tekst wordt ingevuld uit het sjabloon van de module, met de vraag, de categorie en de link erin. Pas hem gerust aan.
+5. De plaatjes worden voor je gemaakt: rechtop (4:5) voor Facebook, Instagram en de meeste platforms, staand (9:16) voor TikTok en stories. Elk platform krijgt de plaatjes die passen. Vink een plaatje uit om het weg te laten, of kies **Maak de afbeeldingen opnieuw**. Je kunt nog steeds afbeeldingen uit de mediabibliotheek toevoegen.
+6. Vink de platforms aan en kies **Wanneer**, zoals bij elk bericht.
+
+Het bericht onthoudt waarvan het gemaakt is: de lijst met berichten laat het zien (bijvoorbeeld “Oefenvragen: Wat betekent dit bord?”). Plaatjes die voor berichten gemaakt zijn, worden na 30 dagen verwijderd, behalve als een bericht dat nog wacht of mislukt is ze nodig heeft.
+
+Een andere pagina van de module kan een knop hebben die het bericht opent met het item al gekozen.
+
 ### Tekens en afbeeldingen
 
 Elk platform heeft eigen grenzen. De tabel onder de tekst laat per platform zien hoeveel tekens het bericht heeft en hoeveel er mogen, geteld zoals dat platform het plaatst: met de link als het die aan de tekst toevoegt. X en Mastodon tellen elke link als 23 tekens.
@@ -149,6 +164,30 @@ Een geplaatst bericht verwijderen haalt het alleen uit deze lijst. Om het van ee
 Bij **Blogberichten vanzelf delen** vink je de platforms aan en schrijf je de tekst. `{title}` is de titel van het blogbericht, `{url}` het adres en `{excerpt}` de samenvatting. Standaard is het `{title} {url}`.
 
 Vanaf dan wordt elk blogbericht dat je voor het eerst publiceert, met zijn omslagfoto op die platforms geplaatst. Een blogbericht met een publicatiedatum in de toekomst wordt op die datum gedeeld. Een gepubliceerd blogbericht bewerken deelt het niet nog eens, en blogberichten van vóór het aanzetten worden niet gedeeld. Is de tekst te lang voor een platform, dan worden eerst de samenvatting en daarna de titel ingekort.
+
+## Automatisch plaatsen
+
+**Sociale media → Automatisch** bevat planningen die vanzelf plaatsen. Elk bericht van een planning is een gewoon bericht onder **Berichten**, met het resultaat per platform, en wordt opnieuw geprobeerd als een platform het druk heeft.
+
+### Een planning maken
+
+1. Kies **Nieuwe planning** en geef hem een naam.
+2. Kies bij **Wat er geplaatst wordt** een module (zoals oefenvragen): die kiest elke keer zelf iets, meestal wat het langst geleden geplaatst is. Of kies **Steeds dezelfde tekst**, bijvoorbeeld voor “Openingstijden deze week”; vul dan de tekst, een link en afbeeldingen in.
+3. Stel bij een module de keuzes in (taal, categorie, …). Laat **Tekst** leeg voor de eigen tekst van de module, of schrijf je eigen tekst met de woorden tussen accolades, zoals `{vraag}` of `{link}`.
+4. Vink de platforms aan bij **Plaatsen op**.
+5. Kies bij **Wanneer** om de hoeveel uur, dagen, weken of maanden, de tijd, en bij weken de dag van de week, bij maanden de dag van de maand. Tijden zijn in de tijdzone van je site; zomer- en wintertijd gaan vanzelf goed. De 31e is in een kortere maand de laatste dag.
+6. Kies **Opslaan**.
+
+De lijst zegt elke planning in gewone woorden, zoals “Elke maandag om 10:00 gaat een item uit ‘Oefenvragen’ naar Facebook en Instagram”, met de volgende keer erbij.
+
+### Het volgende bericht, nu, overslaan, uit
+
+- **Voorbeeld en details** laat zien wat het volgende bericht wordt: de tekst en de plaatjes, zonder iets te plaatsen. **Kies een ander item** kiest opnieuw.
+- **Plaats er nu een** plaatst er meteen een; de volgende geplande blijft zoals hij was.
+- **Sla de volgende over** laat het volgende geplande bericht vallen.
+- **Uitzetten** stopt de planning tot je hem weer **Aanzet**. **Verwijderen** haalt hem weg; de berichten die ermee geplaatst zijn, blijven staan.
+
+Stond de server uit op een geplande tijd, dan plaatst de planning één keer als hij er weer is en volgt daarna weer zijn tijden. Kan er niets geplaatst worden (geen item past bij de keuzes, of geen platform is gekoppeld), dan staat dat bij **Vorige keer**.
 
 ## Feeds
 
