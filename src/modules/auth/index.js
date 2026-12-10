@@ -19,6 +19,8 @@ const jwt = require('./jwt');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const MS_MULTI = ['common', 'organizations', 'consumers'];
+// the tenant of all personal Microsoft accounts (outlook.com, hotmail.com and other addresses confirmed with Microsoft)
+const MS_CONSUMERS = '9188040d-6c67-4c5b-b112-36a304b66dad';
 const env = (k) => process.env[k] || '';
 
 const PROVIDERS = {
@@ -35,7 +37,9 @@ const PROVIDERS = {
     // Multi-tenant discovery documents use a {tenantid} placeholder in the issuer
     issuer: (d) => (p) => p.iss === String(d.issuer).replace('{tenantid}', p.tid || ''),
     // Email claims from arbitrary tenants are not proof of ownership, see "nOAuth".
-    verified: (p, c) => p.xms_edov === true || p.xms_edov === 1 || !MS_MULTI.includes(c.tenant || 'common'),
+    // A personal account's address is its Microsoft sign-in name, confirmed by Microsoft (10 Dec 2026: as hemweb.nl and
+    // TheorieDelft trusted it); the issuer check above ties tid to the signed token.
+    verified: (p, c) => p.tid === MS_CONSUMERS || p.xms_edov === true || p.xms_edov === 1 || p.xms_edov === 'true' || !MS_MULTI.includes(c.tenant || 'common'),
     email: (p) => p.email || p.preferred_username || '',
     extra: { prompt: 'select_account' },
   },
@@ -96,15 +100,24 @@ const clientSecret = (id, c) => id === 'apple' ? appleClientSecret(c) : security
 // ---- pending OAuth states (single process, 10 minutes) ----
 const pending = new Map();
 // Other sign-ins that use the same providers and redirect addresses (the webshop's customer accounts):
-// registerPurpose('shop', { allowed(req) → bool, async finish({ req, res, provider, claims, email, verified, name, next }) })
+// registerPurpose('shop', { allowed(req) → bool, async finish({ req, res, provider, claims, email, verified, name, next }),
+//   fail(req, res, message, { provider, reason, next }) })
+// Optional (10 Dec 2026): label (its name under Admin → Sign-in providers), callbacks: { google: '/own/path' } (a site's
+// own redirect address, already registered at the provider; its route calls handleCallback(req, res, { purpose })),
+// changed(providers) (told when what it offers changes). fail's reason: cancelled, provider, state, off, or the code of
+// an error finish threw (err.code). Which providers a purpose offers: providersFor(purpose) (sites.js).
 const purposes = new Map();
 const registerPurpose = (name, handler) => purposes.set(name, handler);
+// which providers each sign-in offers, in which order (Admin → Sign-in providers, sites.js; 10 Dec 2026)
+const sites = require('./sites').create({ settings: () => settings(), PROVIDERS, purposes, publicBase });
+let callbackHandler = null;   // set in setup: the OIDC callback, also for sites' own redirect addresses
 setInterval(() => { const now = Date.now(); for (const [k, v] of pending) if (v.exp < now) pending.delete(k); }, 60e3).unref();
 
-function stateCookie(req, value, maxAge) {
+function stateCookie(req, value, maxAge, cookiePath = '/admin/auth') {
   const https = publicBase(req).startsWith('https');
   // Apple posts the callback cross-site (form_post); that needs SameSite=None, which needs Secure.
-  return `hw_oauth=${value}; Path=/admin/auth; HttpOnly; Max-Age=${maxAge}; ${https ? 'SameSite=None; Secure' : 'SameSite=Lax'}`;
+  // cookiePath: a site's own redirect address (registerPurpose callbacks), else the XMS's /admin/auth
+  return `hw_oauth=${value}; Path=${cookiePath}; HttpOnly; Max-Age=${maxAge}; ${https ? 'SameSite=None; Secure' : 'SameSite=Lax'}`;
 }
 
 // ---- account resolution ----
@@ -152,8 +165,17 @@ module.exports = {
   id: 'auth', name: 'Login providers', core: true,
   description: 'Sign in with Google, Microsoft, Apple or Firebase Authentication.',
   permissions: { 'auth.manage': 'Configure login providers and Firebase' },
-  admin: [{ id: 'login-providers', label: 'Login providers', icon: 'key', perm: 'auth.manage', order: 85 }],
+  admin: [{ id: 'login-providers', label: 'Login providers', icon: 'key', perm: 'auth.manage', order: 85 },
+    // which providers each sign-in offers (sites.js): a server-rendered screen
+    { id: 'sign-in-providers', label: 'Sign-in providers', icon: 'users', perm: 'auth.manage', order: 86, group: 'Admin', screen: '/sites' }],
   settings, resolveUser, PROVIDERS, registerPurpose,
+  // the sign-in buttons of a sign-in ('admin', 'shop', a site's purpose): [{ id, name, label, start }], in the order and
+  // with the providers set under Admin → Sign-in providers (10 Dec 2026)
+  providersFor: (purpose, req) => sites.providersFor(purpose, req),
+  // a site's own Google/Microsoft keys into Login providers, once (sites.js)
+  adoptKeys: (keys, opts) => sites.adoptKeys(keys, opts),
+  // the OIDC callback for a site's own redirect address (registerPurpose callbacks): its route calls this
+  handleCallback: (req, res, opts) => (callbackHandler ? callbackHandler(req, res, opts) : res.status(404).end()),
   // the providers that are switched on (for sign-in buttons elsewhere, such as the webshop)
   enabledProviders: () => Object.entries(settings().providers).filter(([, c]) => c.enabled && c.client_id).map(([id]) => ({ id, label: PROVIDERS[id].label })),
 
@@ -170,12 +192,14 @@ module.exports = {
     };
   },
 
-  setup({ app, api, live }) {
+  setup({ app, api, live, screens }) {
     live.registerForm('auth-settings', 'auth.manage');
+    if (screens) sites.screen(screens);
     // ----- public: what can the login page show? -----
     api.get('/auth/providers', (_req, res) => {
       const s = settings();
-      const buttons = Object.entries(s.providers).filter(([, c]) => c.enabled && c.client_id).map(([id]) => ({ id, label: PROVIDERS[id].label, via: 'oidc' }));
+      // the admin's own sign-in: the providers and order of Admin → Sign-in providers
+      const buttons = sites.providersFor('admin').map((p) => ({ id: p.id, label: p.label, via: 'oidc' }));
       let firebase = null;
       if (s.firebase.enabled && s.firebase.apiKey && s.firebase.projectId) {
         const { apiKey, authDomain, projectId, appId, messagingSenderId } = s.firebase;
@@ -196,6 +220,8 @@ module.exports = {
         if (!PROVIDERS[id] || !c?.enabled || !c.client_id) throw err(404, 'This login provider is not enabled');
         const purpose = req.query.for && purposes.has(String(req.query.for)) ? String(req.query.for) : null;
         if (purpose && !purposes.get(purpose).allowed(req)) throw err(404, 'This sign-in is not available');
+        // only a provider this sign-in offers (Admin → Sign-in providers; the admin's own sign-in and linking: 'admin')
+        if (!sites.offers(purpose || 'admin', id)) throw err(404, 'This login provider is not enabled');
         const next = purpose && /^\/(?!\/)[^\s]*$/.test(String(req.query.next || '')) ? String(req.query.next) : null;
         const linking = !purpose && req.query.link === '1';
         if (linking && !req.user) throw err(401, 'Sign in first to link an account');
@@ -203,44 +229,53 @@ module.exports = {
         const state = crypto.randomBytes(24).toString('base64url');
         const nonce = crypto.randomBytes(16).toString('base64url');
         const verifier = crypto.randomBytes(32).toString('base64url');
-        pending.set(state, { id, nonce, verifier, link: linking ? req.user.id : null, purpose, next, exp: Date.now() + 600e3 });
-        const p = new URLSearchParams({ client_id: c.client_id, redirect_uri: redirectUri(req, id), response_type: 'code', scope: PROVIDERS[id].scope, state, nonce, ...(PROVIDERS[id].extra || {}) });
+        // a site's own redirect address for this provider (registerPurpose callbacks), else the XMS's
+        const cb = purpose ? sites.callbackPath(purpose, id) : null;
+        const ru = cb ? publicBase(req) + cb : redirectUri(req, id);
+        pending.set(state, { id, nonce, verifier, link: linking ? req.user.id : null, purpose, next, cb, ru, exp: Date.now() + 600e3 });
+        const p = new URLSearchParams({ client_id: c.client_id, redirect_uri: ru, response_type: 'code', scope: PROVIDERS[id].scope, state, nonce, ...(PROVIDERS[id].extra || {}) });
         if (PROVIDERS[id].pkce) { p.set('code_challenge', crypto.createHash('sha256').update(verifier).digest('base64url')); p.set('code_challenge_method', 'S256'); }
         if (PROVIDERS[id].formPost) p.set('response_mode', 'form_post');
-        res.setHeader('Set-Cookie', stateCookie(req, state, 600));
+        res.setHeader('Set-Cookie', stateCookie(req, state, 600, cb || undefined));
         res.redirect(doc.authorization_endpoint + '?' + p);
       } catch (e) {
-        if (req.query.for && purposes.has(String(req.query.for))) return purposes.get(String(req.query.for)).fail(req, res, e.message);
+        if (req.query.for && purposes.has(String(req.query.for))) {
+          const next = /^\/(?!\/)[^\s]*$/.test(String(req.query.next || '')) ? String(req.query.next) : null;
+          return purposes.get(String(req.query.for)).fail(req, res, e.message, { provider: String(req.params.provider || ''), reason: e.status === 404 ? 'off' : 'other', next });
+        }
         finishPage(res, { ok: false, message: e.message });
       }
     });
 
     // ----- OIDC: callback (GET for Google/Microsoft, POST form_post for Apple) -----
-    app.all('/admin/auth/callback/:provider', express.urlencoded({ extended: false, limit: '20kb' }), async (req, res) => {
+    // opts.purpose: the sign-in whose own redirect address this is (handleCallback), for failures without a state
+    const callback = async (req, res, opts = {}) => {
       const q = { ...req.query, ...(req.body || {}) };
       let purposeFailed = null;
+      const failInfo = { provider: String(req.params.provider || ''), next: null };
       try {
         const id = req.params.provider;
         const st = pending.get(String(q.state || ''));
         pending.delete(String(q.state || ''));
-        if (st && st.purpose) purposeFailed = purposes.get(st.purpose);
-        if (q.error) throw err(400, `${PROVIDERS[id]?.label || 'Provider'}: ${q.error_description || q.error}`);
+        if (st && st.purpose) { purposeFailed = purposes.get(st.purpose); failInfo.next = st.next || null; }
+        if (q.error) throw Object.assign(err(400, `${PROVIDERS[id]?.label || 'Provider'}: ${q.error_description || q.error}`), { reason: q.error === 'access_denied' ? 'cancelled' : 'provider' });
         const cookie = security.parseCookies(req.headers.cookie).hw_oauth;
-        if (!st || st.id !== id || st.exp < Date.now() || cookie !== q.state) throw err(400, 'The sign-in request expired or was not started here. Please try again.');
-        res.setHeader('Set-Cookie', stateCookie(req, '', 0));
+        if (!st || st.id !== id || st.exp < Date.now() || cookie !== q.state) throw Object.assign(err(400, 'The sign-in request expired or was not started here. Please try again.'), { reason: 'state' });
+        res.setHeader('Set-Cookie', stateCookie(req, '', 0, st.cb || undefined));
         const c = settings().providers[id];
         const doc = await discover(id, c);
-        const body = new URLSearchParams({ grant_type: 'authorization_code', code: String(q.code || ''), redirect_uri: redirectUri(req, id), client_id: c.client_id, client_secret: clientSecret(id, c) });
+        const body = new URLSearchParams({ grant_type: 'authorization_code', code: String(q.code || ''), redirect_uri: st.ru || redirectUri(req, id), client_id: c.client_id, client_secret: clientSecret(id, c) });
         if (PROVIDERS[id].pkce) body.set('code_verifier', st.verifier);
         const tr = await fetch(doc.token_endpoint, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body, signal: AbortSignal.timeout(15000) });
         const tokens = await tr.json().catch(() => ({}));
-        if (!tr.ok || !tokens.id_token) throw err(400, `${PROVIDERS[id].label}: ${tokens.error_description || tokens.error || 'sign-in was refused'}`);
+        // the provider's error code (invalid_client: a wrong secret; invalid_grant; …) goes to a site's fail() as its reason
+        if (!tr.ok || !tokens.id_token) throw Object.assign(err(400, `${PROVIDERS[id].label}: ${tokens.error_description || tokens.error || 'sign-in was refused'}`), { reason: /^[a-z_]{2,40}$/.test(String(tokens.error || '')) ? tokens.error : 'token' });
         const issuer = PROVIDERS[id].issuer(doc);
         const claims = await jwt.verify(tokens.id_token, { keysUrl: doc.jwks_uri, issuer, audience: c.client_id, nonce: st.nonce });
         let name = claims.name || '';
         if (id === 'apple' && q.user) { try { const u = JSON.parse(q.user); name = [u.name?.firstName, u.name?.lastName].filter(Boolean).join(' '); } catch {} }
         if (st.purpose) {
-          res.setHeader('Set-Cookie', stateCookie(req, '', 0));
+          res.setHeader('Set-Cookie', stateCookie(req, '', 0, st.cb || undefined));
           return await purposes.get(st.purpose).finish({ req, res, provider: id, claims, email: (PROVIDERS[id].email || (p => p.email))(claims), verified: PROVIDERS[id].verified(claims, c), name, next: st.next });
         }
         const user = resolveUser({ provider: id, subject: claims.sub, email: (PROVIDERS[id].email || (p => p.email))(claims), verified: PROVIDERS[id].verified(claims, c), name }, st.link);
@@ -251,10 +286,15 @@ module.exports = {
       } catch (e) {
         console.warn('[auth] callback:', e.message);
         // a failed sign-in for the webshop goes back to the shop, not to the CMS
-        if (purposeFailed) return purposeFailed.fail(req, res, e.message);
+        if (!purposeFailed && opts && opts.purpose && purposes.has(opts.purpose)) purposeFailed = purposes.get(opts.purpose);
+        if (purposeFailed) return purposeFailed.fail(req, res, e.message, { ...failInfo, reason: e.reason || (/^[a-z_]{2,40}$/.test(String(e.code || '')) ? e.code : 'other') });
         finishPage(res, { ok: false, message: e.message });
       }
-    });
+    };
+    const urlencoded = express.urlencoded({ extended: false, limit: '20kb' });
+    app.all('/admin/auth/callback/:provider', urlencoded, (req, res) => callback(req, res));
+    // a site's own redirect address (registerPurpose callbacks) is answered by the same handler (module.handleCallback)
+    callbackHandler = (req, res, opts) => urlencoded(req, res, (e) => (e ? res.status(400).end() : callback(req, res, opts)));
 
     // ----- Firebase: the browser signs in with the Firebase SDK and posts the ID token -----
     api.post('/auth/firebase', async (req, res, next) => {
@@ -356,6 +396,7 @@ module.exports = {
           if (!anyOn || !linked) throw err(400, 'Before switching off password login, enable a provider and link it to your own account under My account');
         }
         db.setSetting('auth', next_);
+        sites.notify();   // sites that name their providers (TheorieDelft's privacy text)
         res.json({ settings: view(req) });
       } catch (e) { next(e); }
     });

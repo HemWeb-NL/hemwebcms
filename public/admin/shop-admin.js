@@ -123,7 +123,8 @@
         { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']], hint: 'Applies to every payment method.' },
         { type: 'html', html: '<h3 class="ss-h">Delivery</h3>' },
         { name: 'shipping', type: 'text', label: 'Shipping costs (€)' }, { name: 'free_from', type: 'text', label: 'Free shipping from (€, 0 = never)' },
-        { name: 'countries', type: 'text', label: 'We deliver to (country codes)', placeholder: 'NL, BE, DE', hint: 'Two-letter codes, separated by commas. The first is the default.' },
+        // the countries: a picker (country-picker.js) instead of typed codes (10 Dec 2026)
+        { type: 'html', html: '<div class="field cp-field"><span>' + esc(App.t('We deliver to')) + '</span><div data-country-picker></div></div>' },
         { name: 'pickup', type: 'checkbox', label: 'Customers can pick up their order' },
         { name: 'pickup_label', type: 'text', label: 'Name of the pick-up option', placeholder: 'Pick up at our shop', when: { field: 'pickup', is: ['true'] } },
         { name: 'pickup_address', type: 'text', label: 'Pick-up address', when: { field: 'pickup', is: ['true'] } },
@@ -143,8 +144,13 @@
         { name: 'order_prefix', type: 'text', label: 'Order number prefix' }, { name: 'description', type: 'text', label: 'Payment description', hint: '{number} is replaced by the order number.' },
       ];
       var values = { checkout_enabled: s.checkout_enabled, mode: s.mode, public_url: s.public_url, shipping: eur(s.shipping_cents), free_from: eur(s.free_shipping_from_cents), order_prefix: s.order_prefix, description: s.description,
-        terms_url: s.terms_url, countries: s.countries, pickup: !!s.pickup, address_provider: s.address_provider || '', address_key: '', pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false };
-      var ready = App.liveFields('form:shop-settings', $('#ss-form', c), fields, values, { avatars: '#ss-people' }).then(function (f) {
+        terms_url: s.terms_url, countries: s.countries, country_default: s.country_default || '', pickup: !!s.pickup, address_provider: s.address_provider || '', address_key: '', pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false };
+      var cp = { value: s.countries, home: s.country_default || '' }, picker = null, form = null;
+      var cpChanged = function (st) { if (form) { form.live.set(['countries'], st.value).catch(function () {}); form.live.set(['country_default'], st.home || '').catch(function () {}); } };
+      var ready = App.liveFields('form:shop-settings', $('#ss-form', c), fields, values, { avatars: '#ss-people',
+        drawn: function (inner) { var host = $('[data-country-picker]', inner); if (host && App.countryPicker) picker = App.countryPicker(host, cp, cpChanged); },
+        change: function (st, op) { if (picker && st && (!op || ['countries', 'country_default'].indexOf((op.path || [])[0]) >= 0)) picker.set(st.countries, st.country_default); } }).then(function (f) {
+        form = f;
         var at = $('[data-address-test]', c);
         if (at) at.addEventListener('click', function (e) {
           var out = $('[data-address-result]', c);
@@ -154,7 +160,7 @@
         $('[data-save]').addEventListener('click', function (e) {
           var v = f.data();
           App.busy(e.currentTarget, App.api('PUT', '/shop/settings', { checkout_enabled: v.checkout_enabled, mode: v.mode, public_url: v.public_url, shipping_cents: cents(v.shipping), free_shipping_from_cents: cents(v.free_from), order_prefix: v.order_prefix, description: v.description,
-            terms_url: v.terms_url, countries: v.countries, pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
+            terms_url: v.terms_url, countries: cp.value, country_default: cp.home || '', pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
             .then(function (res) { f.saved(values = v); s = res.settings; drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
         });
       });

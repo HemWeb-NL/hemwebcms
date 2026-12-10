@@ -48,3 +48,7 @@ Choose **New role**, or click a role to change it: tick the permissions per part
 ## The security log
 
 The **Security log** tab under **Users** lists sign-ins, failed attempts, rejected sessions, blocked requests, API keys made and revoked, and other security events, with the time, IP address and browser.
+
+## Known devices
+
+The **Devices** tab under **Users** lists, per user, the browsers they signed in from: the device, the IP address, when it was added and when it was last used. **Forget** removes one: when the new-device check is on, the next sign-in from it needs the link in an email again (see [Signing in from a new device](security.md#signing-in-from-a-new-device)).

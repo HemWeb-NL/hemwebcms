@@ -10,10 +10,10 @@ const ICON = {
 };
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
 
+// the country select: names in the site's language, sorted, the shop's own country (the first code) on top (10 Dec 2026)
 function countryOptions(codes, lang, current) {
-  let names = null;
-  try { names = new Intl.DisplayNames([lang === 'nl' ? 'nl' : 'en'], { type: 'region' }); } catch { /* old runtime */ }
-  return codes.map((c) => `<option value="${c}"${c === current ? ' selected' : ''}>${names ? names.of(c) : c}</option>`).join('');
+  const world = require('./countries');
+  return world.sorted(codes, lang, codes[0]).map((c) => `<option value="${c}"${c === current ? ' selected' : ''}>${world.name(c, lang).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`).join('');
 }
 const socialButtons = (social, T, h, next) => social.length ? `<div class="acct-social">${social.map((p) => `<a class="btn btn-social is-${h.esc(p.id)}" href="/account/auth/${h.esc(p.id)}?next=${encodeURIComponent(next)}">${ICON[p.id] || ''}<span>${T('Continue with {}', p.label)}</span></a>`).join('')}</div><p class="acct-or"><span>${T('or')}</span></p>` : '';
 
@@ -59,7 +59,9 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     ordering, ahead, min_age: s.min_age || 0, phone_required: !!s.phone_required, lookup: !!s.address_lookup, areas_only: !!s.areas_only,
     // the address form per country (./address-formats.js) and the address suggestions (./address-lookup.js)
     address: { suggest: s.address_provider || '', by: s.address_provider ? (require('./address-lookup').get(s.address_provider) || {}).name || '' : '',
-      formats: Object.fromEntries(Object.entries(require('./address-formats').formats(countries)).map(([cc, f]) => [cc, { ...f, labels: Object.fromEntries(Object.entries(f.labels).map(([k, v]) => [k, T(v)])) }])) },
+      // compact (10 Dec 2026): per country only the labels that differ from `labels`, one autocomplete map; shop.js merges
+      ...(() => { const AF = require('./address-formats'); return { labels: AF.localize({ labels: AF.labels() }, T).labels, autocomplete: AF.AUTOCOMPLETE,
+        formats: Object.fromEntries(countries.map((cc) => [cc, AF.localize(AF.compact(cc), T)])) }; })() },
   };
   const lookup = cfg.lookup;
   const maxBirth = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - (cfg.min_age || 0)); return d.toISOString().slice(0, 10); })();
@@ -196,7 +198,8 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
   const ok = ['paid', 'processing', 'shipped', 'completed'].includes(o.status);
   const steps = ['pending_payment', 'paid', 'processing', 'shipped', 'completed'];
   const at = steps.indexOf(o.status);
-  const track = at >= 0 && o.delivery !== 'pickup' ? `<ol class="order-track">${[['paid', 'Paid'], ['processing', 'Being prepared'], ['shipped', 'Shipped'], ['completed', 'Delivered']].map(([k, l]) => `<li class="${steps.indexOf(k) <= at ? 'is-done' : ''}${k === o.status ? ' is-now' : ''}"><span></span>${T(l)}</li>`).join('')}</ol>` : '';
+  // a site module's payment (delivery 'none'): nothing is shipped
+  const track = at >= 0 && !['pickup', 'none'].includes(o.delivery) ? `<ol class="order-track">${[['paid', 'Paid'], ['processing', 'Being prepared'], ['shipped', 'Shipped'], ['completed', 'Delivered']].map(([k, l]) => `<li class="${steps.indexOf(k) <= at ? 'is-done' : ''}${k === o.status ? ' is-now' : ''}"><span></span>${T(l)}</li>`).join('')}</ol>` : '';
   return `<section class="page-head"><div class="wrap"><p class="eyebrow">${T('Order')} ${h.esc(o.number)}</p><h1>${h.esc(title)}</h1></div></section>
 <section class="sec"><div class="wrap wrap-narrow" data-order="${h.esc(o.token)}" data-status="${h.esc(o.status)}" ${ok || bank || payView ? 'data-clear-cart' : ''}>
   <p class="lead">${h.esc(bank ? T('Thank you for your order. Transfer the amount below and we will send your order as soon as the payment is in.') : text)}</p>
@@ -217,7 +220,7 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
   <div class="card order-summary">
     ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${h.money(l.total_cents, o.currency)}</span></div>`).join('')}
     ${o.deposit_cents ? `<div class="line"><span>${T('Deposit')}</span><span>${h.money(o.deposit_cents, o.currency)}</span></div>` : ''}
-    <div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>
+    ${o.delivery === 'none' ? '' : `<div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>`}
     ${o.payment_fee_cents ? `<div class="line"><span>${T('Payment costs')}</span><span>${h.money(o.payment_fee_cents, o.currency)}</span></div>` : ''}
     <div class="line total"><span>${T('Total')}</span><span><span${(o.currency || 'EUR') === 'EUR' ? ` data-cents="${o.total_cents}"` : ''}>${h.money(o.total_cents, o.currency)}</span></span></div>
     ${o.refunded_cents ? `<div class="line"><span>${T('Refunded')}</span><span>− ${h.money(o.refunded_cents, o.currency)}</span></div>` : ''}
@@ -357,7 +360,7 @@ function reset({ T, h, token }) {
 const STATUS = { pending_payment: 'Waiting for payment', paid: 'Paid', processing: 'Being prepared', shipped: 'Shipped', completed: 'Completed', canceled: 'Cancelled', expired: 'Expired', failed: 'Failed', refunded: 'Refunded' };
 function account({ data, T, h, s, countries, lang }) {
   const c = data.customer;
-  const social = require('../auth').enabledProviders();
+  const social = require('../auth').providersFor('shop');
   const linked = new Set(data.providers.map((p) => p.provider));
   const date = (x) => { try { return new Date(String(x).replace(' ', 'T') + 'Z').toLocaleDateString(lang === 'nl' ? 'nl-NL' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); } catch { return x; } };
   const addr = (a, i) => `<li class="acct-addr"><div>${a.name ? `<b>${h.esc(a.name)}</b><br>` : ''}${h.esc(a.street)}<br>${h.esc(a.postal_code)} ${h.esc(a.city)}<br>${h.esc(a.country)}</div><button type="button" class="linklike" data-remove-address="${i}">${T('Remove')}</button></li>`;

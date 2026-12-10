@@ -332,6 +332,8 @@
   }
   function route() {
     var r = parseHash();
+    // the link in the e-mail about a sign-in from a new device: signed in (e.g. on a phone) or not
+    if (r.name === 'device' && r.query.token) return showDevice(r.query.token, r.query.deny === '1');
     if (!App.user) { runLeave(); return r.name === 'reset' && r.query.token ? showReset(r.query.token) : showLogin(r.query.error); }
     if (r.name === 'login' || r.name === 'reset') return App.go('#/');
     // the admin's start (#/): a module's start screen when the site has one (module.adminHome), else the dashboard
@@ -584,7 +586,7 @@
       (message ? '<p class="unsaved-note" style="margin-bottom:1rem">' + esc(message) + '</p>' : '') +
       '<div id="providers"></div><form class="form" id="login-form" hidden><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="username" required></label>' +
       '<label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>' +
-      '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="login-err"></p><button class="btn btn-red" style="min-height:2.8rem">Sign in</button>' +
+      '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="login-err"></p><button type="submit" class="btn btn-red" style="min-height:2.8rem">Sign in</button>' +
       '<p class="small" style="margin:0"><a href="#" id="forgot">Forgot your password?</a></p></form></div></div>';
     if (location.hash.indexOf('#/login') === 0) history.replaceState(null, '', '#/');
     Promise.all([App.api('GET', '/auth/providers', undefined, { quiet: true }), App.api('GET', '/auth/params', undefined, { quiet: true })]).then(function (r) {
@@ -643,12 +645,12 @@
           }).then(function (r) {
             var accounts = {}; r.slice(1).forEach(function (x) { accounts[x[0]] = x[1]; });
             return App.api('POST', '/auth/login', { email: who, hash: r[0], accounts: accounts, captcha: cap }, { quiet: true });
-          }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
+          }).then(signedIn).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
           return;
         }
         App.busy(btn, HemwebHash(fd.get('password'), params).then(function (hash) {
           return App.api('POST', '/auth/login', { email: fd.get('email'), hash: hash, captcha: cap }, { quiet: true });
-        }).then(start).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
+        }).then(signedIn).catch(function (x) { err.textContent = x.message; err.hidden = false; }));
       });
     });
   }
@@ -676,6 +678,73 @@
           var em = $('input[name=email]'); if (em && r.email) em.value = r.email;
         }).catch(function (x) { fail(x.message); }));
     });
+  }
+
+  // ---------- signing in from a new device (10 Dec 2026, src/modules/users/devices.js) ----------
+  // a browser this account has not signed in from before: the server e-mailed a "Continue signing in" button; this
+  // page waits for it and continues by itself (the button may be clicked here or on another device, such as a phone)
+  function signedIn(r) { return r && r.device_check ? waitForDevice(r) : start(); }
+  function loginCard(sub, body) {
+    $('#app').innerHTML = '<div class="login"><div class="login-card"><div class="login-brand"><img src="/admin/assets/logo.svg" alt=""><div><strong>HemWeb CMS</strong><span>' + esc(App.t(sub)) + '</span></div></div>' + body + '</div></div>';
+  }
+  function waitForDevice(r) {
+    runLeave();
+    loginCard('Check your e-mail', '<div class="stack"><p style="margin:0">' + esc(App.t('You are signing in from a device that was not used for this account before. We sent an e-mail to {}: click "Continue signing in" in it.', r.email)) + '</p>' +
+      '<p class="small muted" style="margin:0">' + esc(App.t('You can open the e-mail on this device or on another one, such as your phone: this page continues by itself. The link works for {} minutes.', r.minutes || 15)) + '</p>' +
+      '<p class="small" id="dev-wait" role="status" aria-live="polite" style="margin:0">' + esc(App.t('Waiting for your confirmation…')) + '</p><a class="btn" href="#/" id="dev-cancel">' + esc(App.t('Cancel')) + '</a></div>');
+    var stop = false, timer = null;
+    var end = function () { stop = true; clearTimeout(timer); };
+    App.onLeave(end);
+    $('#dev-cancel').addEventListener('click', function (e) { e.preventDefault(); end(); showLogin(); });
+    var poll = function () {
+      if (stop) return;
+      App.api('POST', '/auth/device/wait', {}, { quiet: true }).then(function (x) {
+        if (stop) return;
+        if (x.ok) { end(); history.replaceState(null, '', '#/'); return start(); }
+        timer = setTimeout(poll, 3000);
+      }).catch(function (e) {
+        if (stop) return;
+        // a hiccup (offline, a restart, too many requests): keep waiting a little slower
+        if (!e.status || e.status === 429 || e.status >= 500) { timer = setTimeout(poll, 8000); return; }
+        end(); showLogin(e.message);
+      });
+    };
+    timer = setTimeout(poll, 2500);
+  }
+  // the page the e-mail's button opens (#/device?token=…): nothing happens before a click, so a mail scanner that opens
+  // the link signs nobody in. Confirmed in the browser that asked: signed in right here; elsewhere: that browser continues.
+  function showDevice(token, deny) {
+    runLeave();
+    var app = $('#app');
+    var home = function (label) { return '<a class="btn" href="#/" data-home>' + esc(App.t(label || (App.user ? 'Go to the CMS' : 'Go to sign in'))) + '</a>'; };
+    var bindHome = function () { $$('[data-home]', app).forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); history.replaceState(null, '', '#/'); if (App.user) route(); else showLogin(); }); }); };
+    var done = function (sub, html) { loginCard(sub, '<div class="stack">' + html + '</div>'); bindHome(); };
+    loginCard('Sign-in from a new device', '<p class="muted">' + esc(App.t('Loading…')) + '</p>');
+    return App.api('POST', '/auth/device/info', { token: token }, { quiet: true }).then(function (x) {
+      if (x.status !== 'pending') {
+        return done('Sign-in from a new device', '<p style="margin:0">' + esc(App.t(x.status === 'denied' ? 'This sign-in was blocked.' : x.status === 'expired' ? 'This link has expired. Sign in again to get a new e-mail.' : 'This link was already used.')) + '</p>' + home());
+      }
+      var facts = '<p class="small" style="margin:0"><b>' + esc(App.t('Device')) + ':</b> ' + esc(x.device) + '<br><b>' + esc(App.t('Where')) + ':</b> ' + esc(x.place || '–') + ' (IP ' + esc(x.ip) + ')<br><b>' + esc(App.t('When')) + ':</b> ' + esc(App.date(x.time)) + '</p>';
+      var ok = '<button type="button" class="btn ' + (deny ? '' : 'btn-red') + '" style="min-height:2.8rem" data-ok>' + esc(App.t(deny ? 'It was me: continue signing in' : 'Continue signing in')) + '</button>';
+      var no = '<button type="button" class="btn ' + (deny ? 'btn-red' : '') + '" style="min-height:2.8rem" data-no>' + esc(App.t(deny ? 'Block this sign-in' : 'This wasn’t me')) + '</button>';
+      loginCard('Sign-in from a new device', '<div class="stack"><p style="margin:0">' + esc(App.t('Someone is signing in as {} from a device that was not used for this account before:', x.email)) + '</p>' + facts +
+        '<p class="small muted" style="margin:0">' + esc(App.t(x.same_browser ? 'This is the browser that asked: you are signed in here right away.' : 'Was this you? Then continue: the device that asked signs in by itself.')) + '</p>' +
+        '<p class="form-error" style="color:var(--red-text);margin:0" hidden id="dev-err"></p>' + (deny ? no + ok : ok + no) + '</div></div>');
+      var fail = function (e) { var er = $('#dev-err', app); if (er) { er.textContent = e.message; er.hidden = false; } };
+      $('[data-ok]', app).addEventListener('click', function (e) {
+        App.busy(e.currentTarget, App.api('POST', '/auth/device/approve', { token: token }, { quiet: true }).then(function (y) {
+          if (y.signed_in) { history.replaceState(null, '', '#/'); return start(); }
+          done('Sign-in confirmed', '<p style="margin:0">' + esc(App.t('Thank you. The device that asked is signing in now; you can close this page.')) + '</p>' + (App.user ? home() : ''));
+        }).catch(fail));
+      });
+      $('[data-no]', app).addEventListener('click', function (e) {
+        App.busy(e.currentTarget, App.api('POST', '/auth/device/deny', { token: token }, { quiet: true }).then(function () {
+          done('Sign-in blocked', '<p style="margin:0">' + esc(App.t('The sign-in was blocked. Someone who knows your password tried to sign in: choose a new password now.')) + '</p>' +
+            (App.user ? '<a class="btn btn-red" href="#/account">' + esc(App.t('Change my password')) + '</a>'
+              : '<p class="small muted" style="margin:0">' + esc(App.t('Use "Forgot your password?" on the sign-in screen to choose a new one.')) + '</p>' + home('Go to sign in')));
+        }).catch(fail));
+      });
+    }).catch(function (e) { done('Sign-in from a new device', '<p style="margin:0">' + esc(e.message) + '</p>' + home()); });
   }
 
   var loadedAssets = {};
@@ -873,6 +942,8 @@
       var r = parseHash(), q = r.query;
       // the link from a password-reset mail: the form for a new password, not the sign-in form
       if (r.name === 'reset' && q.token) return showReset(q.token);
+      // the link from a "sign-in from a new device" mail (10 Dec 2026)
+      if (r.name === 'device' && q.token) return showDevice(q.token, q.deny === '1');
       // a brand-new installation shows the setup wizard instead of the sign-in form
       App.api('GET', '/setup/status', undefined, { quiet: true }).then(function (st) {
         if (st.needed && App.showSetup) App.showSetup(st); else showLogin(q.error);

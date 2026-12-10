@@ -13,6 +13,31 @@ Each has a test environment and a **Test** button. Then, from a paid order, choo
 
 You also set the countries you deliver to, the shipping prices and the amount from which shipping is free.
 
+## Countries and addresses
+
+Under **Shop settings → We deliver to** you choose the countries the checkout offers: tick **Every country in the world**, or pick them from the list. Search a country by name, choose a whole part of the world (Europe, Asia …) or a group (European Union, European Economic Area, Benelux) with one click, and use **Select all** and **Select none** (on the countries found, when you searched). The chosen countries are listed by name; remove one with ×. **Your own country** comes first in the country select at checkout; the other countries follow sorted by their name in the site’s language.
+
+The address form follows the country the customer chooses: its fields in the country’s order and with its names (*ZIP code* and *State* in the United States, *Postcode* in the United Kingdom, *Eircode* in Ireland, *CEP* in Brazil, *Prefecture* in Japan), the required fields, a list of states or provinces where an address needs one, and the postal code with an example and a check of its pattern. Countries without postal codes (Hong Kong, the United Arab Emirates, Ghana …) get no postal code field. The checkout checks every address the same way on the server.
+
+### Address fields in other forms
+
+Other forms on a site (an order or contact form, a site such as hemweb.nl or TheorieDelft) can use the same formats:
+
+- **In the browser**: load `/shop-assets/address.js` and mark the form:
+
+  ```html
+  <script src="/shop-assets/address.js" defer></script>
+  <form data-hw-address data-countries="NL,BE,DE" data-lang="nl">
+    <select name="country"></select>
+    <div data-hw-address-fields></div>
+    …
+  </form>
+  ```
+
+  The script fills the country select (when it is empty), draws the address fields of the chosen country, checks them before the form is sent and fills the hidden fields `street` and `address2`. The server gets `street`, `address2`, `district`, `city`, `region`, `postal_code` and `country` (and `street_name`, `house_number`, `house_addition` where the house number is a field of its own). `data-countries` takes ISO codes, `*` for every country, or nothing for the shop’s countries. In code: `HemwebAddress.mount(form, { countries, lang, country, formats, prefix })`.
+- **The data**: `GET /shop-api/countries?lang=nl` (the shop’s countries; `&all=1`: every country, with parts of the world and groups) and `GET /shop-api/address-formats?country=FR` (or `FR,DE`, or `*`; without: the shop’s countries), with the labels in `lang`.
+- **Without the shop module** (TheorieDelft): give the formats to the page yourself, from the CMS’s `src/modules/shop/address-formats.js` (`format(cc)`, `localize(format, T)`, `compose(cc, fields)` to check what was sent) and `src/modules/shop/countries.js` (`list(lang)`, `name(cc, lang)`), as `window.HEMWEB_ADDRESS_FORMATS = { CC: format }` or a `data-formats` attribute; `/shop-assets/address.js` is served on every CMS site.
+
 ## Delivering yourself
 
 For shops that deliver themselves, such as a drinks shop or a restaurant, see **Delivery & opening hours**:

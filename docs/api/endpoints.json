@@ -2552,6 +2552,40 @@
    "query": [],
    "body": []
   },
+  "POST /auth/device/approve": {
+   "module": "users",
+   "en": "Signing in from a new device: confirm the sign-in with the `token` from the e-mail. In the browser that asked it signs in right away (`signed_in`, `csrf`); elsewhere the waiting browser continues.",
+   "nl": "Inloggen vanaf een nieuw apparaat: de inlog bevestigen met het `token` uit de e-mail. In de browser die erom vroeg is meteen ingelogd (`signed_in`, `csrf`); elders gaat de wachtende browser zelf verder.",
+   "query": [],
+   "body": [
+    "token"
+   ]
+  },
+  "POST /auth/device/deny": {
+   "module": "users",
+   "en": "Signing in from a new device: “this wasn’t me”. Blocks the sign-in of the `token` (and ends its session if it already went through), and new attempts from that network for an hour.",
+   "nl": "Inloggen vanaf een nieuw apparaat: ‘dit was ik niet’. Blokkeert de inlog van het `token` (en beëindigt de sessie als die al gelukt was), en nieuwe pogingen vanaf dat netwerk een uur lang.",
+   "query": [],
+   "body": [
+    "token"
+   ]
+  },
+  "POST /auth/device/info": {
+   "module": "users",
+   "en": "Signing in from a new device: what is asking with this `token` (device, IP address, place, time, status). Changes nothing.",
+   "nl": "Inloggen vanaf een nieuw apparaat: wat er met dit `token` vraagt (apparaat, IP-adres, plaats, tijd, status). Verandert niets.",
+   "query": [],
+   "body": [
+    "token"
+   ]
+  },
+  "POST /auth/device/wait": {
+   "module": "users",
+   "en": "Signing in from a new device: the waiting browser asks whether the e-mail’s button was clicked. Answers `waiting`, or signs in (`ok`, `csrf`).",
+   "nl": "Inloggen vanaf een nieuw apparaat: de wachtende browser vraagt of op de knop in de e-mail is geklikt. Antwoordt `waiting`, of logt in (`ok`, `csrf`).",
+   "query": [],
+   "body": []
+  },
   "POST /auth/forgot": {
    "module": "users",
    "en": "Send a password reset link to an email address (the answer is the same whether the address exists or not).",
@@ -2572,8 +2606,8 @@
   },
   "POST /auth/login": {
    "module": "users",
-   "en": "Sign in with an email address and the password hashed with the parameters of /auth/params. Answers with the user and the CSRF token, and sets the session cookie.",
-   "nl": "Inloggen met een e-mailadres en het wachtwoord, gehasht met de parameters van /auth/params. Geeft de gebruiker en het CSRF-token terug en zet de sessiecookie.",
+   "en": "Sign in with an email address and the password hashed with the parameters of /auth/params. Answers with the user and the CSRF token, and sets the session cookie. From a device this account has not used before (when the new-device check is on) it answers 202 `device_check` instead: the sign-in completes through the button in an e-mail (see /auth/device/wait).",
+   "nl": "Inloggen met een e-mailadres en het wachtwoord, gehasht met de parameters van /auth/params. Geeft de gebruiker en het CSRF-token terug en zet de sessiecookie. Vanaf een apparaat dat voor dit account nog niet is gebruikt (als de controle op nieuwe apparaten aan staat) antwoordt het in plaats daarvan 202 `device_check`: de inlog gaat verder via de knop in een e-mail (zie /auth/device/wait).",
    "query": [],
    "body": [
     "accounts",
@@ -2732,6 +2766,20 @@
    "module": "users",
    "en": "Sign a user out everywhere.",
    "nl": "Een gebruiker overal uitloggen.",
+   "query": [],
+   "body": []
+  },
+  "GET /users/devices": {
+   "module": "users",
+   "en": "The known devices of every user (browsers they signed in from) and whether the new-device check is on.",
+   "nl": "De bekende apparaten van elke gebruiker (browsers waarmee is ingelogd) en of de controle op nieuwe apparaten aan staat.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /users/devices/:id": {
+   "module": "users",
+   "en": "Forget a known device: its next sign-in needs the e-mail again.",
+   "nl": "Een bekend apparaat vergeten: de volgende keer inloggen ermee vraagt weer om de e-mail.",
    "query": [],
    "body": []
   },

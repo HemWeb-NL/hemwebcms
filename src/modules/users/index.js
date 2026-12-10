@@ -4,6 +4,7 @@ const db = require('../../core/db');
 const captcha = require('../../core/captcha');   // Integrations → Captcha: "Signing in to the CMS" (1.15.1)
 const security = require('../../core/security');
 const rbac = require('../../core/rbac');
+const devices = require('./devices');   // signing in from a new device: confirmed by e-mail (10 Dec 2026)
 
 const auth = () => require('../auth');
 const publicUser = (u) => u && ({ id: u.id, email: u.email, name: u.name, role_id: u.role_id, role: u.role_name, active: !!u.active, last_login: u.last_login, created_at: u.created_at });
@@ -19,7 +20,10 @@ module.exports = {
   id: 'users', name: 'Users & roles', core: true,
   description: 'Sign-in, user accounts and role based access control.',
   permissions: { 'users.manage': 'Manage users', 'roles.manage': 'Manage roles and permissions' },
-  migrations: [{
+  // Settings → Signing in from a new device (devices.js)
+  settingsPanels: [devices.panel],
+  devices,
+  migrations: [devices.migration, {
     id: 'users_002_password_resets', version: '1.6.0', description: 'Forgotten password: one-time reset links',
     up(d) {
       d.exec(`CREATE TABLE password_resets (
@@ -46,6 +50,7 @@ module.exports = {
 
   setup({ api, io, live }) {
     const d = () => db.get();
+    devices.routes({ api, rbac, io });
     live.registerForm('user', 'users.manage');
     live.registerForm('role', 'roles.manage');
     live.registerForm('account', 'pages.view');
@@ -94,9 +99,13 @@ module.exports = {
         }
         if (auth().settings().password_login === false) return res.status(403).json({ error: 'Password sign-in is switched off on this site. Use one of the sign-in buttons.' });
         t2.reset();
+        // a browser this account has not signed in from before: only through the button in an e-mail (10 Dec 2026)
+        if (devices.needed(user) && !devices.known(req, user.id)) return await devices.ask(req, res, user, method);
         const { token, csrf } = security.createSession(user.id, req, method);
         d().prepare("UPDATE users SET last_login = datetime('now') WHERE id = ?").run(user.id);
-        res.setHeader('Set-Cookie', security.cookieHeader(token, security.TTL / 1000));
+        // the session cookie first (tools read the first one); then this browser as a known device of the user
+        const dev = devices.remember(req, user.id, user.email);
+        res.setHeader('Set-Cookie', dev ? [security.cookieHeader(token, security.TTL / 1000), dev] : security.cookieHeader(token, security.TTL / 1000));
         res.json({ ok: true, csrf });
       } catch (e) { next(e); }
     });

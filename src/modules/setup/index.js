@@ -234,7 +234,9 @@ module.exports = {
         }
         security.audit('setup_completed', { userId: user.id, email, ip: req.ip, ua: req.get('user-agent'), ...(boxes.length ? { detail: boxes.map((x) => x.address).join(', ') } : {}) });
         const { token, csrf } = security.createSession(user.id, req, 'password');
-        res.setHeader('Set-Cookie', security.cookieHeader(token, security.TTL / 1000));
+        // the owner's browser is a known device from the start: no e-mail to confirm it later (10 Dec 2026)
+        const dev = require('../users/devices').remember(req, user.id, email);
+        res.setHeader('Set-Cookie', dev ? [security.cookieHeader(token, security.TTL / 1000), dev] : security.cookieHeader(token, security.TTL / 1000));
         res.json({ ok: true, csrf });
       } catch (e) { next(e); }
     });

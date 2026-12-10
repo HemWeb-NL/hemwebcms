@@ -13,6 +13,31 @@ Elk heeft een testomgeving en een knop **Testen**. Kies daarna bij een betaalde 
 
 Je stelt ook de landen in waarnaar je verzendt, de verzendkosten en het bedrag vanaf waar verzending gratis is.
 
+## Landen en adressen
+
+Onder **Winkelinstellingen → We bezorgen in** kies je de landen die de kassa aanbiedt: vink **Alle landen ter wereld** aan, of kies ze uit de lijst. Zoek een land op naam, kies met één klik een heel werelddeel (Europa, Azië …) of een groep (Europese Unie, Europese Economische Ruimte, Benelux) en gebruik **Alles selecteren** en **Niets selecteren** (op de gevonden landen, als je zocht). De gekozen landen staan op naam onder elkaar; haal er een weg met ×. **Je eigen land** staat bij de kassa bovenaan de landenkeuze; de andere landen volgen op naam in de taal van de site.
+
+Het adresformulier volgt het land dat de klant kiest: de velden in de volgorde en met de namen van dat land (*ZIP code* en *State* in de Verenigde Staten, *Postcode* in het Verenigd Koninkrijk, *Eircode* in Ierland, *CEP* in Brazilië, *Prefectuur* in Japan), de verplichte velden, een lijst met staten of provincies waar een adres die nodig heeft, en de postcode met een voorbeeld en een controle van de vorm. Landen zonder postcodes (Hongkong, de Verenigde Arabische Emiraten, Ghana …) krijgen geen postcodeveld. De kassa controleert elk adres op dezelfde manier op de server.
+
+### Adresvelden in andere formulieren
+
+Andere formulieren op een site (een bestel- of contactformulier, een site zoals hemweb.nl of TheorieDelft) kunnen dezelfde indelingen gebruiken:
+
+- **In de browser**: laad `/shop-assets/address.js` en markeer het formulier:
+
+  ```html
+  <script src="/shop-assets/address.js" defer></script>
+  <form data-hw-address data-countries="NL,BE,DE" data-lang="nl">
+    <select name="country"></select>
+    <div data-hw-address-fields></div>
+    …
+  </form>
+  ```
+
+  Het script vult de landenkeuze (als die leeg is), tekent de adresvelden van het gekozen land, controleert ze voordat het formulier wordt verstuurd en vult de verborgen velden `street` en `address2`. De server krijgt `street`, `address2`, `district`, `city`, `region`, `postal_code` en `country` (en `street_name`, `house_number`, `house_addition` waar het huisnummer een eigen veld is). `data-countries` neemt ISO-codes, `*` voor alle landen, of niets voor de landen van de winkel. In code: `HemwebAddress.mount(form, { countries, lang, country, formats, prefix })`.
+- **De gegevens**: `GET /shop-api/countries?lang=nl` (de landen van de winkel; `&all=1`: alle landen, met werelddelen en groepen) en `GET /shop-api/address-formats?country=FR` (of `FR,DE`, of `*`; zonder: de landen van de winkel), met de labels in `lang`.
+- **Zonder de winkelmodule** (TheorieDelft): geef de pagina zelf de indelingen mee, uit `src/modules/shop/address-formats.js` van het CMS (`format(cc)`, `localize(format, T)`, `compose(cc, velden)` om te controleren wat er binnenkwam) en `src/modules/shop/countries.js` (`list(lang)`, `name(cc, lang)`), als `window.HEMWEB_ADDRESS_FORMATS = { CC: indeling }` of een attribuut `data-formats`; `/shop-assets/address.js` staat op elke CMS-site.
+
 ## Zelf bezorgen
 
 Voor winkels die zelf bezorgen, zoals een drankenwinkel of een restaurant, zie **Bezorging & openingstijden**:

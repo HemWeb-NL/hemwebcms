@@ -17,6 +17,7 @@ const ship = require('./shipping');
 const local = require('./local');
 const addr = require('./address-formats');
 const lookup = require('./address-lookup');
+const world = require('./countries');
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -25,9 +26,14 @@ const DEFAULTS = {
   checkout_enabled: true, mode: 'test', currency: 'EUR', test_key: '', live_key: '',
   shipping_cents: 495, free_shipping_from_cents: 5000, order_prefix: 'HW', public_url: '',
   locale: 'nl_NL', description: 'Order {number}', methods: [], terms_url: '',
-  countries: 'NL,BE,DE',
+  // the countries the shop delivers to: a list of ISO codes ('NL,BE,DE'), or '*' for every country in the world, and the
+  // shop's own country, first in the country select at checkout (empty: the first of the list) (10 Dec 2026)
+  countries: 'NL,BE,DE', country_default: '',
   pickup: false, pickup_label: '', pickup_address: '', pickup_note: '',
   accounts: true, guest_checkout: true,
+  // false: no products, cart or customer accounts on the site; payments of the site's own module (./module-pay.js),
+  // the order pages and the admin keep working (TheorieDelft sells through its own pages, 10 Dec 2026)
+  storefront: true,
   payments: {},
   // local selling (./local.js): opening hours, delivery areas, minimum age, address lookup
   hours: null, order_hours_only: false, closed_message: '',
@@ -48,7 +54,14 @@ function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {})
 // async ({ customer, lines, delivery, s, T }) → nothing, or throw an error with status 400 and a message for the customer
 const CHECKOUT_CHECKS = [];
 const addCheckoutCheck = (fn) => { if (typeof fn === 'function' && !CHECKOUT_CHECKS.includes(fn)) CHECKOUT_CHECKS.push(fn); };
-const countryList = (s) => String(s.countries || 'NL').split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c));
+// the countries the shop delivers to, its own country first: the chosen default country, else the first of the list,
+// else (every country, '*') the sender's country of the shipping settings (10 Dec 2026)
+const countryList = (s) => {
+  const raw = String(s.countries || 'NL').trim();
+  const list = raw === '*' ? world.CODES.slice() : [...new Set(raw.split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c)))];
+  const home = String(s.country_default || (raw === '*' ? (((s.shipping || {}).sender || {}).country || 'NL') : '')).toUpperCase();
+  return home && list.includes(home) ? [home, ...list.filter((c) => c !== home)] : list;
+};
 const accountsOn = (s) => s.accounts !== false;
 // "now" for the opening hours; tests fix it with HEMWEB_TEST_NOW (only under NODE_ENV=test)
 const now = () => (process.env.NODE_ENV === 'test' && process.env.HEMWEB_TEST_NOW ? new Date(process.env.HEMWEB_TEST_NOW) : new Date());
@@ -162,8 +175,10 @@ function applyPayment(order, payment, io) {
     if (left > 0) return recordRefund(order, { cents: left, via: 'provider', ref: payment.id || '', status: 'refunded', note: `Refunded in the ${name} dashboard` }, io).order;
     return order;
   }
+  // a module's payment (./module-pay.js) has nothing to ship: once paid it is completed (10 Dec 2026)
+  const status = next === 'paid' && order.source ? 'completed' : next;
   d.transaction(() => {
-    d.prepare(`UPDATE orders SET status = ?, payment_method = COALESCE(NULLIF(?, ''), payment_method), paid_at = CASE WHEN ? = 'paid' THEN datetime('now') ELSE paid_at END, updated_at = datetime('now') WHERE id = ?`).run(next, payment.method || '', next, order.id);
+    d.prepare(`UPDATE orders SET status = ?, payment_method = COALESCE(NULLIF(?, ''), payment_method), paid_at = CASE WHEN ? = 'paid' THEN datetime('now') ELSE paid_at END, updated_at = datetime('now') WHERE id = ?`).run(status, payment.method || '', next, order.id);
     event(order.id, 'payment', `${name} payment ${payment.id || ''} is ${payment.status}`.replace('  ', ' '));
     if (next === 'paid' && !order.stock_applied) {
       for (const l of order.items) {
@@ -174,25 +189,29 @@ function applyPayment(order, payment, io) {
     }
   })();
   const updated = loadOrder('id', order.id);
-  if (io) io.to('admins').emit('order:updated', { id: order.id, number: order.number, status: next, total_cents: order.total_cents });
+  if (io) io.to('admins').emit('order:updated', { id: order.id, number: order.number, status, total_cents: order.total_cents });
   if (next === 'paid') {
-    sendOrderMails(updated).catch(e => console.error('[shop] mail', e.message));
+    // the shop's order mails; a module's payment: the module mails its own receipt
+    if (!updated.source) sendOrderMails(updated).catch(e => console.error('[shop] mail', e.message));
     require('../notifications').send({ type: 'orders', title: 'New paid order {}', args: [updated.number], body: `${(updated.customer && updated.customer.name) || ''} · ${blocks.helpers.money(updated.total_cents, updated.currency)}`, link: '#/orders/' + updated.id });
     // other modules act on paid orders (dropshipping sends the order on to its suppliers)
     try { require('../../core/events').emit('order:paid', updated); } catch (e) { console.error('[shop] order:paid', e.message); }
   }
+  if (updated.source) modulePay.changed(updated, modulePay.kindOf(next));
   return updated;
 }
 
 // Records a refund on an order: { cents, via: 'provider' | 'manual', ref, status, note, by, notify }. Keeps the refunded
 // total, sets the order to refunded once all of it went back, and mails the customer (order_refunded) unless notify is false.
-function recordRefund(order, { cents, via = 'manual', ref = '', status = '', note = '', by = '', notify = true }, io) {
+// origin 'module': made by the order's module itself (./module-pay.js), which then is not told about it again.
+function recordRefund(order, { cents, via = 'manual', ref = '', status = '', note = '', by = '', notify = true, origin = '' }, io) {
   const d = db.get();
   const amount = Math.max(1, Math.min(Math.round(cents), order.total_cents - (order.refunded_cents || 0)));
   const p = pay.get(order.payment_provider);
+  let id = null;
   d.transaction(() => {
-    d.prepare('INSERT INTO order_refunds (order_id, amount_cents, via, provider, ref, status, note, by_user) VALUES (?,?,?,?,?,?,?,?)')
-      .run(order.id, amount, via, order.payment_provider || null, String(ref || '').slice(0, 120), String(status || '').slice(0, 40), String(note || '').slice(0, 500), String(by || '').slice(0, 120));
+    id = Number(d.prepare('INSERT INTO order_refunds (order_id, amount_cents, via, provider, ref, status, note, by_user) VALUES (?,?,?,?,?,?,?,?)')
+      .run(order.id, amount, via, order.payment_provider || null, String(ref || '').slice(0, 120), String(status || '').slice(0, 40), String(note || '').slice(0, 500), String(by || '').slice(0, 120)).lastInsertRowid);
     d.prepare("UPDATE orders SET refunded_cents = refunded_cents + ?, status = CASE WHEN refunded_cents + ? >= total_cents THEN 'refunded' ELSE status END, updated_at = datetime('now') WHERE id = ?").run(amount, amount, order.id);
   })();
   const name = (p && p.name) || 'payment';
@@ -200,7 +219,9 @@ function recordRefund(order, { cents, via = 'manual', ref = '', status = '', not
   const updated = loadOrder('id', order.id);
   if (io) io.to('admins').emit('order:updated', { id: order.id, number: order.number, status: updated.status });
   if (notify) sendRefundMail(updated, amount, note).catch((e) => console.error('[shop] mail', e.message));
-  return { order: updated, amount };
+  // a module's payment: the module hears of a refund made in the admin or at the provider (10 Dec 2026)
+  if (updated.source && origin !== 'module') modulePay.changed(updated, 'refund');
+  return { order: updated, amount, id };
 }
 async function sendRefundMail(o, cents, note) {
   const h = blocks.helpers;
@@ -278,6 +299,10 @@ function unitLine(p, h, t) {
   if (p.deposit_cents > 0) bits.push(t('+ {} deposit', h.money(p.deposit_cents)));
   return bits.length ? `<small class="price-unit">${bits.join(' · ')}</small>` : '';
 }
+// payments for a site's own module (TheorieDelft's courses and e-books): ./module-pay.js (10 Dec 2026)
+const modulePay = require('./module-pay')({ settings, loadOrder, event, applyPayment, refresh, recordRefund, siteLang,
+  base: () => (settings().public_url || (db.getSetting('site', {}) || {}).public_url || config.SITE_URL || `http://localhost:${config.PORT}`).replace(/\/$/, '') });
+
 const CATALOG_SORTS = { manual: 'sort, id', newest: 'id DESC', price_asc: 'price_cents, id', price_desc: 'price_cents DESC, id', name: 'name COLLATE NOCASE, id', sale: 'CASE WHEN compare_cents > price_cents THEN 0 ELSE 1 END, (1.0 * price_cents / compare_cents), sort, id' };
 
 module.exports = {
@@ -410,6 +435,17 @@ module.exports = {
       d.exec(`
         ALTER TABLE orders ADD COLUMN wanted_at TEXT;
         ALTER TABLE orders ADD COLUMN discount_cents INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+  }, {
+    id: 'shop_008_module_orders', version: '1.16.0', order: 15, description: 'Webshop: payments of a site’s own module (where an order comes from, its payment id and where the customer goes back to)',
+    up(d) {
+      d.exec(`
+        ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT '';
+        ALTER TABLE orders ADD COLUMN source_id TEXT NOT NULL DEFAULT '';
+        ALTER TABLE orders ADD COLUMN source_meta TEXT NOT NULL DEFAULT '{}';
+        ALTER TABLE orders ADD COLUMN return_url TEXT NOT NULL DEFAULT '';
+        CREATE INDEX orders_source_id ON orders(source_id);
       `);
     },
   }],
@@ -591,6 +627,10 @@ module.exports = {
   },
 
   settings, priceCart, applyPayment, refresh, countryList, orderWindow, hoursState, unitLine, local, addCheckoutCheck,
+  // a site's own module takes payments through this checkout (./module-pay.js)
+  pay: modulePay, modulePay,
+  // a form that starts a payment (the choice on a module's order page) is redirected to the provider's page
+  cspExtras: () => ({ form: modulePay.formHosts() }),
 
   // the age question over every page (minimum age set): shown by shop.js until the visitor answers yes
   pageFoot(ctx) {
@@ -630,7 +670,7 @@ module.exports = {
         providers: pay.view(s).map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/pay/${p.id}/webhook` : '' })),
         payment_methods: pay.methodsView(s),
         shipping: (() => { const v = ship.view(s); v.providers = v.providers.map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/ship/${p.id}/webhook` : '' })); v.sender_ready = ship.senderReady(ship.sender(s, db.getSetting('site', {}) || {})); return v; })(),
-        login_providers: require('../auth').enabledProviders() };
+        login_providers: require('../auth').providersFor('shop') };
     };
     api.get('/shop/settings', gate, rbac.requirePerm('shop.settings'), (req, res) => res.json({ settings: publicSettings(req) }));
 
@@ -639,15 +679,27 @@ module.exports = {
         const cur = settings(), b = req.body || {};
         let next_ = { ...cur };
         if (b.mode !== undefined) next_.mode = b.mode === 'live' ? 'live' : 'test';
-        for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout', 'methods_split']) if (b[k] !== undefined) next_[k] = !!b[k];
+        for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout', 'methods_split', 'storefront']) if (b[k] !== undefined) next_[k] = !!b[k];
         for (const k of ['shipping_cents', 'free_shipping_from_cents']) if (b[k] !== undefined) next_[k] = Math.max(0, Math.round(+b[k] || 0));
         for (const k of ['order_prefix', 'locale', 'description', 'terms_url', 'pickup_label']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 120);
         for (const k of ['pickup_address', 'pickup_note']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 500);
+        // the countries: '*' (every country in the world) or ISO codes; codes no country has are refused (10 Dec 2026)
         if (b.countries !== undefined) {
-          const list = String(b.countries).toUpperCase().split(/[\s,;]+/).filter(Boolean);
-          const bad = list.filter((c) => !/^[A-Z]{2}$/.test(c));
-          if (bad.length || !list.length) throw err(400, 'Countries: two-letter codes separated by commas, such as NL, BE, DE');
-          next_.countries = [...new Set(list)].join(',');
+          const raw = (Array.isArray(b.countries) ? b.countries.join(',') : String(b.countries)).trim();
+          if (raw === '*') next_.countries = '*';
+          else {
+            const list = raw.toUpperCase().split(/[\s,;]+/).filter(Boolean);
+            const bad = list.filter((c) => !/^[A-Z]{2}$/.test(c));
+            if (bad.length || !list.length) throw err(400, 'Countries: two-letter codes separated by commas, such as NL, BE, DE');
+            const unknown = list.filter((c) => !world.known(c));
+            if (unknown.length) throw err(400, `Unknown country code: ${unknown.join(', ')}`);
+            next_.countries = [...new Set(list)].join(',');
+          }
+        }
+        if (b.country_default !== undefined) {
+          const home = String(b.country_default || '').trim().toUpperCase();
+          if (home && !world.known(home)) throw err(400, `Unknown country code: ${home}`);
+          next_.country_default = home;
         }
         if (b.public_url !== undefined) next_.public_url = String(b.public_url).trim().replace(/\/$/, '').slice(0, 200);
         if (b.address_provider !== undefined) {
@@ -906,6 +958,7 @@ module.exports = {
         d().prepare("UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?").run(s, o.id);
         event(o.id, 'status', `Status set to ${s} by ${who}`);
         io.to('admins').emit('order:updated', { id: o.id, number: o.number, status: s });
+        if (o.source && s === 'canceled') modulePay.changed(loadOrder('id', o.id), 'canceled');
         res.json({ order: loadOrder('id', o.id) });
       } catch (e) { next(e); }
     });
@@ -1008,6 +1061,50 @@ module.exports = {
       } catch (e) { console.warn('[shop] kraken:', e.message); } finally { krakenBusy = false; }
     }, +process.env.HEMWEB_KRAKEN_POLL_MS || 60e3).unref();
 
+    // Starts the provider's payment for an order: the checkout, and a site module's payment (./module-pay.js).
+    // { order, option (one of pay.available), cart (as priceCart), s, base, lang, description, coin } →
+    // { redirect, checkoutUrl }. A method on its own that the provider account refuses: its page with every method.
+    async function payOrder({ order, option, cart, s, base, lang, description, coin }) {
+      const provider = pay.get(option.provider);
+      const method = pay.parseKey(option.id).method;
+      const { id: orderId, token, number } = order;
+      const delivery = cart.delivery;
+      const urls = {
+        ret: provider.id === 'mollie' ? `${base}/order/${token}` : `${base}/shop-api/pay/${provider.id}/return/${token}`,
+        cancel: `${base}/shop-api/pay/${provider.id}/cancel/${token}`,
+        webhook: isPublic(base) ? `${base}/shop-api/pay/${provider.id}/webhook` : null, // providers cannot reach localhost: the order page asks instead
+      };
+      const desc = String(description || s.description.replace('{number}', number));
+      let payment;
+      const createWith = (m) => provider.create({ order: { ...order, description: desc }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit'), payment_fee_label: T('Payment costs') },
+        cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer: order.customer, method: m, description: desc.slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
+      try {
+        try { payment = await createWith(method); }
+        catch (e) {
+          // a method on its own that the provider account does not have switched on: its page with every method instead
+          if (!method || !method.param || provider.noSplit || e.status === 429) throw e;
+          event(orderId, 'payment', `${method.name} was refused (${String(e.message).slice(0, 120)}): the ${provider.name} page with every method instead`);
+          payment = await createWith(pay.methodsOf(provider)[0]);
+        }
+      } catch (e) {
+        d().prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(orderId);
+        event(orderId, 'error', e.message);
+        throw e;
+      }
+      if (payment.id) d().prepare('UPDATE orders SET payment_id = ? WHERE id = ?').run(payment.id, orderId);
+      if (payment.tx) d().prepare('UPDATE orders SET payment_tx = ? WHERE id = ?').run(String(payment.tx).slice(0, 120), orderId);
+      if (payment.payUrl) d().prepare('UPDATE orders SET payment_url = ? WHERE id = ?').run(String(payment.payUrl).slice(0, 500), orderId);
+      event(orderId, 'payment', provider.manual ? `Waiting for a ${provider.name.toLowerCase()}` : `${provider.name} payment ${payment.id} created (${s.mode})`);
+      // the coin picked at checkout (crypto): the pay box opens on it; one that cannot be paid with now is chosen on the order page
+      if (provider.id === 'kraken' && provider.action && coin) {
+        try { await provider.action(loadOrder('id', orderId), pay.cfgFor(s, provider.id, s.mode), { action: 'coin', coin: String(coin).slice(0, 24) }); }
+        catch (e) { event(orderId, 'payment', `Coin ${String(coin).slice(0, 24)} not available right now: the customer chooses on the order page`); }
+      }
+      if (provider.id === 'bank') sendTransferMail(loadOrder('id', orderId)).catch((e) => console.error('[shop] mail', e.message));
+      return { redirect: payment.redirect || `/order/${token}`, checkoutUrl: payment.redirect || null };
+    }
+    modulePay.attach({ io, payOrder });
+
     // ================= public: cart, checkout, payment =================
     const shopApi = express.Router();
     shopApi.use(gate);
@@ -1075,6 +1172,27 @@ module.exports = {
     // address suggestions worldwide (./address-lookup.js); throttled per visitor
     const addressThrottle = (req) => { const t = security.throttle('addr-suggest:' + req.ip, 120, 10 * 60 * 1000); if (t.blocked) throw err(429, T('Too many requests. Please try again later.')); t.hit(); };
     const langOf = () => String((db.getSetting('site', {}) || {}).language || 'en').slice(0, 2);
+    // ---- countries and address formats for any form on the site (10 Dec 2026; public/shop/address.js, the admin's
+    // country picker). ?lang=nl for the names and labels (default: the site's language).
+    // /countries: the shop's countries (?all=1: every country), sorted by name with the shop's own country first
+    const reqLang = (req) => (/^[a-z]{2}$/.test(String(req.query.lang || '')) ? String(req.query.lang) : langOf());
+    shopApi.get('/countries', (req, res) => {
+      const s = settings(), lang = reqLang(req), mine = countryList(s), all = ['1', 'true'].includes(String(req.query.all));
+      res.set('Cache-Control', 'public, max-age=300').json({ default: mine[0] || '', every: String(s.countries || '').trim() === '*',
+        countries: world.list(lang, all ? world.CODES : mine, mine[0]),
+        regions: world.REGIONS.map(([id]) => ({ id, name: world.regionName(id, lang) })),
+        groups: world.GROUPS.map(([id, en, nl, codes]) => ({ id, name: lang === 'nl' ? nl : en, codes })) });
+    });
+    // /address-formats?country=FR or FR,DE or * (every country); without: the shop's countries. Each format holds the
+    // rows of fields, their labels, the required fields, the postal code pattern and example and the regions.
+    shopApi.get('/address-formats', (req, res) => {
+      const lang = reqLang(req), q = String(req.query.country || '').trim().toUpperCase();
+      const codes = q === '*' ? world.CODES : q ? [...new Set(q.split(/[\s,;]+/))].filter((c) => world.known(c)) : countryList(settings());
+      if (!codes.length) return res.status(400).json({ error: 'Unknown country code' });
+      const tr = (x) => ui.t(lang, x);
+      const formats = Object.fromEntries(codes.map((cc) => [cc, { ...addr.localize(addr.format(cc), tr), name: world.name(cc, lang) }]));
+      res.set('Cache-Control', 'public, max-age=300').json(codes.length === 1 ? { country: codes[0], format: formats[codes[0]], formats } : { formats });
+    });
     shopApi.get('/address/suggest', async (req, res, next) => {
       try {
         const s = settings();
@@ -1167,6 +1285,7 @@ module.exports = {
       try {
         { const c = await captcha.check(req, 'checkout'); if (!c.ok) throw err(c.status, c.error); }
         const s = settings();
+        if (s.storefront === false) throw err(404, 'This site has no shop');
         if (!s.checkout_enabled) throw err(503, 'Checkout is closed at the moment');
         const win = orderWindow(s);
         if (!win.open) throw err(403, win.message);
@@ -1204,7 +1323,6 @@ module.exports = {
         cart = priceCart(req.body.items, s, { delivery, method: option.id });
         for (const check of CHECKOUT_CHECKS) await check({ customer, lines: cart.lines, delivery, s, T });
         const provider = pay.get(option.provider);
-        const method = pay.parseKey(option.id).method;
 
         const token = crypto.randomBytes(18).toString('base64url');
         const year = new Date().getFullYear();
@@ -1224,42 +1342,10 @@ module.exports = {
         if (me && delivery === 'ship' && req.body.save_address !== false) customers.rememberAddress(me.id, customer);
         if (me && (customer.phone && !me.phone)) d().prepare('UPDATE customers SET phone = ? WHERE id = ?').run(customer.phone, me.id);
 
-        const base = baseUrl(req);
-        const order = loadOrder('id', orderId);
-        const urls = {
-          ret: provider.id === 'mollie' ? `${base}/order/${token}` : `${base}/shop-api/pay/${provider.id}/return/${token}`,
-          cancel: `${base}/shop-api/pay/${provider.id}/cancel/${token}`,
-          webhook: isPublic(base) ? `${base}/shop-api/pay/${provider.id}/webhook` : null, // providers cannot reach localhost: the order page asks instead
-        };
         const lang = String((db.getSetting('site', {}) || {}).language || 'en').slice(0, 2);
-        let payment;
-        const createWith = (m) => provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit'), payment_fee_label: T('Payment costs') },
-          cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer, method: m, description: s.description.replace('{number}', number).slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
-        try {
-          try { payment = await createWith(method); }
-          catch (e) {
-            // a method on its own that the provider account does not have switched on: its page with every method instead
-            if (!method || !method.param || provider.noSplit || e.status === 429) throw e;
-            event(orderId, 'payment', `${method.name} was refused (${String(e.message).slice(0, 120)}): the ${provider.name} page with every method instead`);
-            payment = await createWith(pay.methodsOf(provider)[0]);
-          }
-        } catch (e) {
-          d().prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(orderId);
-          event(orderId, 'error', e.message);
-          throw e;
-        }
-        if (payment.id) d().prepare('UPDATE orders SET payment_id = ? WHERE id = ?').run(payment.id, orderId);
-        if (payment.tx) d().prepare('UPDATE orders SET payment_tx = ? WHERE id = ?').run(String(payment.tx).slice(0, 120), orderId);
-        if (payment.payUrl) d().prepare('UPDATE orders SET payment_url = ? WHERE id = ?').run(String(payment.payUrl).slice(0, 500), orderId);
-        event(orderId, 'payment', provider.manual ? `Waiting for a ${provider.name.toLowerCase()}` : `${provider.name} payment ${payment.id} created (${s.mode})`);
-        // the coin picked at checkout (crypto): the pay box opens on it; one that cannot be paid with now is chosen on the order page
-        if (provider.id === 'kraken' && provider.action && req.body.coin) {
-          try { await provider.action(loadOrder('id', orderId), pay.cfgFor(s, provider.id, s.mode), { action: 'coin', coin: String(req.body.coin).slice(0, 24) }); }
-          catch (e) { event(orderId, 'payment', `Coin ${String(req.body.coin).slice(0, 24)} not available right now: the customer chooses on the order page`); }
-        }
+        const payment = await payOrder({ order: loadOrder('id', orderId), option, cart, s, base: baseUrl(req), lang, coin: req.body.coin });
         io.to('admins').emit('order:created', { id: orderId, number, total_cents: cart.total_cents });
-        if (provider.id === 'bank') sendTransferMail(loadOrder('id', orderId)).catch((e) => console.error('[shop] mail', e.message));
-        res.json({ checkoutUrl: payment.redirect || null, redirect: payment.redirect || `/order/${token}`, orderUrl: `/order/${token}` });
+        res.json({ checkoutUrl: payment.checkoutUrl, redirect: payment.redirect, orderUrl: `/order/${token}` });
       } catch (e) { next(e); }
     });
 
@@ -1281,7 +1367,10 @@ module.exports = {
       if (!o) return res.redirect('/cart');
       if (o.status === 'pending_payment') {
         o = await refresh(o, io);
-        if (o.status === 'pending_payment') { d().prepare("UPDATE orders SET status = 'canceled', updated_at = datetime('now') WHERE id = ?").run(o.id); event(o.id, 'payment', 'Cancelled by the customer at ' + ((pay.get(o.payment_provider) || {}).name || 'the payment page')); }
+        if (o.status === 'pending_payment') {
+          d().prepare("UPDATE orders SET status = 'canceled', updated_at = datetime('now') WHERE id = ?").run(o.id); event(o.id, 'payment', 'Cancelled by the customer at ' + ((pay.get(o.payment_provider) || {}).name || 'the payment page'));
+          if (o.source) modulePay.changed(loadOrder('id', o.id), 'canceled');
+        }
       }
       res.redirect(`/order/${o.token}`);
     });
@@ -1307,6 +1396,22 @@ module.exports = {
         await refresh(loadOrder('id', o.id), io);
         res.json(r || { ok: true });
       } catch (e) { next(e); }
+    });
+
+    // a site module's payment (./module-pay.js): the way to pay the customer chose on the order page (10 Dec 2026)
+    shopApi.post('/order/:token/choose', async (req, res) => {
+      const o = loadOrder('token', req.params.token);
+      if (!o || !o.source) return res.status(404).json({ error: 'Not found' });
+      const t = security.throttle('orderchoose:' + req.ip, 30, 10 * 60 * 1000);
+      if (t.blocked) return res.redirect(303, `/order/${o.token}?e=busy`);
+      t.hit();
+      try {
+        const r = await modulePay.pick(o, String((req.body || {}).method || ''), { base: baseUrl(req), retry: true });
+        res.redirect(303, r.redirect);
+      } catch (e) {
+        console.warn(`[shop] ${o.number}: ${e.message}`);
+        res.redirect(303, `/order/${o.token}?e=1`);
+      }
     });
 
     // ---- customer accounts ----
@@ -1426,8 +1531,10 @@ module.exports = {
     });
     app.use('/shop-api', shopApi);
 
-    // sign in with Google, Microsoft or Apple: through the CMS's providers and redirect addresses
+    // sign in with Google, Microsoft or Apple: through the CMS's providers and redirect addresses (which ones, in which
+    // order: Admin → Sign-in providers, the auth module's sites.js)
     require('../auth').registerPurpose('shop', {
+      label: 'Shop: customer accounts',
       allowed: () => require('../../core/modules').isEnabled('shop') && accountsOn(settings()),
       async finish({ req, res, provider, claims, email, verified, name, next }) {
         const cur = customers.current(req);
@@ -1440,6 +1547,7 @@ module.exports = {
 
     // ---- public pages rendered through the theme layout (in the site's language) ----
     app.get('/product/:slug', gate, (req, res, next) => {
+      if (settings().storefront === false) return next(); // no shop on this site, only payments (10 Dec 2026)
       const p = d().prepare('SELECT * FROM products WHERE slug = ? AND active = 1').get(req.params.slug);
       if (!p) return next();
       const sale = p.compare_cents > p.price_cents;
@@ -1470,42 +1578,48 @@ module.exports = {
     require('./payments/coin-logos').routes(app);
     // the rate for prices shown in a coin (payments/coin-price.js)
     require('./payments/coin-price').routes(app);
-    app.get('/cart', gate, (req, res) => {
+    app.get('/cart', gate, (req, res, next) => {
       const s = settings();
+      if (s.storefront === false) return next();
       const w = orderWindow(s);
-      render.custom(req, res, { title: T('Cart'), html: pages.checkout({ s, T, h, ordering: { open: w.open, message: w.message, ...(w.later ? { later: true } : {}) }, ahead: s.order_ahead ? { required: !!w.later, slots: slotsOf(s) } : null, customer: accountsOn(s) ? customers.current(req) : null, providers: pay.available(s), social: accountsOn(s) ? require('../auth').enabledProviders() : [], lang: (db.getSetting('site', {}) || {}).language || 'en',
+      render.custom(req, res, { title: T('Cart'), html: pages.checkout({ s, T, h, ordering: { open: w.open, message: w.message, ...(w.later ? { later: true } : {}) }, ahead: s.order_ahead ? { required: !!w.later, slots: slotsOf(s) } : null, customer: accountsOn(s) ? customers.current(req) : null, providers: pay.available(s), social: accountsOn(s) ? require('../auth').providersFor('shop') : [], lang: (db.getSetting('site', {}) || {}).language || 'en',
         points: ship.pointsProvider(s) ? { label: ship.conf(s).points_label || T('Pick-up point'), cents: shipments.pointCents(s), carriers: ship.pointCarriers(s) } : null }), noindex: true });
     });
 
     app.get('/order/:token', gate, async (req, res, next) => {
       let o = loadOrder('token', req.params.token);
       if (!o) return next();
+      // a site module's payment (./module-pay.js): back to the module once done, or the choice of how to pay
+      if (o.source && await modulePay.page(req, res, o, { render, h, error: String(req.query.e || '').slice(0, 10) })) return;
       if (o.status === 'pending_payment') o = await refresh(o, io);
       const p = pay.get(o.payment_provider);
       const bank = p && p.id === 'bank' && o.status === 'pending_payment' ? p.instructions(pay.cfgFor(settings(), 'bank', o.payment_mode), o) : null;
       const s = settings();
       const signedIn = accountsOn(s) && customers.current(req);
-      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html: pages.order({ o, T, h, copy: (STATUS_COPY[o.status] || [o.status, '']).map((x) => T(x)), bank, provider: p, payLink: p && p.payLink && o.status === 'pending_payment' && o.payment_url ? o.payment_url : '', payView: payView(o), methodName: pay.label(o.payment_option, o.payment_provider), pickup: o.delivery === 'pickup' ? s : null, parcels: shipments.publicList(o.id), carrierName: shipments.carrierName, signedIn: !!signedIn && signedIn.id === o.customer_id }), noindex: true });
+      render.custom(req, res, { title: `${T('Order')} ${o.number}`, html: pages.order({ o, T, h, copy: (STATUS_COPY[o.status] || [o.status, '']).map((x) => T(x)), bank, provider: p, payLink: p && p.payLink && o.status === 'pending_payment' && o.payment_url ? o.payment_url : '', payView: payView(o), methodName: pay.label(o.payment_option, o.payment_provider), pickup: o.delivery === 'pickup' ? s : null, parcels: shipments.publicList(o.id), carrierName: shipments.carrierName, signedIn: !!signedIn && signedIn.id === o.customer_id })
+        // without a storefront the shop's script is not on every page; the order page needs it (status, crypto)
+        + (s.storefront === false ? '<script src="/shop-assets/shop.js" defer></script>' : ''), noindex: true });
     });
 
     // the account pages
     app.get('/account', gate, (req, res, next) => {
       const s = settings();
-      if (!accountsOn(s)) return next();
+      if (!accountsOn(s) || s.storefront === false) return next();
       const c = customers.current(req);
       const data = c ? meJson(req) : null;
-      render.custom(req, res, { title: c ? T('My account') : T('Sign in'), html: c ? pages.account({ data, T, h, s, countries: countryList(s), lang: (db.getSetting('site', {}) || {}).language || 'en' }) : pages.signIn({ T, h, names: customers.loginNamesOn(), social: require('../auth').enabledProviders(), error: String(req.query.error || '').slice(0, 300), next: /^\/(?!\/)/.test(String(req.query.next || '')) ? String(req.query.next) : '/account' }), noindex: true });
+      render.custom(req, res, { title: c ? T('My account') : T('Sign in'), html: c ? pages.account({ data, T, h, s, countries: countryList(s), lang: (db.getSetting('site', {}) || {}).language || 'en' }) : pages.signIn({ T, h, names: customers.loginNamesOn(), social: require('../auth').providersFor('shop'), error: String(req.query.error || '').slice(0, 300), next: /^\/(?!\/)/.test(String(req.query.next || '')) ? String(req.query.next) : '/account' }), noindex: true });
     });
-    app.get('/account/auth/:provider', gate, (req, res) => {
+    app.get('/account/auth/:provider', gate, (req, res, next) => {
+      if (settings().storefront === false) return next();
       const nxt = /^\/(?!\/)[^\s]*$/.test(String(req.query.next || '')) ? String(req.query.next) : '/account';
       res.redirect(`/admin/auth/start/${encodeURIComponent(req.params.provider)}?for=shop&next=${encodeURIComponent(nxt)}`);
     });
     app.get('/account/reset', gate, (req, res, next) => {
-      if (!accountsOn(settings())) return next();
+      if (!accountsOn(settings()) || settings().storefront === false) return next();
       render.custom(req, res, { title: T('Choose a new password'), html: pages.reset({ T, h, token: String(req.query.token || '').slice(0, 80) }), noindex: true });
     });
     app.get('/account/verify', gate, (req, res, next) => {
-      if (!accountsOn(settings())) return next();
+      if (!accountsOn(settings()) || settings().storefront === false) return next();
       const c = customers.useToken(req.query.token, 'verify');
       if (c) { d().prepare('UPDATE customers SET verified = 1 WHERE id = ?').run(c.id); customers.linkGuestOrders({ ...c, verified: 1 }); }
       res.redirect(c ? '/account?verified=1' : '/account?error=' + encodeURIComponent(T('This link has expired or was used already.')));

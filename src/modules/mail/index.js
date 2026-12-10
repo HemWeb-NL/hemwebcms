@@ -159,6 +159,15 @@ const SEED = [
     blocks: [header, { type: 'heading', data: { text: 'A new password' } },
       { type: 'text', data: { html: '<p>Someone asked for a new password for {{user.email}} on <strong>{{site.name}}</strong>. Choose one with the button below; the link works once, for an hour.</p><p>Did you not ask for this? Then you can ignore this e-mail; your password stays as it is.</p>' } },
       { type: 'button', data: { button: { label: 'Choose a new password', url: '{{reset_url}}' } } }, footer] },
+  // signing in to the CMS from a browser the account has not used before (users/devices.js, 10 Dec 2026)
+  { key: 'user_new_device', name: 'Sign-in from a new device', description: 'Sent when someone signs in to the CMS with a password from a device that was not used for this account before. The sign-in only completes with the button; the link works once, for 15 minutes. Switching this template off switches the check off.',
+    subject: 'Sign-in to {{site.name}} from a new device', preheader: 'Was this you? Confirm the sign-in with the button.',
+    variables: ['user.name', 'user.email', 'device.name', 'device.ip', 'device.place', 'device.time', 'continue_url', 'deny_url', 'minutes'],
+    sample: { user: { name: 'Mark', email: 'mark@example.com' }, device: { name: 'Chrome on Windows', ip: '203.0.113.7', place: 'Netherlands', time: '10 December 2026 at 14:05 CET' }, continue_url: 'https://example.com/admin/#/device?token=…', deny_url: 'https://example.com/admin/#/device?token=…&deny=1', minutes: 15 },
+    blocks: [header, { type: 'heading', data: { text: 'Sign-in from a new device' } },
+      { type: 'text', data: { html: '<p>Someone is signing in to <strong>{{site.name}}</strong> as {{user.email}} from a device that was not used for this account before.</p><p><strong>Device:</strong> {{device.name}}<br><strong>Where:</strong> {{device.place}} (IP address {{device.ip}})<br><strong>When:</strong> {{device.time}}</p><p>Was this you? Then continue with the button. You can open this e-mail on any device: the device that is signing in continues by itself. The link works once, for {{minutes}} minutes.</p>' } },
+      { type: 'button', data: { button: { label: 'Continue signing in', url: '{{continue_url}}' } } },
+      { type: 'text', data: { html: '<p><strong>This wasn’t me.</strong> Then someone knows your password. <a href="#{{deny_url}}">Block this sign-in</a> and choose a new password.</p>' } }, footer] },
   { key: 'order_bank_transfer', name: 'Order: pay by bank transfer (customer)', description: 'Sent to the customer who chose bank transfer: the amount, the account and the order number to mention.',
     subject: 'Your order {{order.number}}: how to pay', preheader: 'Transfer {{bank.amount}} to complete your order.',
     variables: ['customer.name', 'order.number', 'order.url', 'order.total', 'order.items', 'bank.amount', 'bank.name', 'bank.iban', 'bank.bic', 'bank.reference', 'bank.days'],
@@ -233,6 +242,9 @@ module.exports = {
   }, {
     id: 'mail_005_order_refunded', version: '1.12.0', order: 22, description: 'Mail: refund notice for the customer',
     up(d) { addTemplate(d, 'order_refunded'); },
+  }, {
+    id: 'mail_006_new_device', version: '1.16.0', order: 23, description: 'Mail: confirm a sign-in from a new device',
+    up(d) { addTemplate(d, 'user_new_device'); },
   }],
   send, deliver, addTemplate, siteVars: () => siteVars(), settings, loadTemplate, render: T.render, transporter, log, normalizeDesign: T.normalizeDesign, toText: T.toText, fill: T.fill,
 

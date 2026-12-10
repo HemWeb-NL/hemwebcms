@@ -84,7 +84,8 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     nav: (menu) => (navMod.isEmpty(i18n.keyFor(menu, lang)) && lang !== i18n.defaultLang()
       ? navMod.resolved(menu, { currentPath, edit: draft, lang })
       : navMod.resolved(i18n.keyFor(menu, lang), { currentPath, edit: draft })),
-    shopEnabled: modules.isEnabled('shop'),
+    // the shop's script on every page, unless the site has no storefront (only payments of its own module, 10 Dec 2026)
+    shopEnabled: modules.isEnabled('shop') && (db.getSetting('shop', {}) || {}).storefront !== false,
     // the site search (module search): the theme shows a search button in the header
     searchHref: modules.isEnabled('search') ? `${i18n.multi() ? '/' + lang : ''}/search` : '',
     esc, h: blocks.helpers,

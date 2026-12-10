@@ -3,6 +3,7 @@
  * that asks for it: form[data-hw-form] (the site's forms), and any form with data-captcha="<area>" (checkout, login,
  * newsletter, …), also forms that appear later. Each gets a hidden input named "captcha" that the form sends along;
  * reCAPTCHA v3 has no widget and keeps a fresh token in it. After a send the widget is reset (a token is used once).
+ * The widget goes in the form's [data-captcha-slot] when it has one (10 Dec 2026), otherwise just before its send button.
  * The configuration comes from <script data-captcha-config> (provider, site key, the areas that ask).
  *   window.HemwebCaptcha.token(form)  the token of a form (for JavaScript that builds its own request)
  *   window.HemwebCaptcha.reset(form)  a new check (after a failed send)
@@ -48,8 +49,12 @@
     }
     var box = document.createElement('div');
     box.className = 'hw-captcha';
+    // a place the page chose (a form whose first send button is not where the check belongs, e.g. a hidden one at the
+    // top for the Enter key, or a form in steps), else just before the send button
+    var slot = form.querySelector('[data-captcha-slot]');
     var btn = form.querySelector('[type=submit]');
-    if (btn && btn.parentNode && form.contains(btn.parentNode)) btn.parentNode.insertBefore(box, btn); else form.appendChild(box);
+    if (slot) slot.appendChild(box);
+    else if (btn && btn.parentNode && form.contains(btn.parentNode)) btn.parentNode.insertBefore(box, btn); else form.appendChild(box);
     load(function (a) {
       var opts = { sitekey: cfg.siteKey, callback: function (t) { hidden.value = t; }, 'expired-callback': function () { hidden.value = ''; }, 'error-callback': function () { hidden.value = ''; } };
       if (cfg.provider === 'turnstile') { opts.action = area; opts.language = lang; opts.theme = 'auto'; }

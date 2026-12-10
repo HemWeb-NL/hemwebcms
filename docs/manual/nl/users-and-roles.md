@@ -48,3 +48,7 @@ Kies **Nieuwe rol**, of klik op een rol om hem te veranderen: vink de rechten aa
 ## Het beveiligingslogboek
 
 Het tabblad **Beveiligingslogboek** onder **Gebruikers** toont inlogpogingen, mislukte pogingen, geweigerde sessies, geblokkeerde verzoeken, gemaakte en ingetrokken API-sleutels en andere beveiligingsgebeurtenissen, met het tijdstip, IP-adres en de browser.
+
+## Bekende apparaten
+
+Het tabblad **Apparaten** onder **Gebruikers** toont per gebruiker de browsers waarmee is ingelogd: het apparaat, het IP-adres, wanneer het is toegevoegd en wanneer het voor het laatst is gebruikt. **Vergeten** haalt er een weg: als de controle op nieuwe apparaten aan staat, vraagt de volgende keer inloggen ermee weer om de link in een e-mail (zie [Inloggen vanaf een nieuw apparaat](security.md#inloggen-vanaf-een-nieuw-apparaat)).

@@ -343,7 +343,16 @@
     var setv = function (k, v) { var el = $('[name=' + k + ']', dform); if (el) el.value = v || ''; };
     var AF = (cfg.address && cfg.address.formats) || {};
     var country = function () { return (fv('country') || cfg.countries[0] || 'NL').toUpperCase(); };
-    var fmtOf = function (cc) { return AF[cc] || AF[cfg.countries[0]] || { rows: [['line1'], ['line2'], ['postal_code', 'city']], require: ['line1', 'city'], labels: { line1: 'Address', line2: '', postal_code: 'Postal code', city: 'City' }, autocomplete: {} }; };
+    // a country's format, with the labels and autocomplete map every country shares merged in (the checkout sends them
+    // once: cfg.address.labels, cfg.address.autocomplete; 10 Dec 2026)
+    var fmtOf = function (cc) {
+      var f = AF[cc] || AF[cfg.countries[0]] || { rows: [['line1'], ['line2'], ['postal_code', 'city']], require: ['line1', 'city'], labels: { line1: 'Address', line2: '', postal_code: 'Postal code', city: 'City' } };
+      var A = cfg.address || {}, out = {};
+      Object.keys(f).forEach(function (k) { out[k] = f[k]; });
+      out.labels = Object.assign({}, A.labels || {}, f.labels || {});
+      out.autocomplete = f.autocomplete || A.autocomplete || {};
+      return out;
+    };
     var INPUT = { house_number: 'inputmode="numeric" maxlength="6"', house_addition: 'maxlength="6"', postal_code: 'maxlength="12"' };
     function drawAddr(cc, keep) {
       var f = fmtOf(cc), box = $('[data-addr]', dform), old = keep || {};
@@ -377,8 +386,15 @@
     // the address as its country writes it (like lines() in address-formats.js)
     function addrLines(a) {
       var cc = a.country || '', out = [a.street, a.address2, a.district].filter(Boolean), reg = a.region || '';
+      var f = AF[cc];
       if (['US', 'CA', 'AU', 'IN'].indexOf(cc) >= 0) out.push([a.city, [reg, a.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', '));
       else if (cc === 'GB' || cc === 'IE') out.push(a.city, reg, a.postal_code);
+      else if (f && !f.rows.some(function (r) { return r.indexOf('street_name') >= 0; })) {
+        // the rows of the country's form (like rowLines() in address-formats.js)
+        var rn = f.regions ? (f.regions.filter(function (x) { return x[0] === reg; })[0] || [])[1] : ''; // "13" → "Tokyo"
+        var val = { line1: a.street, line2: a.address2, district: a.district, city: a.city, region: rn || reg, postal_code: a.postal_code };
+        out = f.rows.map(function (row) { return row.reduce(function (s, k, i) { return val[k] ? s + (s ? (k === 'region' && row[i - 1] === 'city' && row[0] !== 'postal_code' ? ', ' : ' ') : '') + val[k] : s; }, ''); });
+      }
       else { out.push([a.postal_code, a.city].filter(Boolean).join(' ')); if (reg) out.push(reg); }
       out.push(cc);
       return out.filter(Boolean);

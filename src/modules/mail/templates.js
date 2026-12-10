@@ -7,6 +7,17 @@ const FONT = "'Figtree', 'Segoe UI', Arial, Helvetica, sans-serif";
 const HEAD_FONT = "'Bricolage Grotesque', 'Segoe UI', Arial, Helvetica, sans-serif";
 
 // Replaces {{a.b}} with values. In edit mode the raw tokens stay visible so they can be edited.
+// a link to a variable in a text (10 Dec 2026): <a href="#{{deny_url}}"> (the sanitizer keeps only real addresses, and
+// one that starts with # is one) becomes the variable's value, as a safe address (http(s), mailto, tel or a path)
+function richText(html, v, edit) {
+  const kept = String(html ?? '').replace(/href="#?\{\{\s*([a-z0-9_.]+)\s*\}\}"/gi, (_, p) => `href="#hw-var:${p}"`);
+  return fill(sanitizeHtml(kept), v, { edit, html: true }).replace(/href="#hw-var:([a-z0-9_.]+)"/gi, (_, p) => {
+    if (edit) return `href="#{{${p}}}"`;
+    const val = p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), v);
+    return `href="${esc(safeUrl(val == null ? '' : String(val)) || '#')}"`;
+  });
+}
+
 function fill(str, vars, { edit = false, html = false, raw = false } = {}) {
   const s = String(str ?? '');
   if (edit) return html || raw ? s : esc(s);
@@ -85,7 +96,7 @@ const TYPES = {
     fields: [{ name: 'html', type: 'richtext', label: 'Text' }],
     defaults: { html: '<p>Write your message here.</p>' },
     render(d, { f, s, v, edit }) {
-      const html = fill(sanitizeHtml(d.html), v, { edit, html: true })
+      const html = richText(d.html, v, edit)
         .replace(/<p>/g, `<p style="margin:0 0 14px">`).replace(/<a /g, `<a style="color:${esc(L(s))}" `)
         .replace(/<p style="margin:0 0 14px">(?![\s\S]*<p style="margin:0 0 14px">)/, '<p style="margin:0">');   // the last paragraph: the space between blocks is the cell's
       return `<td${f('html', 'richtext')} style="padding:7px ${G(s)}px;font-family:${F(s)};font-size:16px;line-height:1.6;color:${esc(s.text_color)}">${html}</td>`;
@@ -157,7 +168,7 @@ const TYPES = {
     fields: [{ name: 'html', type: 'richtext', label: 'Text' }],
     defaults: { html: '<p>A tip for the reader.</p>' },
     render(d, { f, s, v, edit }) {
-      const html = fill(sanitizeHtml(d.html), v, { edit, html: true }).replace(/<p>/g, '<p style="margin:0 0 8px">').replace(/<a /g, `<a style="color:${esc(L(s))}" `);
+      const html = richText(d.html, v, edit).replace(/<p>/g, '<p style="margin:0 0 8px">').replace(/<a /g, `<a style="color:${esc(L(s))}" `);
       return `<td style="padding:12px ${G(s)}px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr>
   <td width="5" style="width:5px;background:${esc(s.accent)};border-radius:3px"></td>
   <td${f('html', 'richtext')} style="padding:4px 0 4px 16px;font-family:${F(s)};font-size:15px;line-height:1.55;color:${esc(s.text_color)}">${html}</td>

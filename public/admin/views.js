@@ -657,21 +657,41 @@
     function load() {
       return Promise.all([App.api('GET', '/users'), App.api('GET', '/roles')]).then(function (r) {
         roles = r[1].roles;
-        c.innerHTML = '<div class="tabs"><button class="on">Users</button><button id="sec-tab">Security log</button></div><table class="table"><thead><tr><th>User</th><th>Role</th><th>Sign-in</th><th>Last sign-in</th><th></th></tr></thead><tbody>' + r[0].users.map(function (u) {
+        c.innerHTML = '<div class="tabs"><button class="on">Users</button><button id="sec-tab">Security log</button><button id="dev-tab">Devices</button></div><table class="table"><thead><tr><th>User</th><th>Role</th><th>Sign-in</th><th>Last sign-in</th><th></th></tr></thead><tbody>' + r[0].users.map(function (u) {
           return '<tr><td><b>' + esc(u.name || '–') + '</b><div class="small muted">' + esc(u.email) + '</div></td><td>' + esc(u.role) + (u.active ? '' : ' ' + chip('Disabled', 'red')) + '</td><td>' + (u.has_password ? chip('password') + ' ' : '') + u.providers.map(function (p) { return chip(p, 'info'); }).join(' ') + '</td><td class="small">' + esc(App.date(u.last_login)) + '</td>' +
             '<td class="actions"><button class="btn btn-sm" data-edit="' + u.id + '">Edit</button><button class="icon-btn" data-out="' + u.id + '" title="Sign out on all devices">' + I('out') + '</button>' + (u.id !== App.user.id ? '<button class="icon-btn" data-del="' + u.id + '" title="Delete">' + I('trash') + '</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table>';
         c._users = r[0].users;
         $('#sec-tab', c).addEventListener('click', securityLog);
+        $('#dev-tab', c).addEventListener('click', devices);
       });
     }
     function securityLog() {
       App.api('GET', '/security-log').then(function (r) {
-        c.innerHTML = '<div class="tabs"><button id="u-tab">Users</button><button class="on">Security log</button></div><table class="table"><thead><tr><th>When</th><th>Event</th><th>User</th><th>IP</th><th>Details</th></tr></thead><tbody>' + r.log.map(function (l) {
+        c.innerHTML = '<div class="tabs"><button id="u-tab">Users</button><button class="on">Security log</button><button id="dev-tab">Devices</button></div><table class="table"><thead><tr><th>When</th><th>Event</th><th>User</th><th>IP</th><th>Details</th></tr></thead><tbody>' + r.log.map(function (l) {
           var bad = /failed|rejected|blocked|csrf/.test(l.event);
           return '<tr><td class="small">' + esc(App.date(l.created_at)) + '</td><td>' + chip(l.event.replace(/_/g, ' '), bad ? 'red' : l.event === 'login' ? 'ok' : '') + '</td><td class="small">' + esc(l.email) + '</td><td class="small mono">' + esc(l.ip) + '</td><td class="small muted">' + esc(l.detail) + '</td></tr>';
         }).join('') + '</tbody></table>';
         $('#u-tab', c).addEventListener('click', load);
+        $('#dev-tab', c).addEventListener('click', devices);
+      }).catch(App.fail);
+    }
+    // the browsers each user has signed in from (10 Dec 2026): a new one needs the link in an e-mail first, when the
+    // check is on (Settings → Signing in from a new device); forget one and its next sign-in needs the e-mail again
+    function devices() {
+      return App.api('GET', '/users/devices').then(function (r) {
+        var by = {}, order = [];
+        r.devices.forEach(function (x) { if (!by[x.user_id]) { by[x.user_id] = []; order.push(x.user_id); } by[x.user_id].push(x); });
+        c.innerHTML = '<div class="tabs"><button id="u-tab">Users</button><button id="sec-tab">Security log</button><button class="on">Devices</button></div>' +
+          '<p class="small" style="margin:0 0 1rem">' + chip(r.check.active ? 'On' : 'Off', r.check.active ? 'ok' : '') + ' ' + esc(App.t(r.check.message)) + ' <a href="#/settings">' + esc(App.t('Settings')) + '</a></p>' +
+          (order.length ? '<table class="table"><thead><tr><th>User</th><th>Device</th><th>IP</th><th>Added</th><th>Last sign-in</th><th></th></tr></thead><tbody>' + order.map(function (uid) {
+            return by[uid].map(function (x, i) {
+              return '<tr><td>' + (i ? '' : '<b>' + esc(x.name || '–') + '</b><div class="small muted">' + esc(x.email) + '</div>') + '</td><td>' + esc(x.label) + '</td><td class="small mono">' + esc(x.ip) + '</td><td class="small">' + esc(App.date(x.created_at)) + '</td><td class="small">' + esc(App.date(x.last_used)) + '</td>' +
+                '<td class="actions"><button class="btn btn-sm" data-forget="' + x.id + '">Forget</button></td></tr>';
+            }).join('');
+          }).join('') + '</tbody></table>' : '<div class="card empty">No known devices yet.</div>');
+        $('#u-tab', c).addEventListener('click', load);
+        $('#sec-tab', c).addEventListener('click', securityLog);
       }).catch(App.fail);
     }
     var roleOpts = function () { return roles.map(function (r) { return [String(r.id), r.name]; }); };
@@ -703,12 +723,13 @@
     }
     $('#new-user').addEventListener('click', function () { edit(null); });
     c.addEventListener('click', function (e) {
-      var ed = e.target.closest('[data-edit]'), d = e.target.closest('[data-del]'), o = e.target.closest('[data-out]');
+      var ed = e.target.closest('[data-edit]'), d = e.target.closest('[data-del]'), o = e.target.closest('[data-out]'), fg = e.target.closest('[data-forget]');
+      if (fg) App.confirm('Forget this device? The next sign-in from it needs the link in the e-mail again.', 'Forget', true).then(function (ok) { if (ok) App.api('DELETE', '/users/devices/' + fg.getAttribute('data-forget')).then(function () { App.toast('Device forgotten'); devices(); }).catch(App.fail); });
       if (ed) edit(c._users.find(function (u) { return u.id === +ed.getAttribute('data-edit'); }));
       if (o) App.api('POST', '/users/' + o.getAttribute('data-out') + '/revoke-sessions').then(function (r) { App.toast(r.revoked + ' session(s) signed out'); }).catch(App.fail);
       if (d) App.confirm('Delete this user?', 'Delete', true).then(function (ok) { if (ok) App.api('DELETE', '/users/' + d.getAttribute('data-del')).then(load).catch(App.fail); });
     });
-    return load();
+    return tab === 'devices' ? devices() : load();
   } };
 
   // =========================== Roles ===========================

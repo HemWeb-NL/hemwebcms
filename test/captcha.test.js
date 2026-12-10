@@ -73,6 +73,17 @@ test('captcha: the CMS sign-in asks for it when "Signing in to the CMS" is on', 
   assert.match((await anon.get('/admin/')).headers.get('content-security-policy') || '', /challenges\.cloudflare\.com/);
   const r = await anon.post('/admin/api/auth/login', { email: 'admin@example.com', hash: '0'.repeat(64) });
   assert.equal(r.status, 400); assert.equal(r.json.captcha, true);
+  // (10 Dec 2026) a made-up token is refused; with a good one the sign-in goes through; "forgot your password" asks too
+  assert.equal((await anon.post('/admin/api/auth/login', { email: 'admin@example.com', hash: await anon.hash('Admin-password-123'), captcha: 'made-up' })).status, 400);
+  const ok = await anon.post('/admin/api/auth/login', { email: 'admin@example.com', hash: await anon.hash('Admin-password-123'), captcha: 'good-token' });
+  assert.equal(ok.status, 200, ok.text); assert.ok(ok.json.csrf);
+  assert.ok(seen.some((x) => x.response === 'good-token'));
+  const forgot = await client(srv.base).post('/admin/api/auth/forgot', { email: 'admin@example.com' });
+  assert.equal(forgot.status, 400); assert.equal(forgot.json.captcha, true);
+  // the sign-in screen puts the widget in its form: the script for forms with data-captcha="admin", the area in its config
+  const js = (await anon.get('/site-assets/captcha.js')).text;
+  assert.match(js, /data-captcha/);
+  assert.deepEqual(params.json.captcha.areas, ['forms', 'admin']);
   // off again: nothing asked, nothing in the page
   assert.equal((await admin.put(PANEL, { provider: 'none' })).status, 200);
   assert.equal((await anon.get('/admin/api/auth/params')).json.captcha, undefined);

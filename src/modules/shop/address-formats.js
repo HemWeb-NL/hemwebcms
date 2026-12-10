@@ -9,6 +9,8 @@
 //   postal_code (written the local way: "2611 AB", "SW1A 1AA", "K1A 0B1", "01310-100"), country.
 // Fields: street_name + house_number (+ house_addition) where the number is written after the street and checked
 // apart (NL, BE, DE …), otherwise line1; line2; district; city; region; postal_code.
+// Since 10 Dec 2026 every country and territory of ./countries.js has a format: the written-out ones in FORMATS, the
+// others from the table P (postal code pattern and place) and NO_POSTAL (countries without postal codes).
 
 const R = (list) => list.split('|').map((x) => { const [code, name] = x.split(':'); return [code, name || code]; });
 const REGIONS = {
@@ -68,7 +70,8 @@ const FORMATS = {
   PT: F({ zip: '^\\d{4}-?\\d{3}$', zipFmt: 'pt', example: '1100-148' }),
   IT: F({ rows: [['line1'], ['line2'], ['postal_code', 'city', 'region']], require: ['line1', 'city', 'postal_code', 'region'], zip: '^\\d{5}$', example: '00184', labels: { postal: 'CAP', region: 'Province (e.g. RM)' } }),
   GB: F({ rows: L.uk, zip: '^(GIR\\s?0AA|[A-Z]{1,2}\\d[A-Z\\d]?\\s?\\d[A-Z]{2})$', zipFmt: 'gb', example: 'SW1A 1AA', labels: { postal: 'Postcode', city: 'Town/City', region: 'County' } }),
-  IE: F({ rows: [['line1'], ['line2'], ['city', 'region'], ['postal_code']], require: ['line1', 'city', 'region'], zip: '^([AC-FHKNPRTV-Y]\\d{2}|D6W)\\s?[0-9AC-FHKNPRTV-Y]{4}$', zipFmt: 'ie', example: 'D02 X285', labels: { postal: 'Eircode', city: 'Town/City', region: 'County' }, regionList: 'IE' }),
+  // Ireland: the county may be left out (An Post: the Eircode alone finds the address; 10 Dec 2026)
+  IE: F({ rows: [['line1'], ['line2'], ['city', 'region'], ['postal_code']], require: ['line1', 'city'], zip: '^([AC-FHKNPRTV-Y]\\d{2}|D6W)\\s?[0-9AC-FHKNPRTV-Y]{4}$', zipFmt: 'ie', example: 'D02 X285', labels: { postal: 'Eircode', city: 'Town/City', region: 'County' }, regionList: 'IE' }),
   US: F({ rows: L.cityFirst, require: ['line1', 'city', 'region', 'postal_code'], zip: '^\\d{5}(-?\\d{4})?$', zipFmt: 'us', example: '95014', labels: { postal: 'ZIP code', region: 'State' }, regionList: 'US' }),
   CA: F({ rows: L.cityFirst, require: ['line1', 'city', 'region', 'postal_code'], zip: '^[ABCEGHJ-NPRSTVXY]\\d[ABCEGHJ-NPRSTV-Z]\\s?\\d[ABCEGHJ-NPRSTV-Z]\\d$', zipFmt: 'ca', example: 'K1A 0B1', labels: { region: 'Province' }, regionList: 'CA' }),
   MX: F({ rows: [['line1'], ['line2'], ['district'], ['postal_code', 'city'], ['region']], require: ['line1', 'city', 'region', 'postal_code'], zip: '^\\d{5}$', example: '06600', labels: { district: 'Neighbourhood (colonia)', region: 'State' }, regionList: 'MX' }),
@@ -107,6 +110,72 @@ const FORMATS = {
   AW: F({ rows: [['line1'], ['line2'], ['city']], require: ['line1', 'city'] }),
   SR: F({ rows: [['line1'], ['line2'], ['city', 'region']], require: ['line1', 'city'], labels: { region: 'District' } }),
 };
+
+// Every other country and territory (10 Dec 2026), after Google's address metadata and the UPU's addressing guide:
+// where the postal code stands, its pattern and an example, and options.
+//   pf: the postal code before the city ("1000 Skopje"); cf: the city, then the postal code ("Kathmandu 44600");
+//   pl: the postal code on a line of its own; uk: the British way (Town/City, Postcode); us: US territories (ZIP code)
+//   options: opt = the postal code may be left empty; region = the name of an (optional) region field, regionReq = it
+//   is required; prefix = written before a postal code typed as digits only ("MD-2012"); fmt = see normalizePostal
+const P = {
+  AD: ['pf', 'AD\\d{3}', 'AD500', { prefix: 'AD' }], AL: ['pf', '\\d{4}', '1001'], AM: ['pf', '(37)?\\d{4}', '0010', { region: 'Province' }],
+  AX: ['pf', '22\\d{3}', '22100'], AZ: ['pf', '(AZ\\s?)?\\d{4}', 'AZ 1000', { prefix: 'AZ ' }], BA: ['pf', '\\d{5}', '71000'],
+  BL: ['pf', '9[78][01]\\d{2}', '97133'], BY: ['pf', '\\d{6}', '220050', { region: 'Region' }], CV: ['pf', '\\d{4}', '7600', { region: 'Island' }],
+  DO: ['pf', '\\d{5}', '10101'], DZ: ['pf', '\\d{5}', '16000'], EC: ['pf', '\\d{6}', '170150'], EH: ['pf', '\\d{5}', '70000'],
+  ET: ['pf', '\\d{4}', '1000'], FO: ['pf', '(FO-?)?\\d{3}', '100'], GE: ['pf', '\\d{4}', '0105'], GF: ['pf', '9[78]3\\d{2}', '97300'],
+  GL: ['pf', '39\\d{2}', '3900'], GN: ['pf', '\\d{3}', '001'], GP: ['pf', '9[78][01]\\d{2}', '97100'], GT: ['pf', '\\d{5}', '01001'],
+  GW: ['pf', '\\d{4}', '1000'], HT: ['pf', '(HT)?\\d{4}', '6110'], KG: ['pf', '\\d{6}', '720001'], KW: ['pf', '\\d{5}', '13001'],
+  KZ: ['pf', '[A-Z0-9]{6,7}', '050000', { opt: true, region: 'Region' }], LA: ['pf', '\\d{5}', '01160'], LR: ['pf', '\\d{4}', '1000'],
+  MD: ['pf', '(MD-?)?\\d{4}', 'MD-2012', { prefix: 'MD-' }], ME: ['pf', '8\\d{4}', '81000'], MF: ['pf', '9[78][01]\\d{2}', '97150'],
+  MG: ['pf', '\\d{3}', '101'], MK: ['pf', '\\d{4}', '1000'], MQ: ['pf', '9[78]2\\d{2}', '97200'], MU: ['pf', '\\d{3}(\\d{2}|[A-Z]{2}\\d{3})', '11302'],
+  MZ: ['pf', '\\d{4}', '1100', { region: 'Province' }], NC: ['pf', '988\\d{2}', '98800'], NE: ['pf', '\\d{4}', '8001'],
+  NI: ['pf', '\\d{5}', '11001', { opt: true, region: 'Department' }], OM: ['pf', '(PC\\s?)?\\d{3}', '112'], PF: ['pf', '987\\d{2}', '98714', { region: 'Island' }],
+  PM: ['pf', '9[78]5\\d{2}', '97500'], PY: ['pf', '\\d{4}', '1209'], RE: ['pf', '9[78]4\\d{2}', '97400'], SJ: ['pf', '\\d{4}', '9170'],
+  SM: ['pf', '4789\\d', '47890'], SN: ['pf', '\\d{5}', '10200'], SV: ['pf', '(CP\\s?)?[1-3][1-7][0-2]\\d', '1101', { opt: true, region: 'Department' }],
+  TJ: ['pf', '\\d{6}', '734000'], TM: ['pf', '7\\d{5}', '744000'], TN: ['pf', '\\d{4}', '1000'], TZ: ['pf', '\\d{4,5}', '11101', { opt: true }],
+  UY: ['pf', '\\d{5}', '11000', { region: 'Department' }], UZ: ['pf', '\\d{6}', '100000', { region: 'Region' }], VA: ['pf', '00120', '00120'],
+  WF: ['pf', '986\\d{2}', '98600'], XK: ['pf', '[1-7]\\d{4}', '10000'], YT: ['pf', '976\\d{2}', '97600'], ZM: ['pf', '\\d{5}', '10101'],
+  BB: ['cf', 'BB\\d{5}', 'BB11000', { opt: true, prefix: 'BB', region: 'Parish' }], BD: ['cf', '\\d{4}', '1000'], BH: ['cf', '\\d{3,4}', '317'],
+  BM: ['cf', '[A-Z]{2}\\s?([A-Z]{2}|\\d{2})', 'HM 12'], BN: ['cf', '[A-Z]{2}\\s?\\d{4}', 'BS8811'], BT: ['cf', '\\d{5}', '11001'],
+  CC: ['cf', '6799', '6799'], CX: ['cf', '6798', '6798'], HM: ['cf', '7151', '7151'], NF: ['cf', '2899', '2899'], JO: ['cf', '\\d{5}', '11118'],
+  KH: ['cf', '\\d{5,6}', '120101'], LB: ['cf', '\\d{4}(\\s?\\d{4})?', '1107 2810', { opt: true }], LS: ['cf', '\\d{3}', '100'], MM: ['cf', '\\d{5}', '11181'],
+  MV: ['cf', '\\d{5}', '20026'], NP: ['cf', '\\d{5}', '44600'], PE: ['cf', '\\d{5}', '15001', { region: 'Region' }], PG: ['cf', '\\d{3}', '111', { region: 'Province' }],
+  SO: ['cf', '[A-Z]{2}\\s?\\d{5}', 'JH 09010', { opt: true, region: 'Region' }], VC: ['cf', '(VC\\s?)?\\d{4}', 'VC0100', { prefix: 'VC' }],
+  VE: ['cf', '\\d{4}(-?[A-Z])?', '1010', { region: 'State' }],
+  AF: ['pl', '\\d{4}', '1001'], AI: ['pl', '(AI-?)?2640', 'AI-2640', { prefix: 'AI-' }], CR: ['pl', '\\d{5}', '10101', { region: 'Province' }],
+  CU: ['pl', '\\d{5}', '10400', { region: 'Province' }], HN: ['pl', '\\d{5}', '11101', { opt: true, region: 'Department' }],
+  IQ: ['pl', '\\d{5}', '10001', { region: 'Governorate' }], IR: ['pl', '\\d{5}-?\\d{5}', '11936-12345', { region: 'Province' }],
+  KY: ['pl', 'KY\\d-\\d{4}', 'KY1-1100', { region: 'Island' }], LK: ['pl', '\\d{5}', '00100'], MN: ['pl', '\\d{5}', '14200', { region: 'Province' }],
+  MS: ['pl', 'MSR\\s?\\d{4}', 'MSR 1110', { opt: true }], NA: ['pl', '\\d{5}', '10001', { opt: true }],
+  RU: ['pl', '\\d{6}', '125009', { region: 'Region', regionReq: true }], SD: ['pl', '\\d{5}', '11111'], SZ: ['pl', '[HLMS]\\d{3}', 'H100'],
+  TT: ['pl', '\\d{6}', '120110', { opt: true }], VG: ['pl', 'VG\\s?\\d{4}', 'VG1110', { prefix: 'VG' }],
+  GG: ['uk', 'GY\\d[\\dA-Z]?\\s?\\d[ABD-HJLN-UW-Z]{2}', 'GY1 1AA', { fmt: 'gb' }], JE: ['uk', 'JE\\d[\\dA-Z]?\\s?\\d[ABD-HJLN-UW-Z]{2}', 'JE2 3AB', { fmt: 'gb' }],
+  IM: ['uk', 'IM\\d[\\dA-Z]?\\s?\\d[ABD-HJLN-UW-Z]{2}', 'IM1 1AD', { fmt: 'gb' }], GI: ['uk', 'GX11\\s?1AA', 'GX11 1AA', { fmt: 'gb' }],
+  FK: ['uk', 'FIQQ\\s?1ZZ', 'FIQQ 1ZZ', { fmt: 'gb' }], GS: ['uk', 'SIQQ\\s?1ZZ', 'SIQQ 1ZZ', { fmt: 'gb' }], IO: ['uk', 'BBND\\s?1ZZ', 'BBND 1ZZ', { fmt: 'gb' }],
+  PN: ['uk', 'PCRN\\s?1ZZ', 'PCRN 1ZZ', { fmt: 'gb' }], SH: ['uk', '(ASCN|STHL|TDCU)\\s?1ZZ', 'STHL 1ZZ', { fmt: 'gb' }], TC: ['uk', 'TKCA\\s?1ZZ', 'TKCA 1ZZ', { fmt: 'gb' }],
+  AS: ['us', '96799(-?\\d{4})?', '96799'], FM: ['us', '9694[1-4](-?\\d{4})?', '96941'], GU: ['us', '969([12]\\d|3[12])(-?\\d{4})?', '96910'],
+  MH: ['us', '969[67]\\d(-?\\d{4})?', '96960'], MP: ['us', '9695[0-2](-?\\d{4})?', '96950'], PR: ['us', '00[679]\\d{2}(-?\\d{4})?', '00901'],
+  PW: ['us', '969(39|40)(-?\\d{4})?', '96940'], UM: ['us', '96898(-?\\d{4})?', '96898'], VI: ['us', '008([0-4]\\d|5[01])(-?\\d{4})?', '00802'],
+};
+// countries without postal codes: no postal code field at all ([code, region label, region required])
+const NO_POSTAL = [['AG'], ['AO'], ['AQ'], ['BF'], ['BI'], ['BJ'], ['BO', 'Department'], ['BQ'], ['BS', 'Island'], ['BV'], ['BW'], ['BZ'], ['CD'], ['CF'],
+  ['CG'], ['CI'], ['CK'], ['CM'], ['DJ'], ['DM'], ['ER'], ['FJ'], ['GA'], ['GD'], ['GH', 'Region'], ['GM'], ['GQ'], ['GY'], ['JM', 'Parish', true], ['KI', 'Island'],
+  ['KM'], ['KN', 'Island'], ['KP'], ['LC'], ['LY'], ['ML'], ['MO'], ['MR'], ['MW'], ['NR', 'District'], ['NU'], ['PA', 'Province'], ['PS'], ['RW'], ['SB'],
+  ['SC'], ['SL'], ['SS'], ['ST'], ['SX'], ['SY'], ['TD'], ['TF'], ['TG'], ['TK'], ['TL'], ['TO'], ['TV', 'Island'], ['UG'], ['VU'], ['WS'], ['YE'], ['ZW']];
+function fromTable(lay, zip, example, o = {}) {
+  const reg = o.region ? [['region']] : [];
+  const rows = lay === 'pf' ? [['line1'], ['line2'], ['postal_code', 'city'], ...reg]
+    : lay === 'cf' || lay === 'us' ? [['line1'], ['line2'], ['city', 'postal_code'], ...reg]
+      : lay === 'none' ? [['line1'], ['line2'], ['city'], ...reg]
+        : [['line1'], ['line2'], ['city'], ...reg, ['postal_code']]; // pl, uk
+  const require = ['line1', 'city', ...(o.opt || lay === 'none' ? [] : ['postal_code']), ...(o.regionReq ? ['region'] : [])];
+  const labels = { ...(lay === 'uk' ? { postal: 'Postcode', city: 'Town/City' } : lay === 'us' ? { postal: 'ZIP code' } : {}), ...(o.region ? { region: o.region } : {}) };
+  return F({ rows, require, labels, ...(zip ? { zip: `^(?:${zip})$`, example } : {}), ...(o.fmt || lay === 'us' ? { zipFmt: o.fmt || 'us' } : {}), ...(o.prefix ? { prefix: o.prefix } : {}) });
+}
+for (const [cc, [lay, zip, example, o]] of Object.entries(P)) if (!FORMATS[cc]) FORMATS[cc] = fromTable(lay, zip, example, o);
+for (const [cc, region, req] of NO_POSTAL) if (!FORMATS[cc]) FORMATS[cc] = fromTable('none', '', '', { region, regionReq: !!req });
+
+// a country we know nothing about: the postal code is asked but not required, and a region may be given
 const DEFAULT = F({ rows: [['line1'], ['line2'], ['postal_code', 'city'], ['region']], require: ['line1', 'city'], labels: { region: 'State / province / region' } });
 
 const FIELDS = ['street_name', 'house_number', 'house_addition', 'line1', 'line2', 'district', 'city', 'region', 'postal_code'];
@@ -126,6 +195,23 @@ function format(cc) {
   return out;
 }
 const formats = (countries) => Object.fromEntries((countries || []).map((c) => [String(c).toUpperCase(), format(c)]));
+// does the country use postal codes? (Hong Kong, the Emirates, Ireland's optional Eircode … see NO_POSTAL)
+const hasPostal = (cc) => format(cc).rows.some((r) => r.includes('postal_code'));
+// The format without what every country shares (10 Dec 2026): the labels only where they differ from BASE_LABELS
+// (merge with labels()) and no autocomplete map, so a checkout offering every country stays small. The browser
+// merges them back (public/shop/shop.js fmtOf, public/shop/address.js).
+function compact(cc) {
+  const f = format(cc), own = (FORMATS[String(cc || '').toUpperCase()] || DEFAULT).labels || {};
+  const labels = {};
+  for (const [k, v] of Object.entries(own)) labels[k === 'postal' ? 'postal_code' : k] = v;
+  const out = { rows: f.rows, require: f.require, labels, zip: f.zip, example: f.example };
+  if (f.regions) out.regions = f.regions;
+  return out;
+}
+// the labels every country shares (postal_code included), for compact()
+const labels = () => { const l = { ...BASE_LABELS, postal_code: BASE_LABELS.postal }; delete l.postal; return l; };
+// a format with its labels translated (T: the site's translator)
+const localize = (f, T) => ({ ...f, labels: Object.fromEntries(Object.entries(f.labels || {}).map(([k, v]) => [k, T(v)])) });
 
 // postal codes written the local way
 function normalizePostal(cc, v) {
@@ -150,6 +236,8 @@ function normalizePostal(cc, v) {
     case 'lt': if (/^\d{5}$/.test(bare)) s = 'LT-' + bare; else if (/^LT\d{5}$/.test(bare)) s = 'LT-' + bare.slice(2); break;
     default: break;
   }
+  // a code typed as digits only gets its country's letters ("2012" → "MD-2012", "500" → "AD500")
+  if (f.prefix && /^\d+$/.test(bare)) s = f.prefix + bare;
   return s;
 }
 
@@ -184,6 +272,12 @@ function compose(cc, input = {}) {
   };
 }
 
+// the rows of a country's form, filled in with an address: one line per row, "City, Region" where both share a row
+// (10 Dec 2026: every country without a written-out rule below follows its own form)
+function rowLines(rows, a) {
+  const val = { line1: a.street, line2: a.address2, district: a.district, city: a.city, region: a.region, postal_code: a.postal_code };
+  return rows.map((row) => row.reduce((s, k, i) => (val[k] ? s + (s ? (k === 'region' && row[i - 1] === 'city' && row[0] !== 'postal_code' ? ', ' : ' ') : '') + val[k] : s), '')).filter(Boolean);
+}
 // the lines of an address as it is written in its country (for the order page, emails and labels)
 function lines(a) {
   if (!a) return [];
@@ -193,8 +287,9 @@ function lines(a) {
   if (['US', 'CA', 'AU', 'IN'].includes(cc)) out.push([city, [reg, pc].filter(Boolean).join(' ')].filter(Boolean).join(', '));
   else if (cc === 'GB' || cc === 'IE') { out.push(city); if (reg) out.push(reg); if (pc) out.push(pc); }
   else if (cc === 'JP' || cc === 'KR' || cc === 'CN') return [pc ? (cc === 'JP' ? '〒' : '') + pc : '', [reg, city].filter(Boolean).join(' '), ...out].filter(Boolean);
+  else if (FORMATS[cc] && !FORMATS[cc].rows.some((r) => r.includes('street_name'))) return rowLines(FORMATS[cc].rows, a);
   else { out.push([pc, city].filter(Boolean).join(' ')); if (reg) out.push(reg); }
   return out.filter(Boolean);
 }
 
-module.exports = { FORMATS, REGIONS, FIELDS, format, formats, normalizePostal, compose, lines };
+module.exports = { FORMATS, REGIONS, FIELDS, AUTOCOMPLETE, format, formats, compact, labels, localize, hasPostal, normalizePostal, compose, lines };
