@@ -16,7 +16,9 @@
   var rate = 0, rates = null, busy = false;
   var site = !!document.querySelector('[data-cur]'), MENU = SYM === '*';
   var code = 'EUR';
-  try { code = site || MENU ? (localStorage.getItem(SITE_KEY) || 'EUR') : (localStorage.getItem(KEY) === SYM ? SYM : 'EUR'); } catch (e) { /* no storage: euros */ }
+  // a site with its own currency menu: the visitor's choice, else the shop's coin (pepecoin.be: PEP; 10 Dec 2026)
+  var first = site && SYM && SYM !== '*' ? SYM : 'EUR';
+  try { code = site || MENU ? (localStorage.getItem(SITE_KEY) || first) : (localStorage.getItem(KEY) === SYM ? SYM : 'EUR'); } catch (e) { code = first; }
 
   function euro(c) { return new Intl.NumberFormat(lang, { style: 'currency', currency: 'EUR' }).format(c / 100); }
   function amount(n, unit) {
