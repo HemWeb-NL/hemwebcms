@@ -35,8 +35,12 @@ const SETTINGS_FIELDS = [
   { name: 'link_color', type: 'text', label: 'Link colour in the text (optional; the accent colour when empty)', default: '' },
   { name: 'radius', type: 'number', label: 'Corners of the e-mail (px)', default: 12 },
   { name: 'gutter', type: 'number', label: 'Space beside the text (px)', default: 36 },
+  // for a dark design (10 Dec 2026): the thin lines in tables and the background of panels such as the details table
+  { name: 'line', type: 'text', label: 'Line colour in tables (optional)', default: '' },
+  { name: 'panel', type: 'text', label: 'Panel background (optional)', default: '' },
 ];
 // the fonts and muted colour of a design (with the CMS's own when it has none)
+const LN = (s) => s.line || '#E0E3E8', PN = (s) => s.panel || '#EEF1F5';
 const F = (s) => s.font || FONT, H = (s) => s.heading_font || HEAD_FONT, M = (s) => s.muted || '#5D636C', L = (s) => s.link_color || s.accent, G = (s) => Math.max(8, Math.min(60, Number(s.gutter) || 36));
 
 const TYPES = {
@@ -124,7 +128,7 @@ const TYPES = {
     defaults: { title: 'Your order {{order.number}}' },
     render(d, { f, s, v, edit }) {
       const o = v.order || {};
-      const row = (a, b, bold) => `<tr><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${a}</td><td align="right" style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${b}</td></tr>`;
+      const row = (a, b, bold) => `<tr><td style="padding:8px 0;border-bottom:1px solid ${esc(LN(s))};font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${a}</td><td align="right" style="padding:8px 0;border-bottom:1px solid ${esc(LN(s))};font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};${bold ? 'font-weight:700' : ''}">${b}</td></tr>`;
       const lines = (o.items || []).map(l => row(`${esc(l.qty)} × ${esc(l.name)}`, esc(l.total))).join('');
       return `<td style="padding:12px ${G(s)}px">
   <p${f('title')} style="margin:0 0 8px;font-family:${H(s)};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
@@ -141,7 +145,7 @@ const TYPES = {
     defaults: { title: 'The answers' },
     render(d, { f, s, v, edit }) {
       const list = (v.submission && v.submission.fields) || [];
-      const rows = list.map(x => `<tr><td valign="top" style="padding:8px 12px 8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:14px;color:${M(s)};width:34%">${esc(x.label)}</td><td style="padding:8px 0;border-bottom:1px solid #E0E3E8;font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};white-space:pre-wrap">${esc(x.value)}</td></tr>`).join('');
+      const rows = list.map(x => `<tr><td valign="top" style="padding:8px 12px 8px 0;border-bottom:1px solid ${esc(LN(s))};font-family:${F(s)};font-size:14px;color:${M(s)};width:34%">${esc(x.label)}</td><td style="padding:8px 0;border-bottom:1px solid ${esc(LN(s))};font-family:${F(s)};font-size:15px;color:${esc(s.text_color)};white-space:pre-wrap">${esc(x.value)}</td></tr>`).join('');
       return `<td style="padding:12px ${G(s)}px">
   <p${f('title')} style="margin:0 0 8px;font-family:${H(s)};font-size:18px;font-weight:700;color:${esc(s.text_color)}">${fill(d.title, v, { edit })}</p>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows}</table>
@@ -172,8 +176,8 @@ const TYPES = {
       let rows = lookup(v, d.source);
       if (!Array.isArray(rows) || !rows.length) rows = edit ? [['…', esc(`{{${d.source}}}`)]] : [];
       if (!rows.length) return '<td style="height:0;line-height:0;font-size:0"></td>';
-      const body = rows.filter(Array.isArray).map(([k, val, strong], i) => `<tr><td valign="top" style="padding:9px 12px 9px 20px;width:38%;font-family:${F(s)};font-size:14px;line-height:1.45;color:${M(s)};${i ? 'border-top:1px solid #DDE3EC;' : ''}">${esc(k)}</td><td valign="top" style="padding:9px 20px 9px 0;font-family:${F(s)};font-size:${strong ? 17 : 15}px;line-height:1.45;font-weight:${strong ? 800 : 600};color:${esc(s.text_color)};${i ? 'border-top:1px solid #DDE3EC;' : ''}">${String(val ?? '')}</td></tr>`).join('');
-      return `<td style="padding:12px ${G(s)}px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#EEF1F5;border-radius:12px">
+      const body = rows.filter(Array.isArray).map(([k, val, strong], i) => `<tr><td valign="top" style="padding:9px 12px 9px 20px;width:38%;font-family:${F(s)};font-size:14px;line-height:1.45;color:${M(s)};${i ? `border-top:1px solid ${esc(s.line || '#DDE3EC')};` : ''}">${esc(k)}</td><td valign="top" style="padding:9px 20px 9px 0;font-family:${F(s)};font-size:${strong ? 17 : 15}px;line-height:1.45;font-weight:${strong ? 800 : 600};color:${esc(s.text_color)};${i ? `border-top:1px solid ${esc(s.line || '#DDE3EC')};` : ''}">${String(val ?? '')}</td></tr>`).join('');
+      return `<td style="padding:12px ${G(s)}px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:${esc(PN(s))};border-radius:12px">
   ${d.title || edit ? `<tr><td colspan="2"${f('title')} style="padding:14px 20px 2px;font-family:${F(s)};font-size:13px;font-weight:800;color:${M(s)}">${fill(d.title, v, { edit })}</td></tr>` : ''}${body}
 </table></td>`;
     },
@@ -191,7 +195,7 @@ const TYPES = {
   divider: {
     label: 'Divider', icon: 'menu', description: 'Thin line',
     fields: [], defaults: {},
-    render(d, { s }) { return `<td style="padding:12px ${G(s)}px"><div style="height:1px;line-height:1px;background:#E0E3E8">&nbsp;</div></td>`; },
+    render(d, { s }) { return `<td style="padding:12px ${G(s)}px"><div style="height:1px;line-height:1px;background:${esc(LN(s))}">&nbsp;</div></td>`; },
   },
   spacer: {
     label: 'Spacer', icon: 'menu', description: 'Empty space',
@@ -244,7 +248,7 @@ function normalizeDesign(design) {
   const settings = normData(SETTINGS_FIELDS, design?.settings || {});
   for (const k of ['background', 'content_bg', 'accent', 'text_color']) if (!/^#[0-9a-f]{3,8}$/i.test(settings[k])) settings[k] = SETTINGS_FIELDS.find(f => f.name === k).default;
   settings.width = Math.max(480, Math.min(720, settings.width || 600));
-  for (const k of ['heading_color', 'muted', 'button_text', 'link_color']) if (settings[k] && !/^#[0-9a-f]{3,8}$/i.test(settings[k])) settings[k] = SETTINGS_FIELDS.find(f => f.name === k).default;
+  for (const k of ['heading_color', 'muted', 'button_text', 'link_color', 'line', 'panel']) if (settings[k] && !/^#[0-9a-f]{3,8}$/i.test(settings[k])) settings[k] = SETTINGS_FIELDS.find(f => f.name === k).default;
   if (!settings.button_text) settings.button_text = '#FFFFFF';
   // a font is a CSS font-family list: names, quotes, commas and spaces only
   for (const k of ['font', 'heading_font']) settings[k] = String(settings[k] || '').replace(/[^\w\s,'-]/g, '').slice(0, 200).trim();
@@ -283,6 +287,14 @@ function renderRow(design, blockId, vars, owner) {
 }
 
 /** Renders the full email document. edit=true adds the live-editor markers. */
+// a dark design (light text on a dark background): mail apps should not recolour it
+function dark(hex) {
+  const h = String(hex || '').replace('#', ''), x = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6);
+  if (!/^[0-9a-f]{6}$/i.test(x)) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b < 110;
+}
+
 function render(design, vars, { edit = false, subject = '', preheader = '', owner = 'mail' } = {}) {
   const { settings: s, blocks } = normalizeDesign(design);
   const ins = (i) => edit ? `<tr data-cms-unit><td><div class="cms-insert" data-cms-insert="${esc(owner)}" data-cms-index="${i}" hidden><button type="button" aria-label="Add block">+</button></div></td></tr>` : '';
@@ -298,7 +310,7 @@ function render(design, vars, { edit = false, subject = '', preheader = '', owne
   });
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light only"><meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="${dark(s.content_bg) ? 'dark only' : 'light only'}"><meta name="x-apple-disable-message-reformatting">
 <title>${esc(fill(subject, vars, { edit: false }).replace(/&amp;/g, '&'))}</title>
 <style>@media (max-width:${s.width + 20}px){.container{width:100%!important;border-radius:0!important}} body{margin:0;padding:0}</style>
 ${edit ? '<link rel="stylesheet" href="/admin/assets/frame.css"><script src="/admin/assets/frame.js" defer></script>' : ''}
