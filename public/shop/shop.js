@@ -568,7 +568,8 @@
       var captchaToken = window.HemwebCaptcha ? HemwebCaptcha.token(rform) : undefined;   // read now: the widget resets after a send
       var customer = Object.assign({}, st.details, st.delivery === 'ship' ? st.address : {});
       var pt = st.delivery === 'point' && st.point ? { id: st.point.id, postal_code: st.point.postal_code, number: st.point.number, country: st.point.country } : undefined;
-      post('/shop-api/checkout', { items: read(), customer: customer, delivery: st.delivery, point: pt, provider: (provider() || {}).id, note: st.note || '', when: wbox && st.when ? st.when : undefined, terms: terms ? terms.checked : undefined,
+      var coinEl = $('[data-coin-pick] input[name="coin"]:checked');   // the coin picked with the crypto method, if any
+      post('/shop-api/checkout', { items: read(), customer: customer, delivery: st.delivery, point: pt, provider: (provider() || {}).id, coin: coinEl ? coinEl.value : undefined, note: st.note || '', when: wbox && st.when ? st.when : undefined, terms: terms ? terms.checked : undefined,
         create_account: create, password: pw || undefined, marketing: create && $('[name=marketing]', rform).checked, id_check: idc ? idc.checked : undefined, captcha: captchaToken })
         .then(function (r) { location.href = r.redirect || r.checkoutUrl || r.orderUrl; })
         .catch(function (err) {
@@ -659,13 +660,20 @@
   }
   // ======================= a select that submits its form (sorting the products) =======================
   document.addEventListener('change', function (e) { if (e.target.matches && e.target.matches('select[data-autosubmit]') && e.target.form) e.target.form.submit(); });
+  // the coin list with the crypto method: a search through names, symbols and networks
+  document.addEventListener('input', function (e) {
+    if (!e.target.matches || !e.target.matches('[data-coin-search]')) return;
+    var box = e.target.closest('[data-coin-pick]'), q = e.target.value.trim().toLowerCase(), n = 0;
+    $$('[data-coin-name]', box).forEach(function (l) { var on = !q || l.getAttribute('data-coin-name').indexOf(q) >= 0; l.hidden = !on; if (on) n++; });
+    $('[data-coin-none]', box).hidden = n > 0;
+  });
   // the coin logos with the crypto method: from hemweb.nl, else this site's /coin-icons, else hidden
   function coinLogo(img) {
     var m = /\/coin-icons\/([a-z0-9]+)$/.exec(img.src);
     if (m && !img.getAttribute('data-local') && img.src.indexOf(location.origin) !== 0) { img.setAttribute('data-local', '1'); img.src = '/coin-icons/' + m[1]; }
     else img.hidden = true;
   }
-  $$('[data-coin-icons] img').forEach(function (img) {
+  $$('[data-coin-icons] img, [data-coin-pick] img').forEach(function (img) {
     img.addEventListener('error', function () { coinLogo(img); });
     if (img.complete && !img.naturalWidth) coinLogo(img);
   });

@@ -320,6 +320,13 @@ test('prices also in a coin: the rate from the exchange, the script on every pag
   assert.equal((await save({ provider: { id: 'kraken', price_coin: 'pep' } })).status, 200);
   r = await pub.get('/shop-api/coin-price');
   assert.equal(r.status, 200, r.text); assert.equal(r.json.symbol, 'PEP'); assert.equal(r.json.name, 'Pepecoin');
+  // every coin of the checkout with its euro price, and the dollar, for a site's currency menu and converter
+  const all = await pub.get('/shop-api/coin-rates');
+  assert.equal(all.status, 200, all.text);
+  const pep = all.json.coins.find((c) => c.symbol === 'PEP');
+  assert.ok(pep && Math.abs(pep.eur / 0.00012 - 1) < 0.002, all.text.slice(0, 300));
+  assert.ok(all.json.coins.every((c) => c.eur > 0 && c.icon && c.name));
+  assert.equal(new Set(all.json.coins.map((c) => c.symbol)).size, all.json.coins.length, 'one per symbol');
   assert.ok(Math.abs(r.json.eur / 0.00012 - 1) < 0.002, r.text);
   const page = (await pub.get('/product/' + mug.slug)).text;
   assert.match(page, /<script src="\/shop-assets\/coin-price\.js" defer data-coin="PEP"/);
@@ -332,5 +339,11 @@ test('prices also in a coin: the rate from the exchange, the script on every pag
   const cart = (await pub.get('/cart')).text;
   assert.match(cart, /data-coin-icons/);
   assert.match(cart, /\/coin-icons\/btc/);
+  // the coin can be picked at checkout, with a search; the order page then opens on it
+  assert.match(cart, /data-coin-pick/); assert.match(cart, /name="coin" value="BTC"/);
+  const co = await pub.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken', coin: 'LTC' });
+  assert.equal(co.status, 200, co.text);
+  const st = await status(pub, tokenOf(co));
+  assert.equal(st.payment.coin, 'LTC', JSON.stringify(st.payment).slice(0, 200)); assert.equal(st.payment.status, 'awaiting');
   assert.doesNotMatch(cart, /Kraken/);
 });

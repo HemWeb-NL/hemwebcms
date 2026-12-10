@@ -46,6 +46,37 @@ async function rate(sym = symbol()) {
   return now && Date.now() - now.at < 3600e3 * Math.max(SCALE(), 1) ? { ...info, eur: now.eur, at: now.at } : null;
 }
 
+// every coin of the crypto checkout with its euro price, and the dollar: for a site's currency menu and converter
+// (/shop-api/coin-rates). Kraken's public mid prices, fetched together (a coin without a euro market through its second
+// market), kept for two minutes.
+let all = null, allBusy = null;
+async function allRates() {
+  if (all && Date.now() - all.at < 120e3 * SCALE()) return all;
+  if (allBusy) return allBusy;
+  allBusy = (async () => {
+    const shop = db.getSetting('shop', {}) || {};
+    const pay = require('./index'), k = require('./kraken');
+    let coins = [];
+    try { if (pay.enabled(shop, 'kraken')) coins = k.rateCoins(pay.cfgFor(shop, 'kraken', shop.mode)) || []; } catch { coins = []; }
+    const pairs = [...new Set(['ZEURZUSD', ...coins.flatMap((c) => [c.pair, c.via].filter(Boolean))])];
+    const kr = createKraken(), t = {};
+    for (let i = 0; i < pairs.length; i += 25) {
+      try { Object.assign(t, await kr.pub('Ticker', { pair: pairs.slice(i, i + 25).join(',') })); }
+      catch { for (const p of pairs.slice(i, i + 25)) { try { const r = await kr.ticker(p); if (r) t[p] = r; } catch { /* that market is not there */ } } }
+    }
+    const mid = (p) => { const r = t[p]; const b = Number(r && r.b && r.b[0]), a = Number(r && r.a && r.a[0]); return b > 0 && a > 0 ? (a + b) / 2 : b > 0 ? b : a > 0 ? a : null; };
+    const out = [];
+    for (const c of coins) {
+      const m = mid(c.pair), v = c.via ? mid(c.via) : 1;
+      if (m > 0 && v > 0) out.push({ symbol: c.symbol, name: c.name, icon: c.icon, eur: m * v });
+    }
+    const next = { at: Date.now(), eur_usd: mid('ZEURZUSD'), coins: out };
+    if (out.length || !all) all = next;
+    return all;
+  })().finally(() => { allBusy = null; });
+  return allBusy;
+}
+
 // the script on every public page (shop/index.js pageFoot)
 function foot(ctx) {
   const sym = symbol();
@@ -57,6 +88,12 @@ function foot(ctx) {
 }
 
 function routes(app) {
+  app.get('/shop-api/coin-rates', async (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=60');
+    const r = await allRates().catch(() => null);
+    if (!r) return res.status(503).json({ error: 'no rates right now' });
+    res.json({ at: new Date(r.at).toISOString(), eur_usd: r.eur_usd, coins: r.coins });
+  });
   app.get('/shop-api/coin-price', async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
     const sym = symbol();
@@ -67,4 +104,4 @@ function routes(app) {
   });
 }
 
-module.exports = { symbol, rate, foot, routes, _cache: cache };
+module.exports = { symbol, rate, allRates, foot, routes, _cache: cache };

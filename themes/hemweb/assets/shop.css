@@ -80,6 +80,20 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .ck-coins { display: flex; flex-wrap: wrap; gap: 3px; margin: .2rem 0 .1rem; max-width: 30rem; }
 .ck-coins img { width: 18px; height: 18px; border-radius: 50%; background: var(--slab-2); }
 .ck-coins img[hidden] { display: none; }
+/* picking the coin at checkout (under the crypto method, while it is chosen) */
+.ck-coinpick { display: none; margin: -.25rem 0 .75rem; padding: .85rem; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; }
+.ck-choice:has(input:checked) + .ck-coinpick { display: grid; gap: .6rem; }
+.ck-coinpick__q { margin: 0; color: var(--muted); font-size: .9rem; }
+.ck-coinlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .4rem; max-height: 17rem; overflow: auto; padding: 2px; }
+.ck-coin { display: flex; align-items: center; gap: .55rem; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-weight: 500; }
+.ck-coin[hidden] { display: none; }
+.ck-coin input { position: absolute; opacity: 0; pointer-events: none; }
+.ck-coin:has(input:checked) { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+.ck-coin:has(input:focus-visible) { outline: 2px solid var(--red); outline-offset: 2px; }
+.ck-coin img { width: 24px; height: 24px; border-radius: 50%; flex: none; }
+.ck-coin span { display: grid; min-width: 0; line-height: 1.2; }
+.ck-coin small { color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-coinnone { margin: 0; color: var(--muted); }
 .ck-pay-logo { flex: none; width: 2.6rem; height: 1.7rem; border-radius: 5px; background: var(--slab-2) center / 70% no-repeat; }
 .ck-pay-logo.is-mollie { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18' fill='none' stroke='%2322262D' stroke-width='2'/%3E%3C/svg%3E"); }
 .ck-pay-logo.is-stripe { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18M6 15h4' fill='none' stroke='%23635BFF' stroke-width='2'/%3E%3C/svg%3E"); }

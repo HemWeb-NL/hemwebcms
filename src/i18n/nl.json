@@ -3301,6 +3301,8 @@
 "Prices in euros": "Prijzen in euro’s",
 "Prices in {}": "Prijzen in {}",
 "{} coins": "{} munten",
+"Pay with which coin? You can also choose after ordering.": "Met welke munt betaal je? Je kunt ook na het bestellen kiezen.",
+"Coin": "Munt",
 "{} cannot be shipped to this country.": "{} kan niet naar dit land verzonden worden.",
 "{} cannot be shipped to this address: {}": "{} kan niet naar dit adres verzonden worden: {}",
 "check the address": "controleer het adres",

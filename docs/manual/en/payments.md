@@ -40,6 +40,10 @@ These coins come after your own and customers can search them. For every payment
 
 **Logos.** Every coin shows its own logo. Logos are loaded from hemweb.nl, and from the site itself if that doesn't work. Common coins come with the CMS. For any other coin, the logo is fetched once from CoinGecko's public list of coins and then kept. A coin that has no logo anywhere gets a badge with its symbol. You can also give a coin of your own the https address of a logo.
 
+**Picking the coin at checkout.** Under the crypto method the customer can pick the coin and its network right away, with a search; the order page then opens on that coin. They can also choose it after ordering.
+
+**Currencies for a site.** `/shop-api/coin-rates` gives every coin of the checkout with its euro price and the dollar rate (Kraken's public prices, two minutes old at most). A site with its own currency menu (for example pepecoin.be) uses it: when the visitor picks a currency or a coin there, the shop's prices follow.
+
 **QR code and network fee.** Live payments show a QR code: the payment link with the amount (or the address) for a wallet app on a phone. The box also says about how much network fee the customer's wallet adds on top when sending; that fee goes to the network, not to you, and is not part of the amount to send. It is estimated from the network's current fees (Bitcoin and Litecoin: the fee rate of the next half hour; Ethereum and its tokens: the gas price) or a usual fee for other networks.
 
 **Prices in a coin.** Fill in **Also show prices in** with a coin symbol, for example `PEP`. Every price on the site then also shows its worth in that coin (≈ 378,000 PEP), at Kraken’s rate of the last few minutes; no API key is needed for that. A small switch at the bottom left lets visitors list all prices in the coin instead; the site remembers their choice. Orders stay in euros: at checkout the customer sees the exact amount in the coin they pay with.

@@ -833,6 +833,17 @@ module.exports = {
   warm: (cfg) => warm(cfg, modeOf(cfg)),
   // every payment still on its way (also of orders that are paid already: the sale and the payout), every minute
   tickAll: (cfg) => engineFor(cfg, modeOf(cfg)).tick(),
+  // the coins that can be paid with right now, one per symbol, with their markets: for the rates of a site's currency
+  // menu and converter (coin-price.js allRates)
+  rateCoins(cfg) {
+    const mode = modeOf(cfg), h = health[mode];
+    let coins = [];
+    try { coins = engineFor(cfg, mode).cfg().coins; } catch { return []; }
+    warm(cfg, mode);
+    const seen = new Set();
+    return coins.filter((c) => (!h.at || (h.coins[c.id] && h.coins[c.id].ok)) && c.pair && !seen.has(c.symbol) && seen.add(c.symbol))
+      .map((c) => ({ symbol: c.symbol, name: String(c.name).replace(/ \(.*\)$/, ''), icon: iconUrl(c.icon, c.symbol), pair: c.pair, via: c.via || null }));
+  },
   // the checkout shows every coin that can be paid with right now (also the automatic ones), one logo per symbol
   icons(cfg, method) {
     const mode = modeOf(cfg), h = health[mode];
@@ -840,8 +851,8 @@ module.exports = {
     try { coins = engineFor(cfg, mode).cfg().coins; } catch { return null; }
     coins = coins.filter((c) => !h.at || (h.coins[c.id] && h.coins[c.id].ok));
     if (method && method.param) coins = coins.filter((c) => c.id === method.param);
-    const seen = new Set();
-    return coins.filter((c) => !seen.has(c.symbol) && seen.add(c.symbol)).map((c) => ({ name: String(c.name).replace(/ \(.*\)$/, ''), symbol: c.symbol, icon: iconUrl(c.icon, c.symbol) }));
+    // every coin and network (the checkout lets the customer pick one, with a search)
+    return coins.map((c) => ({ id: c.id, name: String(c.name).replace(/ \(.*\)$/, ''), symbol: c.symbol, network: c.network || '', icon: iconUrl(c.icon, c.symbol) }));
   },
   // the settings screen: the coins and the payout; saving them (index.js save())
   viewExtra: (r) => ({ coins: coinsSetting(r), payout: payoutSetting(r), auto: { on: !!(r.auto && r.auto.on), max_spread: (r.auto && r.auto.max_spread) || 1, min_volume: (r.auto && r.auto.min_volume) ?? 100000, max_impact: (r.auto && r.auto.max_impact) || 2 },

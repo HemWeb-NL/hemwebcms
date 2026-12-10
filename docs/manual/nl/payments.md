@@ -40,6 +40,10 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 
 **Logo’s.** Elke munt toont zijn eigen logo. Logo’s worden geladen van hemweb.nl, en van de site zelf als dat niet lukt. Gangbare munten zitten bij de CMS. Voor elke andere munt wordt het logo één keer opgehaald uit de openbare muntenlijst van CoinGecko en daarna bewaard. Een munt die nergens een logo heeft, krijgt een badge met zijn symbool. Je kunt een eigen munt ook het https-adres van een logo geven.
 
+**De munt kiezen bij het afrekenen.** Onder de cryptomethode kan de klant meteen de munt en het netwerk kiezen, met zoeken; de bestelpagina opent dan op die munt. Kiezen kan ook na het bestellen.
+
+**Valuta voor een site.** `/shop-api/coin-rates` geeft elke munt van het afrekenen met zijn europrijs en de dollarkoers (de openbare prijzen van Kraken, hooguit twee minuten oud). Een site met een eigen valutamenu (bijvoorbeeld pepecoin.be) gebruikt dat: kiest de bezoeker daar een valuta of munt, dan volgen de prijzen van de winkel.
+
 **QR-code en netwerkkosten.** Bij live betalingen staat er een QR-code: de betaallink met het bedrag (of het adres) voor een wallet-app op een telefoon. Het vak zegt ook ongeveer hoeveel netwerkkosten de wallet van de klant erbij rekent bij het versturen; die kosten gaan naar het netwerk, niet naar jou, en horen niet bij het bedrag dat de klant stuurt. Ze worden geschat uit de actuele kosten van het netwerk (Bitcoin en Litecoin: het tarief voor het komende halfuur; Ethereum en zijn tokens: de gasprijs) of de gebruikelijke kosten voor andere netwerken.
 
 **Prijzen in een munt.** Vul bij **Prijzen ook tonen in** een muntsymbool in, bijvoorbeeld `PEP`. Elke prijs op de site toont dan ook wat hij waard is in die munt (≈ 378.000 PEP), tegen de koers van Kraken van de laatste paar minuten; daarvoor is geen API-sleutel nodig. Met een klein schakelaartje linksonder kunnen bezoekers alle prijzen in de munt laten zien; de site onthoudt hun keuze. Bestellingen blijven in euro’s: bij het afrekenen ziet de klant het precieze bedrag in de munt waarmee hij betaalt.

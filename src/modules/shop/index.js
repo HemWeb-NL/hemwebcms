@@ -1208,6 +1208,11 @@ module.exports = {
         if (payment.tx) d().prepare('UPDATE orders SET payment_tx = ? WHERE id = ?').run(String(payment.tx).slice(0, 120), orderId);
         if (payment.payUrl) d().prepare('UPDATE orders SET payment_url = ? WHERE id = ?').run(String(payment.payUrl).slice(0, 500), orderId);
         event(orderId, 'payment', provider.manual ? `Waiting for a ${provider.name.toLowerCase()}` : `${provider.name} payment ${payment.id} created (${s.mode})`);
+        // the coin picked at checkout (crypto): the pay box opens on it; one that cannot be paid with now is chosen on the order page
+        if (provider.id === 'kraken' && provider.action && req.body.coin) {
+          try { await provider.action(loadOrder('id', orderId), pay.cfgFor(s, provider.id, s.mode), { action: 'coin', coin: String(req.body.coin).slice(0, 24) }); }
+          catch (e) { event(orderId, 'payment', `Coin ${String(req.body.coin).slice(0, 24)} not available right now: the customer chooses on the order page`); }
+        }
         io.to('admins').emit('order:created', { id: orderId, number, total_cents: cart.total_cents });
         if (provider.id === 'bank') sendTransferMail(loadOrder('id', orderId)).catch((e) => console.error('[shop] mail', e.message));
         res.json({ checkoutUrl: payment.redirect || null, redirect: payment.redirect || `/order/${token}`, orderUrl: `/order/${token}` });
