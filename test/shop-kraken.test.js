@@ -72,6 +72,10 @@ test('test mode: choose a coin, underpaid, simulated payment, paid once the cryp
   page = (await shopper.get('/order/' + t)).text;
   assert.match(page, /class="cx-qr"/, 'the QR code as a preview in test mode'); assert.match(page, /a preview, the address is not a real one/);
   assert.match(page, /Send exactly/); assert.match(page, new RegExp(p.amount.replace('.', '\\.'))); assert.match(page, /data-simulate/);
+  // the order's amounts in the coin being paid at this payment's own price, and its total without the euro price when
+  // that coin is chosen (10 Dec 2026)
+  assert.match(page, /<span data-cents="\d+" data-coin-inline data-fixed="[A-Z]+:[\d.]+">/, 'the order lines carry their amount in the coin');
+  assert.match(page, /data-hide-in="[A-Z]+"> = <\/span>/, 'the euro total hides while the coin is chosen');
 
   r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'simulate', amount: (Number(p.amount) / 2).toFixed(8) });
   assert.equal(r.status, 200, r.text);

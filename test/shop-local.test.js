@@ -161,7 +161,7 @@ test('minimum age, phone, delivery areas and the address lookup at checkout', as
   assert.deepEqual([o.customer.street, o.customer.postal_code, o.customer.city, o.customer.birthdate, o.customer.area], ['Markt 87', '2611 AB', 'Delft', '1990-05-01', 'Delft']);
   assert.equal(o.deposit_cents, 780);
   assert.equal(o.total_cents, 2 * 4495 + 780 + o.shipping_cents);
-  assert.match((await c.get(r.json.orderUrl)).text, /Statiegeld<\/span><span>€\s?7,80/);
+  assert.match((await c.get(r.json.orderUrl)).text, /Statiegeld<\/span><span>(<span[^>]*>)?€\s?7,80/);
   // a hidden throttle: the lookup cannot be used to scrape addresses
   for (let i = 0; i < 60; i++) await c.get('/shop-api/address?postcode=2611AB&number=87');
   assert.equal((await c.get('/shop-api/address?postcode=2611AB&number=87')).status, 429);

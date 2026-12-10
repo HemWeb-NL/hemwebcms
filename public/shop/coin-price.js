@@ -47,6 +47,9 @@
       var alt = !inline && el.nextElementSibling && el.nextElementSibling.hasAttribute('data-coin-alt') ? el.nextElementSibling : null;
       if (!alt && !inline) { alt = document.createElement('small'); alt.className = 'coin-alt'; alt.setAttribute('data-coin-alt', ''); el.parentNode.insertBefore(alt, el.nextSibling); }
       var shown = inCode(c, code);
+      // data-fixed="PEP:541936.28": in that coin, exactly this amount (a crypto payment's own price, 10 Dec 2026)
+      var fixed = (el.getAttribute('data-fixed') || '').split(':');
+      if (fixed.length === 2 && fixed[0] === code && isFinite(+fixed[1]) && fixed[1] !== '') shown = amount(+fixed[1], code);
       // the euro text the page wrote is kept, so a later rewrite by the cart is noticed: any text that is not the one
       // painted here last. (Comparing with the price in the current currency took a dollar price painted before for
       // the euro text, so after switching back to euros the shop showed dollars; 10 Dec 2026.)
@@ -60,6 +63,9 @@
       el.setAttribute('data-painted', el.textContent);
       if (alt && !alt.title) alt.title = me.getAttribute('data-note') || '';
     }
+    // data-hide-in="PEP": hidden while that currency is chosen (the euro price beside the amount to send in PEP)
+    var hide = document.querySelectorAll('[data-hide-in]');
+    for (var j = 0; j < hide.length; j++) { var off = hide[j].getAttribute('data-hide-in') === code; if (hide[j].hidden !== off) hide[j].hidden = off; }
     busy = false;
   }
 

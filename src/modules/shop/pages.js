@@ -205,6 +205,12 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
 
 // ---------- order ----------
 function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], carrierName = (x) => x, payLink = '', payView = null, methodName = '' }) {
+  // the order's amounts in the visitor's currency too, like its total (coin-price.js): every line, shipping and the VAT,
+  // not only the total (10 Dec 2026); inline, so no second line under them
+  // paid in crypto: in that coin at the payment's own price, the same as "What you pay" (data-fixed)
+  const fx = payView && payView.symbol && payView.price > 0 ? payView : null;
+  const fixed = (c) => (fx ? ` data-fixed="${h.esc(fx.symbol)}:${+((c || 0) / 100 / fx.price).toFixed(8)}"` : '');
+  const cm = (c) => ((o.currency || 'EUR') === 'EUR' ? `<span data-cents="${Math.round(c || 0)}" data-coin-inline${fixed(c)}>${h.money(c, o.currency)}</span>` : h.money(c, o.currency));
   const [title, text] = copy;
   const ok = ['paid', 'processing', 'shipped', 'completed'].includes(o.status);
   const steps = ['pending_payment', 'paid', 'processing', 'shipped', 'completed'];
@@ -229,13 +235,13 @@ function order({ o, T, h, copy, bank, provider, pickup, signedIn, parcels = [], 
   ${o.point ? `<div class="card order-point"><h2>${T('Your pick-up point')}</h2><p><b>${h.esc(o.point.name)}</b><br>${h.esc(o.point.street)} ${h.esc(o.point.number)}<br>${h.esc(o.point.postal_code)} ${h.esc(o.point.city)}</p><p class="note">${T('We let you know when your parcel is ready to collect.')}</p></div>` : ''}
   ${pickup && ok ? `<div class="card"><h2>${h.esc(pickup.pickup_label || T('Pick up'))}</h2>${pickup.pickup_address ? `<p>${h.esc(pickup.pickup_address)}</p>` : ''}${pickup.pickup_note ? `<p class="note">${h.esc(pickup.pickup_note)}</p>` : ''}</div>` : ''}
   <div class="card order-summary">
-    ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${h.money(l.total_cents, o.currency)}</span></div>`).join('')}
-    ${o.deposit_cents ? `<div class="line"><span>${T('Deposit')}</span><span>${h.money(o.deposit_cents, o.currency)}</span></div>` : ''}
-    ${o.delivery === 'none' ? '' : `<div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? h.money(o.shipping_cents, o.currency) : T('Free')}</span></div>`}
-    ${o.payment_fee_cents ? `<div class="line"><span>${T('Payment costs')}</span><span>${h.money(o.payment_fee_cents, o.currency)}</span></div>` : ''}
-    <div class="line total"><span>${T('Total')}</span><span><span${(o.currency || 'EUR') === 'EUR' ? ` data-cents="${o.total_cents}"` : ''}>${h.money(o.total_cents, o.currency)}</span></span></div>
-    ${o.refunded_cents ? `<div class="line"><span>${T('Refunded')}</span><span>− ${h.money(o.refunded_cents, o.currency)}</span></div>` : ''}
-    <p class="note">${T('Including {} VAT', h.money(o.vat_cents, o.currency))}${methodName || provider ? ' · ' + h.esc(methodName || T(provider.name)) : ''}</p>
+    ${o.items.map(l => `<div class="line"><span>${l.qty} × ${h.esc(l.name)}</span><span>${cm(l.total_cents)}</span></div>`).join('')}
+    ${o.deposit_cents ? `<div class="line"><span>${T('Deposit')}</span><span>${cm(o.deposit_cents)}</span></div>` : ''}
+    ${o.delivery === 'none' ? '' : `<div class="line"><span>${o.delivery === 'pickup' ? T('Pick-up') : o.delivery === 'point' ? T('Delivery to a pick-up point') : T('Shipping')}</span><span>${o.shipping_cents ? cm(o.shipping_cents) : T('Free')}</span></div>`}
+    ${o.payment_fee_cents ? `<div class="line"><span>${T('Payment costs')}</span><span>${cm(o.payment_fee_cents)}</span></div>` : ''}
+    <div class="line total"><span>${T('Total')}</span><span><span${(o.currency || 'EUR') === 'EUR' ? ` data-cents="${o.total_cents}"${fixed(o.total_cents)}` : ''}>${h.money(o.total_cents, o.currency)}</span></span></div>
+    ${o.refunded_cents ? `<div class="line"><span>${T('Refunded')}</span><span>− ${cm(o.refunded_cents)}</span></div>` : ''}
+    <p class="note">${T('Including {} VAT', cm(o.vat_cents))}${methodName || provider ? ' · ' + h.esc(methodName || T(provider.name)) : ''}</p>
   </div>
   <div class="actions">${['canceled', 'expired', 'failed'].includes(o.status) ? `<a class="btn btn-red" href="/cart#review">${T('Try again')}</a>` : `<a class="btn btn-ghost-dark" href="/">${T('Back to the website')}</a>`}${signedIn ? `<a class="btn btn-ghost-dark" href="/account#orders">${T('My orders')}</a>` : ''}</div>
 </div></section>`;
@@ -249,6 +255,10 @@ const CX_STEPS = ['Choose a coin', 'Pay', 'Confirmation', 'Processing', 'Done'];
 function qrSvg(text, label) { try { return require('./payments/qr').svg(text, { label, px: 168 }); } catch { return ''; } }
 function cryptoBox(v, { T, h, o }) {
   const money = (eur) => h.money(Math.round(eur * 100), o.currency || 'EUR');
+  // "What you pay" in the visitor's currency too (coin-price.js, 10 Dec 2026): in the coin being paid at this
+  // payment's own price (data-fixed), so the lines add up to the amount to send; in other currencies at today's rate
+  const eurOrder = (o.currency || 'EUR') === 'EUR';
+  const cm = (eur) => (eurOrder ? `<span data-cents="${Math.round(eur * 100)}" data-coin-inline${v.symbol && v.price > 0 ? ` data-fixed="${h.esc(v.symbol)}:${+(eur / v.price).toFixed(8)}"` : ''}>${money(eur)}</span>` : money(eur));
   // the price of one coin: a coin worth less than a cent (PEP) with its significant digits
   const unitMoney = (eur) => (eur >= 0.01 ? money(eur) : new Intl.NumberFormat(v.lang || 'en', { style: 'currency', currency: o.currency || 'EUR', maximumSignificantDigits: 3 }).format(eur));
   const sym = v.symbol ? ` ${h.esc(v.symbol)}` : '';
@@ -261,15 +271,15 @@ function cryptoBox(v, { T, h, o }) {
   const timer = v.timed && !v.expired ? `<div class="cx-timer" data-timer data-deadline="${h.esc(v.deadline)}" data-created="${h.esc(v.createdAt)}"><div class="cx-timer-top"><span>${T('Time left to pay')}</span><b data-timer-text>${T('{} min', Math.max(0, Math.ceil((Date.parse(v.deadline) - Date.now()) / 60000)))}</b></div><span class="cx-bar"><i data-timer-bar></i></span></div>` : '';
   const f = v.fees;
   const fees = f ? `<details class="cx-fees"><summary>${T('What you pay')}</summary><dl>
-    <dt>${T('Order')}</dt><dd>${money(v.eur)}</dd>
-    ${f.surcharge ? `<dt>${T('Crypto surcharge ({}%)', pct(f.surchargePct))}</dt><dd>${money(f.surcharge)}</dd>` : ''}
-    ${f.exchange ? `<dt>${f.via ? T('Exchange fee via {} ({}%)', h.esc(f.via), pct(f.exchangePct)) : T('Exchange fee ({}%)', pct(f.exchangePct))}</dt><dd>${money(f.exchange)}</dd>` : ''}
-    ${f.conversion ? `<dt>${T('Price difference while selling')}</dt><dd>${money(f.conversion)}</dd>` : ''}
-    ${f.withdrawal ? `<dt>${T('Payout fee')}</dt><dd>${money(f.withdrawal)}</dd>` : ''}
-    ${f.deposit ? `<dt>${T('Deposit fee')}</dt><dd>${money(f.deposit)}</dd>` : ''}
-    ${f.minimum ? `<dt>${T('Raised to the minimum amount')}</dt><dd>${money(f.minimum)}</dd>` : ''}
-    <dt class="cx-total">${T('Total')}</dt><dd class="cx-total">${money(v.total)} = ${h.esc(v.amount)}${sym}</dd>
-    ${v.networkFee ? `<dt class="cx-net">${T('Network fee, added by your wallet')}</dt><dd class="cx-net">≈ ${money(v.networkFee.eur)}</dd>` : ''}</dl>
+    <dt>${T('Order')}</dt><dd>${cm(v.eur)}</dd>
+    ${f.surcharge ? `<dt>${T('Crypto surcharge ({}%)', pct(f.surchargePct))}</dt><dd>${cm(f.surcharge)}</dd>` : ''}
+    ${f.exchange ? `<dt>${f.via ? T('Exchange fee via {} ({}%)', h.esc(f.via), pct(f.exchangePct)) : T('Exchange fee ({}%)', pct(f.exchangePct))}</dt><dd>${cm(f.exchange)}</dd>` : ''}
+    ${f.conversion ? `<dt>${T('Price difference while selling')}</dt><dd>${cm(f.conversion)}</dd>` : ''}
+    ${f.withdrawal ? `<dt>${T('Payout fee')}</dt><dd>${cm(f.withdrawal)}</dd>` : ''}
+    ${f.deposit ? `<dt>${T('Deposit fee')}</dt><dd>${cm(f.deposit)}</dd>` : ''}
+    ${f.minimum ? `<dt>${T('Raised to the minimum amount')}</dt><dd>${cm(f.minimum)}</dd>` : ''}
+    <dt class="cx-total">${T('Total')}</dt><dd class="cx-total">${eurOrder ? `<span data-cents="${Math.round(v.total * 100)}" data-coin-inline data-hide-in="${h.esc(v.symbol || '')}">${money(v.total)}</span><span data-hide-in="${h.esc(v.symbol || '')}"> = </span>` : `${money(v.total)} = `}${h.esc(v.amount)}${sym}</dd>
+    ${v.networkFee ? `<dt class="cx-net">${T('Network fee, added by your wallet')}</dt><dd class="cx-net">≈ ${cm(v.networkFee.eur)}</dd>` : ''}</dl>
     <p class="cx-note">${T('At the current price of {} per {}.', unitMoney(v.price), h.esc(v.symbol))}</p></details>` : '';
   const pay = (amount) => `<div class="cx-pay">
     <div class="cx-amount">${icon(v.icon, 'cx-icon cx-icon-lg')}<div><small>${T('Send exactly')}</small><b class="cx-mono">${h.esc(amount)}${sym}</b></div>${copy(amount, T('Amount'))}</div>
