@@ -5,10 +5,14 @@
  * With more, every page has a language and lives under it: /nl/…, /en/…; "/" sends visitors
  * to their language. Translations of a page share a group (pages.translation_of → the first
  * page of the group). Menus and fixed blocks are translated by key: "main--en", "footer--en".
+ * The languages a site can have (10 Dec 2026: 19, the most spoken ones; Arabic is written right to left, dir()).
  */
 const db = require('./db');
 
-const NAMES = { en: 'English', nl: 'Nederlands', de: 'Deutsch', fr: 'Français', es: 'Español' };
+const NAMES = { en: 'English', nl: 'Nederlands', de: 'Deutsch', fr: 'Français', es: 'Español', pt: 'Português', it: 'Italiano', pl: 'Polski',
+  tr: 'Türkçe', ru: 'Русский', uk: 'Українська', ar: 'العربية', hi: 'हिन्दी', id: 'Bahasa Indonesia', vi: 'Tiếng Việt', th: 'ไทย', ja: '日本語', ko: '한국어', zh: '中文' };
+const RTL = new Set(['ar']);
+const dir = (lang) => (RTL.has(lang) ? 'rtl' : 'ltr');
 const CODES = Object.keys(NAMES);
 const site = () => db.getSetting('site', {}) || {};
 
@@ -46,4 +50,4 @@ function preferred(header) {
   return defaultLang();
 }
 
-module.exports = { NAMES, CODES, languages, defaultLang, multi, langOf, homeId, homeIds, keyFor, fromPath, homeHref, preferred };
+module.exports = { NAMES, CODES, dir, languages, defaultLang, multi, langOf, homeId, homeIds, keyFor, fromPath, homeHref, preferred };
