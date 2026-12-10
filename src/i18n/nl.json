@@ -3301,6 +3301,7 @@
 "Prices in euros": "Prijzen in euro’s",
 "Prices in {}": "Prijzen in {}",
 "{} coins": "{} munten",
+"Pay with": "Betalen met",
 "The time to pay is over.": "De tijd om te betalen is voorbij.",
 "Already sent it? A payment in {} can take up to {} minutes before it shows up; we keep watching for it. You can close this page.": "Al verstuurd? Een betaling in {} kan tot {} minuten duren voordat hij zichtbaar is; we blijven erop letten. Je kunt deze pagina sluiten.",
 "It is waiting for confirmations on the {} network; that can take up to {} minutes. You can close this page.": "Hij wacht op bevestigingen op het {}-netwerk; dat kan tot {} minuten duren. Je kunt deze pagina sluiten.",

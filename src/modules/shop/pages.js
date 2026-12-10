@@ -29,11 +29,19 @@ function coinIcons(list, h, T) {
 }
 // under the crypto method: the customer can pick the coin (and its network) right away, with a search; or choose it on
 // the order page after ordering
+// the ways to pay, shown in the cart (10 Dec 2026): each method with its icon, crypto with the logos of its coins
+function accepts(providers, h, T) {
+  if (!providers || !providers.length) return '';
+  return `<div class="ck-accepts"><span class="ck-accepts__h">${h.esc(T('Pay with'))}</span>${providers.map((p) => (p.icons && p.icons.length > 1
+    ? `<span class="ck-accept ck-accept--coins">${coinIcons(p.icons, h, T)}</span>`
+    : `<span class="ck-accept"><span class="ck-pay-logo is-${h.esc(p.provider)} is-m-${h.esc(p.method)}" aria-hidden="true"></span>${h.esc(T(p.name))}</span>`)).join('')}</div>`;
+}
+
 function coinPick(list, h, T) {
   return `<div class="ck-coinpick" data-coin-pick>
     <p class="ck-coinpick__q">${h.esc(T('Pay with which coin? You can also choose after ordering.'))}</p>
     ${list.length > 8 ? `<input type="search" class="ck-coinsearch" placeholder="${h.esc(T('Search a coin'))}" aria-label="${h.esc(T('Search a coin'))}" data-coin-search autocomplete="off">` : ''}
-    <div class="ck-coinlist" role="radiogroup" aria-label="${h.esc(T('Coin'))}">${list.map((c) => `<label class="ck-coin" data-coin-name="${h.esc(`${c.name} ${c.symbol} ${c.network}`.toLowerCase())}"><input type="radio" name="coin" value="${h.esc(c.id)}"><img src="${h.esc(c.icon)}" alt="" width="24" height="24" loading="lazy" decoding="async"><span><b>${h.esc(c.name)}</b><small>${h.esc(c.symbol)}${c.network ? ' · ' + h.esc(c.network) : ''}</small></span></label>`).join('')}</div>
+    <div class="ck-coinlist" role="radiogroup" aria-label="${h.esc(T('Coin'))}">${list.map((c) => `<label class="ck-coin" data-coin-name="${h.esc(`${c.name} ${c.symbol} ${c.network}`.toLowerCase())}"><input type="radio" name="coin" value="${h.esc(c.id)}" data-symbol="${h.esc(String(c.symbol || '').toUpperCase())}"><img src="${h.esc(c.icon)}" alt="" width="24" height="24" loading="lazy" decoding="async"><span><b>${h.esc(c.name)}</b><small>${h.esc(c.symbol)}${c.network ? ' · ' + h.esc(c.network) : ''}</small></span></label>`).join('')}</div>
     <p class="ck-coinnone" data-coin-none hidden>${h.esc(T('No coin found.'))}</p>
   </div>`;
 }
@@ -68,6 +76,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
       <div class="ck-free" data-free hidden></div>
       <p class="ck-closed" data-closed role="status"${ordering.open ? ' hidden' : ''}>${h.esc(ordering.message)}</p>
       <div class="ck-actions"><a class="btn btn-ghost-dark" href="/">${T('Continue shopping')}</a><button type="button" class="btn btn-red" data-next ${s.checkout_enabled ? '' : 'disabled'}>${s.checkout_enabled ? T('Checkout') : T('Checkout is closed')}</button></div>
+      ${accepts(providers, h, T)}
     </section>
 
     <section class="ck-step card" data-step="details" hidden aria-labelledby="ck-h-details">

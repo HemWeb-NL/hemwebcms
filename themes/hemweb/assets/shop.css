@@ -94,6 +94,12 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .ck-coin span { display: grid; min-width: 0; line-height: 1.2; }
 .ck-coin small { color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-coinnone { margin: 0; color: var(--muted); }
+/* the ways to pay in the cart (10 Dec 2026) */
+.ck-accepts { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin-top: 1.1rem; font-size: .85rem; opacity: .9; }
+.ck-accepts__h { font-weight: 700; }
+.ck-accept { display: inline-flex; align-items: center; gap: .4rem; }
+.ck-accept .ck-pay-logo { width: 2rem; height: 1.35rem; }
+.ck-accept--coins .ck-coins { margin: 0; }
 .ck-pay-logo { flex: none; width: 2.6rem; height: 1.7rem; border-radius: 5px; background: var(--slab-2) center / 70% no-repeat; }
 .ck-pay-logo.is-kraken { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cellipse cx='12' cy='7' rx='7' ry='3' fill='none' stroke='%23F59E0B' stroke-width='2'/%3E%3Cpath d='M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5' fill='none' stroke='%23F59E0B' stroke-width='2'/%3E%3C/svg%3E"); }
 .ck-pay-logo.is-mollie { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 6h18v12H3zM3 10h18' fill='none' stroke='%2322262D' stroke-width='2'/%3E%3C/svg%3E"); }

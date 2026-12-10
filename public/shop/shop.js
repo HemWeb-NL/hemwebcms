@@ -43,6 +43,8 @@
   }
   var cur = 'EUR';
   function money(c) { return new Intl.NumberFormat(NL ? 'nl-NL' : 'en-IE', { style: 'currency', currency: cur || 'EUR' }).format((c || 0) / 100); }
+  // a euro price that follows the visitor's currency (coin-price.js shows every element with data-cents in it) (10 Dec 2026)
+  function price(c) { return '<span data-cents="' + Math.round(c || 0) + '">' + money(c) + '</span>'; }
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -119,13 +121,13 @@
 
     // ---------- the cart, the summary and the totals ----------
     function totalsHtml(c) {
-      return '<div class="line"><span>' + T('Subtotal') + '</span><span>' + money(c.subtotal_cents) + '</span></div>' +
-        (c.discount_cents ? '<div class="line ck-discount"><span>' + esc(c.discount_label || T('Discount')) + '</span><span>−' + money(c.discount_cents) + '</span></div>' : '') +
+      return '<div class="line"><span>' + T('Subtotal') + '</span><span>' + price(c.subtotal_cents) + '</span></div>' +
+        (c.discount_cents ? '<div class="line ck-discount"><span>' + esc(c.discount_label || T('Discount')) + '</span><span>−' + price(c.discount_cents) + '</span></div>' : '') +
         (!c.discount_cents && c.discount_next && c.discount_next.missing <= 10 ? '<p class="note ck-discount-next">' + T('Add {} more for {}% off', c.discount_next.missing, String(c.discount_next.percent).replace('.', ',')) + '</p>' : '') +
-        (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + money(c.deposit_cents) + '</span></div>' : '') +
-        '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? money(c.shipping_cents) : T('Free')) + '</span></div>' +
-        (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + money(c.payment_fee_cents) + '</span></div>' : '') +
-        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', money(c.vat_cents)) + '</p>';
+        (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + price(c.deposit_cents) + '</span></div>' : '') +
+        '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? price(c.shipping_cents) : T('Free')) + '</span></div>' +
+        (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + price(c.payment_fee_cents) + '</span></div>' : '') +
+        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', price(c.vat_cents)) + '</p>';
     }
     // the payment step: the costs of each method for this cart, and methods that are not offered for this amount
     function paymentOptions(c) {
@@ -155,21 +157,21 @@
         $('[data-cart-lines]', app).innerHTML = c.lines.map(function (l) {
           var max = l.stock == null ? 99 : Math.min(99, l.stock);
           return '<div class="ck-line">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') +
-            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + '">' + esc(l.name) + '</a><small>' + money(l.unit_cents) + ' ' + T('each') + (l.list_cents && l.list_cents !== l.unit_cents ? ' <s>' + money(l.list_cents) + '</s>' : l.compare_cents ? ' <s>' + money(l.compare_cents) + '</s>' : '') +
+            '<div class="ck-line__name"><a href="/product/' + esc(l.slug) + '">' + esc(l.name) + '</a><small>' + price(l.unit_cents) + ' ' + T('each') + (l.list_cents && l.list_cents !== l.unit_cents ? ' <s>' + price(l.list_cents) + '</s>' : l.compare_cents ? ' <s>' + money(l.compare_cents) + '</s>' : '') +
               (l.units > 1 ? ' · ' + T('{} per {}', money(Math.round(l.unit_cents / l.units)), esc(T(l.unit_label || 'item'))) : '') + (l.deposit_cents ? ' · ' + T('+ {} deposit', money(l.deposit_cents)) : '') + '</small></div>' +
             '<div class="ck-qty"><button type="button" data-dec="' + l.id + '" aria-label="' + T('Less') + '"' + (l.qty <= 1 ? ' disabled' : '') + '>−</button><input type="number" min="1" max="' + max + '" value="' + l.qty + '" data-qty="' + l.id + '" aria-label="' + T('Quantity') + '"><button type="button" data-inc="' + l.id + '" aria-label="' + T('More') + '"' + (l.qty >= max ? ' disabled' : '') + '>+</button></div>' +
-            '<b class="ck-line__total">' + money(l.total_cents) + '</b><button type="button" class="ck-remove" data-remove="' + l.id + '" aria-label="' + T('Remove') + ': ' + esc(l.name) + '">×</button></div>';
+            '<b class="ck-line__total">' + price(l.total_cents) + '</b><button type="button" class="ck-remove" data-remove="' + l.id + '" aria-label="' + T('Remove') + ': ' + esc(l.name) + '">×</button></div>';
         }).join('');
         $('[data-summary-lines]', app).innerHTML = c.lines.map(function (l) {
-          return '<div class="ck-sline">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') + '<span class="ck-sline__q">' + l.qty + '</span><span>' + esc(l.name) + '</span><b>' + money(l.total_cents) + '</b></div>';
+          return '<div class="ck-sline">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') + '<span class="ck-sline__q">' + l.qty + '</span><span>' + esc(l.name) + '</span><b>' + price(l.total_cents) + '</b></div>';
         }).join('');
         $('[data-cart-totals]', app).innerHTML = totalsHtml(c);
-        $('[data-summary-total]', app).textContent = money(c.total_cents);
+        $('[data-summary-total]', app).innerHTML = price(c.total_cents);
         var free = $('[data-free]', app);
         if (c.free_shipping_from_cents && c.delivery !== 'pickup') {
           var pct = Math.min(100, Math.round(c.subtotal_cents / c.free_shipping_from_cents * 100));
           free.hidden = false;
-          free.innerHTML = '<span>' + (c.to_free_cents > 0 ? T('Add {} more for free shipping', money(c.to_free_cents)) : T('You get free shipping')) + '</span><i style="--p:' + pct + '%"></i>';
+          free.innerHTML = '<span>' + (c.to_free_cents > 0 ? T('Add {} more for free shipping', price(c.to_free_cents)) : T('You get free shipping')) + '</span><i style="--p:' + pct + '%"></i>';
         } else free.hidden = true;
         cfg.ordering = c.ordering || cfg.ordering;
         var closed = cfg.ordering && cfg.ordering.open === false, cm = $('[data-closed]', app);
@@ -660,6 +662,18 @@
   }
   // ======================= a select that submits its form (sorting the products) =======================
   document.addEventListener('change', function (e) { if (e.target.matches && e.target.matches('select[data-autosubmit]') && e.target.form) e.target.form.submit(); });
+  // the site's currency is a coin (pepecoin.be: PEP chosen in its currency menu): pay with that coin, preselected (10 Dec 2026)
+  function coinOfSite() {
+    var k = ''; try { k = (localStorage.getItem('hw-currency') || '').toUpperCase(); } catch (e) { /* no storage */ }
+    if (!k || k === 'EUR' || k === 'USD') return;
+    var c = $('[data-coin-pick] input[name="coin"][data-symbol="' + k + '"]');
+    if (!c) return;
+    var pick = c.closest('[data-coin-pick]'), lab = pick && pick.previousElementSibling, r = lab && lab.querySelector('input[name="provider"]');
+    if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); }
+    c.checked = true;
+  }
+  coinOfSite();
+  window.addEventListener('hw:currency', coinOfSite);
   // the coin list with the crypto method: a search through names, symbols and networks
   document.addEventListener('input', function (e) {
     if (!e.target.matches || !e.target.matches('[data-coin-search]')) return;
