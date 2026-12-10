@@ -83,13 +83,16 @@ function foot(ctx) {
   const sym = symbol();
   if (!sym || !ctx || !ctx.shopEnabled || ctx.edit) return '';
   const t = ctx.t || ((x) => x), esc = ctx.esc || ((x) => String(x));
+  // versioned addresses: a new version reaches every visitor at once (core/asset-version.js)
+  const av = require('../../../core/asset-version');
+  const src = esc(av.url('/shop-assets/coin-price.js', 'shop/coin-price.js')), css = esc(av.url('/shop-assets/coin-price.css', 'shop/coin-price.css'));
   if (sym === '*') {
     allRates().catch(() => {});
-    return `<script src="/shop-assets/coin-price.js" defer data-coin="*" data-label-menu="${esc(t('Currency'))}" data-label-search="${esc(t('Search a coin'))}" data-note="${esc(t('Worth at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.'))}"></script>`;
+    return `<script src="${src}" defer data-css="${css}" data-coin="*" data-label-menu="${esc(t('Currency'))}" data-label-search="${esc(t('Search a coin'))}" data-note="${esc(t('Worth at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.'))}"></script>`;
   }
   rate(sym).catch(() => {});   // warm the cache for the script's request
   const info = coinInfo(sym);
-  return `<script src="/shop-assets/coin-price.js" defer data-coin="${esc(sym)}" data-icon="${esc(info.icon)}" data-label-eur="${esc(t('Prices in euros'))}" data-label-coin="${esc(t('Prices in {}', info.name))}" data-note="${esc(t('Worth in {} at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.', info.name))}"></script>`;
+  return `<script src="${src}" defer data-css="${css}" data-coin="${esc(sym)}" data-icon="${esc(info.icon)}" data-label-eur="${esc(t('Prices in euros'))}" data-label-coin="${esc(t('Prices in {}', info.name))}" data-note="${esc(t('Worth in {} at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.', info.name))}"></script>`;
 }
 
 function routes(app) {

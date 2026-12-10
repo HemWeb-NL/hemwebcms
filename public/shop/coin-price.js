@@ -130,7 +130,7 @@
       if (one && one.eur > 0) rate = one.eur;
       if (all && all.coins) { rates = { eur_usd: all.eur_usd, coins: {} }; all.coins.forEach(function (x) { if (x.eur > 0) rates.coins[x.symbol] = x.eur; }); }
       if (!rate && !rates) return;
-      var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/shop-assets/coin-price.css'; document.head.appendChild(css);
+      var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = me.getAttribute('data-css') || '/shop-assets/coin-price.css'; document.head.appendChild(css);
       if (!site && rate) toggle();
       if (!site && MENU && rates && all) menu(all.coins);
       paint();

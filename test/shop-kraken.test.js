@@ -329,7 +329,7 @@ test('prices also in a coin: the rate from the exchange, the script on every pag
   assert.equal(new Set(all.json.coins.map((c) => c.symbol)).size, all.json.coins.length, 'one per symbol');
   assert.ok(Math.abs(r.json.eur / 0.00012 - 1) < 0.002, r.text);
   const page = (await pub.get('/product/' + mug.slug)).text;
-  assert.match(page, /<script src="\/shop-assets\/coin-price\.js" defer data-coin="PEP"/);
+  assert.match(page, /<script src="\/shop-assets\/coin-price\.js\?v=[0-9a-f]{12}" defer data-css="\/shop-assets\/coin-price\.css\?v=[0-9a-f]{12}" data-coin="PEP"/);
   assert.match(page, new RegExp(`data-cents="${mug.price_cents}"`));
   assert.equal((await pub.get('/shop-assets/coin-price.js')).status, 200);
   assert.equal((await pub.get('/shop-assets/coin-price.css')).status, 200);

@@ -109,7 +109,7 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     const def = languages.find(x => x.code === i18n.defaultLang() && x.translated);
     if (def) ctx.head += `<link rel="alternate" hreflang="x-default" href="${esc(origin + def.href)}">`;
   }
-  ctx.foot = (edit ? '<script src="/admin/assets/frame.js" defer></script>' : '') + (ctx.shopEnabled ? '<script src="/shop-assets/shop.js" defer></script>' : '');
+  ctx.foot = (edit ? '<script src="/admin/assets/frame.js" defer></script>' : '') + (ctx.shopEnabled ? `<script src="${require('./asset-version').url('/shop-assets/shop.js', 'shop/shop.js')}" defer></script>` : '');
   // Modules can add markup to every public page (analytics, consent banner, …)
   for (const mod of modules.list()) {
     if (!modules.isEnabled(mod.id)) continue;

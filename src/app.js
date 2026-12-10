@@ -142,8 +142,12 @@ function createApp() {
   // of the files (git pull, also within one CMS version) reaches every browser; without ?v= the browser asks every time
   const adminStatic = express.static(path.join(pub, 'admin'), longCache), adminFresh = express.static(path.join(pub, 'admin'), { maxAge: 0, index: false });
   app.use('/admin/assets', (req, res, next) => (req.query.v ? adminStatic : adminFresh)(req, res, next));
-  app.use('/shop-assets', express.static(path.join(pub, 'shop'), longCache));
-  app.use('/site-assets', express.static(path.join(pub, 'site'), longCache));
+  // the shop's and the site's browser files: kept long only when the address names a version (?v=, core/asset-version.js),
+  // otherwise the browser asks every time, so an update is never hidden behind a week-old copy (10 Dec 2026)
+  const shopStatic = express.static(path.join(pub, 'shop'), longCache), shopFresh = express.static(path.join(pub, 'shop'), { maxAge: 0, index: false });
+  const siteStatic = express.static(path.join(pub, 'site'), longCache), siteFresh = express.static(path.join(pub, 'site'), { maxAge: 0, index: false });
+  app.use('/shop-assets', (req, res, next) => (req.query.v ? shopStatic : shopFresh)(req, res, next));
+  app.use('/site-assets', (req, res, next) => (req.query.v ? siteStatic : siteFresh)(req, res, next));
   // a module's own files (module.assetsDir): its admin scripts and styles, images, …; kept for a week only when the
   // address names a version (?v=), like the admin's: a module's browser script imports its other files by plain
   // addresses, and those were kept for a week after an update (9 Dec 2026), so without ?v= the browser asks every time
