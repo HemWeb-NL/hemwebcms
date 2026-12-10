@@ -2,6 +2,7 @@
  "groups": [
   { "id": "start", "title": { "en": "Getting started", "nl": "Aan de slag" }, "chapters": ["introduction", "installing", "setup-wizard", "admin"] },
   { "id": "site", "title": { "en": "Your website", "nl": "Je website" }, "chapters": ["editing", "pages", "blocks", "menus-and-fixed-blocks", "media", "design", "blog", "forms", "search-and-seo"] },
+  { "id": "social", "title": { "en": "Social media", "nl": "Sociale media" }, "chapters": ["social-media", "social-connections"] },
   { "id": "shop", "title": { "en": "Webshop", "nl": "Webwinkel" }, "chapters": ["products", "payments", "shipping-and-delivery", "orders-and-customers", "dropshipping"] },
   { "id": "contact", "title": { "en": "Mail, chat and calendar", "nl": "Mail, chat en agenda" }, "chapters": ["email", "webmail", "newsletter", "live-chat", "calendar"] },
   { "id": "manage", "title": { "en": "Managing the site", "nl": "De site beheren" }, "chapters": ["statistics", "users-and-roles", "security", "updates-and-backups", "ai-assistant", "settings"] },

@@ -269,14 +269,46 @@ function addMeta(html, ctx, s) {
   return tags.length ? html.slice(0, end) + tags.join('\n') + '\n' + html.slice(end) : html;
 }
 
+// ---------------------------------------------------------------- connections and parts (videos, reviews, posts, feeds)
+// connectors/<platform>.js: a platform (connect.js says what one exports); features/<part>.js: a part of Admin →
+// Social media with its blocks, tables, screens and background work:
+//   { id, label, order, summary, blocks: {}, migrations: [], screens(router, ui), setup(ctx, { connect, admin }), pageHead(ctx) }
+const connect = require('./connect');
+const admin = require('./admin');
+connect.load();
+connect.loadTestConnectors();
+const FEATURES = (() => {
+  const dir = require('path').join(__dirname, 'features');
+  let files = [];
+  try { files = require('fs').readdirSync(dir).filter((f) => f.endsWith('.js')).sort(); } catch { return []; }
+  const out = [];
+  for (const f of files) { try { out.push(require(require('path').join(dir, f))); } catch (e) { console.error(`[social] feature ${f}: ${e.message}`); } }
+  return out;
+})();
+for (const f of FEATURES) Object.assign(blocks, f.blocks || {});
+
 module.exports = {
   id: 'social', name: 'Social media',
-  description: 'The site’s social media pages (Settings → Social media), share buttons and social media links as blocks, and the tags that give shared links a preview.',
+  description: 'The site’s social media pages (Settings → Social media), share buttons and social media links as blocks, the tags that give shared links a preview, and the connections with the platforms: videos, reviews, posts and feeds (Admin → Social media).',
+  permissions: { [admin.PERM]: 'Manage social media: connections, videos, reviews and posts' },
+  admin: [{ id: 'social', label: 'Social media', icon: 'megaphone', perm: admin.PERM, order: 16, group: 'Content', screen: '/' }],
+  migrations: FEATURES.flatMap((f) => f.migrations || []),
+  assetsDir: require('path').join(__dirname, 'assets'),
+  adminAssets: { styles: ['social-admin.css'] },
   settingsPanels: [panel],
   blocks,
-  // the styles of the buttons on every page (small, cached for a year); share.js comes with a share block
-  pageHead() {
-    return `<link rel="stylesheet" href="${esc(require('../../core/assets').siteAsset('social.css'))}">`;
+  setup(ctx) {
+    if (ctx.app) require('./media-cache').route(ctx.app);
+    admin.setup(ctx.screens, { features: FEATURES });
+    for (const f of FEATURES) if (typeof f.setup === 'function') { try { f.setup(ctx, { connect, admin }); } catch (e) { console.error(`[social] ${f.id}: ${e.message}`); } }
+    connect.startJobs();
   },
+  // the styles of the buttons on every page (small, cached for a year); share.js comes with a share block
+  pageHead(ctx) {
+    let extra = '';
+    for (const f of FEATURES) if (typeof f.pageHead === 'function') { try { extra += f.pageHead(ctx) || ''; } catch (e) { console.error(`[social] ${f.id} pageHead: ${e.message}`); } }
+    return `<link rel="stylesheet" href="${esc(require('../../core/assets').siteAsset('social.css'))}">` + extra;
+  },
+  connect, adminUi: admin.ui, FEATURES,
   NETWORKS, SHARE, settings, profiles, profileUrl, xHandle, linksHtml, footerLinks, shareHtml, addMeta, panel,
 };

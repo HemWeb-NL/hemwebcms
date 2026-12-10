@@ -1,0 +1,101 @@
+/* HemWeb CMS: the blocks "Reviews" and "Social media posts" (module social). Loaded by the blocks themselves. Works in
+   every theme: sizes in rem, colours from the theme's own variables when it has them, else from the text colour. */
+
+/* ---------- rows of cards (a theme with its own .cards / .hw-coll styles wins: these have no weight) ---------- */
+:where(.hw-revs, .hw-feed:not(.hw-feed--masonry)) { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); }
+:where(.hw-rev, .hw-post) { background: var(--card, transparent); border: 1px solid var(--line, rgba(127, 127, 127, .3)); border-radius: var(--radius, .9rem); }
+:where(.hw-rev) { padding: 1.4rem; }
+
+/* ---------- the platform's mark ---------- */
+.hw-src { --s: 1.6rem; display: inline-grid; place-items: center; width: var(--s); height: var(--s); border-radius: 999px; background: var(--b, #475569); color: var(--f, #fff); flex: none; }
+.hw-src svg { width: 56%; height: 56%; }
+
+/* ---------- stars: an empty row with the filled row on top, cut to the rating ---------- */
+.hw-stars { --w: 6rem; position: relative; display: inline-block; width: var(--w); height: calc(var(--w) / 5); line-height: 0; vertical-align: middle; flex: none; }
+.hw-stars svg { display: block; width: var(--w); height: calc(var(--w) / 5); fill: currentColor; }
+.hw-stars__bg { display: block; opacity: .2; }
+.hw-stars__fg { position: absolute; top: 0; left: 0; bottom: 0; overflow: hidden; color: var(--hw-star, #f5a700); }
+.hw-stars--lg { --w: 7.5rem; }
+
+/* ---------- a review ---------- */
+.hw-rev { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
+.hw-rev__head { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.hw-rev__avatar { width: 2.75rem; height: 2.75rem; border-radius: 999px; object-fit: cover; flex: none; background: rgba(127, 127, 127, .15); }
+.hw-rev__avatar--txt { display: grid; place-items: center; font-weight: 700; font-size: 1rem; color: #fff; background: hsl(var(--h, 210) 42% 42%); }
+.hw-rev__who { flex: 1; min-width: 0; }
+.hw-rev .hw-rev__author { margin: 0; font-weight: 700; line-height: 1.3; color: var(--ink, inherit); overflow-wrap: anywhere; }
+.hw-rev__date { display: block; font-size: .85rem; color: var(--muted, inherit); }
+.hw-rev__src { align-self: flex-start; margin-left: auto; line-height: 0; border-radius: 999px; }
+.hw-rev__src:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.hw-rev .hw-rev__text { margin: 0; color: var(--ink, inherit); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+/* long texts: six lines, "Read more" opens the rest (a checkbox and its label, no script) */
+.hw-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+.hw-more__t:checked + .hw-clamp { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.hw-more { align-self: flex-start; margin-top: -.35rem; cursor: pointer; font-weight: 700; font-size: .92rem; color: var(--red-card, inherit); text-decoration: underline; text-underline-offset: .2em; }
+.hw-more__close, .hw-more__t:checked ~ .hw-more .hw-more__open { display: none; }
+.hw-more__t:checked ~ .hw-more .hw-more__close { display: inline; }
+.hw-more__t:focus-visible ~ .hw-more { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 3px; }
+.hw-rev__reply { padding: .7rem .9rem; border-left: 3px solid var(--red, currentColor); border-radius: 0 .5rem .5rem 0; background: rgba(127, 127, 127, .08); font-size: .92rem; }
+.hw-rev__reply p { margin: 0; overflow-wrap: anywhere; }
+.hw-rev .hw-rev__reply-h { font-weight: 700; color: var(--ink, inherit); margin-bottom: .2rem; }
+
+/* ---------- the average and the buttons above the reviews ---------- */
+.hw-revsum { display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.25rem; margin: 0 0 1.75rem; }
+.hw-revsum__num { margin: 0; font-size: clamp(2.6rem, 2.1rem + 2vw, 3.6rem); font-weight: 800; line-height: 1; letter-spacing: -.02em; color: var(--ink, inherit); }
+.hw-revsum__main { flex: 1 1 13rem; display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; min-width: 0; }
+.hw-revsum__text { margin: 0; font-weight: 600; }
+.hw-revsum__by { list-style: none; margin: .15rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .9rem; }
+.hw-revsum__by li { display: inline-flex; align-items: center; gap: .35rem; margin: 0; padding: 0; }
+.hw-revsum__by li::before { content: none; }
+.hw-revsum__by .hw-src { --s: 1.3rem; }
+.hw-revsum__n { color: var(--muted, inherit); }
+.hw-revs__btns { display: flex; flex-wrap: wrap; gap: .5rem; }
+.hw-revsum .hw-revs__btns { margin-left: auto; }
+.b-reviews .wrap > .hw-revs__btns { justify-content: center; margin-top: 1.75rem; }
+
+/* ---------- a post ---------- */
+.hw-feed__top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 1.5rem; margin-bottom: 1.75rem; }
+.hw-feed__top > div:empty { display: none; }
+.hw-feed__top .sec-lead { margin-bottom: 0; }
+.hw-feed__top .sec-title:last-child { margin-bottom: 0; }
+.hw-feed__follow { display: flex; flex-wrap: wrap; gap: .5rem; }
+.hw-feed__follow .btn { gap: .5rem; }
+.hw-feed__follow .hw-src { --s: 1.35rem; }
+.hw-post.card, .hw-post { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.hw-post__link { display: flex; flex-direction: column; flex: 1; color: inherit; text-decoration: none; border-radius: inherit; }
+.hw-post__link:hover { color: inherit; }
+.hw-post__link:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+.hw-post__img { position: relative; aspect-ratio: 1; overflow: hidden; background: rgba(127, 127, 127, .12); }
+.hw-post__img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.hw-post__play { position: absolute; top: 50%; left: 50%; width: 3rem; height: 3rem; margin: -1.5rem 0 0 -1.5rem; display: grid; place-items: center; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; }
+.hw-post__play svg { width: 50%; height: 50%; margin-left: 8%; }
+.hw-post__body { display: flex; flex-direction: column; gap: .7rem; flex: 1; padding: 1rem 1.15rem 1.1rem; }
+.hw-post .hw-post__text { margin: 0; color: var(--ink, inherit); line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+/* a post without a photo: more of its text, a little larger */
+.hw-post:not(.has-img) .hw-post__body { padding-top: 1.35rem; }
+.hw-post:not(.has-img) .hw-post__text { -webkit-line-clamp: 9; line-clamp: 9; font-size: 1.12rem; }
+.hw-post__meta { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; font-size: .85rem; color: var(--muted, inherit); }
+.hw-post__meta .hw-src { --s: 1.4rem; }
+.hw-post__n { display: inline-flex; align-items: center; gap: .3rem; }
+.hw-post__n svg { width: 1rem; height: 1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .hw-post__img img { transition: transform .5s ease; }
+  .hw-post__link:hover .hw-post__img img { transform: scale(1.04); }
+}
+
+/* columns of different heights: photos keep their own shape */
+.hw-feed--masonry { columns: var(--cols, 3) 15rem; column-gap: 1.25rem; }
+.hw-feed--masonry > div { break-inside: avoid; margin-bottom: 1.25rem; }
+.hw-feed--masonry .hw-post__img { aspect-ratio: auto; }
+.hw-feed--masonry .hw-post__img img { height: auto; }
+
+/* a list: the photo beside the text */
+@media (min-width: 701px) {
+  .hw-feed.lay-list .hw-post__link { flex-direction: row; }
+  .hw-feed.lay-list .hw-post__img { flex: 0 0 min(32%, 15rem); }
+}
+@media (max-width: 700px) {
+  .hw-revsum .hw-revs__btns { margin-left: 0; width: 100%; }
+  .hw-feed__top { align-items: flex-start; }
+}

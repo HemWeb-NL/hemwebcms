@@ -1,0 +1,45 @@
+/* Admin → Social media (module social, admin.js) */
+.soc-tabs{display:flex;flex-wrap:wrap;gap:.25rem;border-bottom:1px solid var(--line);margin:0 0 1.25rem}
+.soc-tabs a{padding:.6rem .9rem;font-weight:600;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.soc-tabs a.on{color:var(--ink);border-bottom-color:var(--red)}
+.soc-grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.soc-brand{display:inline-grid;place-items:center;width:2.2rem;height:2.2rem;border-radius:50%;color:#fff;flex:none}
+.soc-brand svg{width:55%;height:55%}
+.soc-card{display:flex;flex-direction:column;gap:.6rem}
+.soc-card header{display:flex;gap:.7rem;align-items:center}
+.soc-card h3{margin:0;font-size:1.02rem}
+.soc-card .actions{margin-top:auto;display:flex;gap:.5rem;flex-wrap:wrap}
+.soc-msg{padding:.7rem 1rem;border-radius:9px;margin:0 0 1rem;background:#E7F6EC;color:#116632}
+.soc-msg.err{background:#FDECEC;color:var(--red-text)}
+.soc-form{display:grid;gap:.9rem;max-width:44rem}
+.soc-help{background:var(--slab-2);border-radius:9px;padding:.8rem 1rem;font-size:.9rem}
+.soc-help p{margin:.2rem 0}
+.soc-acc{display:flex;gap:.6rem;align-items:center}
+.soc-acc img{width:2rem;height:2rem;border-radius:50%;object-fit:cover}
+
+/* Videos tab (features/videos.js) */
+.soc-vids{width:100%;border-collapse:collapse}
+.soc-vids td,.soc-vids th{padding:.5rem;border-bottom:1px solid var(--line);vertical-align:middle;text-align:left}
+.soc-vids img{width:7.5rem;aspect-ratio:16/9;object-fit:cover;border-radius:6px;background:var(--slab-2);display:block}
+.soc-vids .t{font-weight:600}
+.soc-vids tr.off td{opacity:.55}
+.soc-vids form{display:inline}
+.soc-checks{display:grid;gap:.35rem}
+@media (max-width:640px){.soc-vids thead{display:none}.soc-vids tr{display:grid;grid-template-columns:7.5rem 1fr;gap:.3rem .7rem;padding:.6rem 0;border-bottom:1px solid var(--line)}.soc-vids td{border:0;padding:0}.soc-vids td:first-child{grid-row:span 3}}
+
+/* Posts tab (features/posts.js) */
+.sp-list{width:100%;border-collapse:collapse}.sp-list td,.sp-list th{padding:.55rem .4rem;border-top:1px solid var(--line);vertical-align:top;text-align:left}
+.sp-list th{font-size:.8rem;color:var(--muted);font-weight:600;border-top:0}
+.sp-icons{display:flex;gap:.25rem;flex-wrap:wrap}.sp-icons .soc-brand{width:1.6rem;height:1.6rem}
+.sp-imgs{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.sp-imgs label{display:block;position:relative;border:2px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer}
+.sp-imgs label:has(input:checked){border-color:var(--red)}
+.sp-imgs img{display:block;width:100%;aspect-ratio:1;object-fit:cover}.sp-imgs input{position:absolute;top:.35rem;left:.35rem}
+.sp-plats{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.sp-plats label{display:flex;gap:.6rem;align-items:center;border:1px solid var(--line);border-radius:9px;padding:.5rem .7rem}
+.sp-plats small{display:block;color:var(--muted)}
+.sp-count td.over{color:var(--red-text);font-weight:700}
+.sp-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.sp-when{display:grid;gap:.4rem}.sp-when label{display:flex;gap:.5rem;align-items:center}
+.sp-errs{margin:0;padding-left:1.2rem}
+fieldset.sp{border:0;padding:0;margin:0;display:grid;gap:.5rem}fieldset.sp legend{font-weight:600;padding:0;margin-bottom:.4rem}
