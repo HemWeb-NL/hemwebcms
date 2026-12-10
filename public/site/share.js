@@ -33,6 +33,7 @@
     x: function (i) { return 'https://x.com/intent/tweet?url=' + enc(i.url) + (i.text ? '&text=' + enc(i.text) : ''); },
     linkedin: function (i) { return 'https://www.linkedin.com/sharing/share-offsite/?url=' + enc(i.url); },
     reddit: function (i) { return 'https://www.reddit.com/submit?url=' + enc(i.url) + (i.title || i.text ? '&title=' + enc(i.title || i.text) : ''); },
+    bluesky: function (i) { return 'https://bsky.app/intent/compose?text=' + enc(((i.text || i.title || '') + ' ' + i.url).trim()); },
     pinterest: function (i) { return 'https://www.pinterest.com/pin/create/button/?url=' + enc(i.url) + (i.text || i.title ? '&description=' + enc(i.text || i.title) : ''); }
   };
 

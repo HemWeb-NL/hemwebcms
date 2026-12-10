@@ -4679,6 +4679,9 @@
 "In the Developer Console make a project and an app, open its User authentication settings and choose OAuth 2.0, type of app “Web App, Automated App or Bot”, permissions “Read and write”.": "Maak in de Developer Console een project en een app, open de User authentication settings en kies OAuth 2.0, type app ‘Web App, Automated App or Bot’, machtigingen ‘Read and write’.",
 "Give X the address below as callback URI and your site as website, save, and copy the OAuth 2.0 Client ID and Client Secret into the fields here.": "Geef X het adres hieronder als callback URI en je site als website, sla op en kopieer de OAuth 2.0 Client ID en het Client Secret naar de velden hier.",
 "Then connect: you sign in on X with the account the site should post as.": "Koppel daarna: je logt op X in met het account waarmee de site moet posten.",
+"Share buttons of the theme": "Deelknoppen van het thema",
+"The buttons a theme shows to share a page (an article, a video). The Share buttons block has its own choice.": "De knoppen die een thema toont om een pagina te delen (een artikel, een video). Het blok Deelknoppen heeft een eigen keuze.",
+"Mastodon: fill in the address of your profile or @name@server": "Mastodon: vul het adres van je profiel in of @naam@server",
 "Contents": "Inhoud"
 }
 }

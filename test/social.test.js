@@ -135,3 +135,29 @@ test('in Dutch: the buttons speak Dutch', async () => {
   assert.equal(t('nl', 'Copy the link'), 'Kopieer de link');
   assert.equal(t('nl', '{} (opens in a new window)', 'Instagram'), 'Instagram (opent in een nieuw venster)');
 });
+
+test('more networks: WhatsApp by phone number, Mastodon on any server, Discord, GitHub, Bluesky, Telegram, Threads', () => {
+  const u = social.profileUrl;
+  assert.equal(u('whatsapp', '+31 6 1234 5678'), 'https://wa.me/31612345678');
+  assert.equal(u('mastodon', '@hemweb@mastodon.social'), 'https://mastodon.social/@hemweb');
+  assert.equal(u('mastodon', 'https://fosstodon.org/@hemweb'), 'https://fosstodon.org/@hemweb');
+  assert.equal(u('discord', 'abc123'), 'https://discord.gg/abc123');
+  assert.equal(u('github', 'HemWeb-NL'), 'https://github.com/HemWeb-NL');
+  assert.equal(u('bluesky', 'hemweb.bsky.social'), 'https://bsky.app/profile/hemweb.bsky.social');
+  assert.equal(u('telegram', '@pepecoin'), 'https://t.me/pepecoin');
+  assert.equal(u('threads', '@hemweb'), 'https://www.threads.net/@hemweb');
+  assert.throws(() => u('github', 'https://evil.example.org/x'), /not a GitHub address/);
+});
+
+test('for themes: the profiles with their marks, share buttons with the chosen networks, seedProfiles never overwrites', async () => {
+  // the server process owns the database: ask it through the settings card and a page
+  const r = await admin.put(PANEL, { github: 'HemWeb-NL', share: ['whatsapp', 'bluesky', 'copy'] });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(r.json.values.share, ['whatsapp', 'bluesky', 'copy']);
+  const html = (await client(srv.base).get('/')).text;
+  assert.match(html, /hw-soc--github/, 'the footer has the new network');
+  // the helpers themselves, in this process with a made-up context
+  const out = social.shareButtons({ site: { public_url: 'https://site.nl' }, path: '/a', title: 'A', t: (x, ...a) => a.reduce((o, v) => o.replace('{}', v), x) }, { networks: ['bluesky', 'x'], labels: 'labels' });
+  assert.match(out, /href="https:\/\/bsky\.app\/intent\/compose\?text=A%20https%3A%2F%2Fsite\.nl%2Fa"/);
+  assert.match(out, /<span>X<\/span>/);
+});

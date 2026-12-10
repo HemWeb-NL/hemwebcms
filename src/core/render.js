@@ -88,6 +88,10 @@ function context(req, { page = null, title = '', description = '', noindex = fal
     shopEnabled: modules.isEnabled('shop') && (db.getSetting('shop', {}) || {}).storefront !== false,
     // the site's social media pages (module social): a row of icons for the theme's footer, '' when there are none
     socialLinks: modules.isEnabled('social') ? social().footerLinks({ t: (s, ...a) => ui.t(lang, s, ...a) }) : '',
+    // the same as a list with each mark ({ id, name, short, url, svg, color }), for a theme's own markup
+    socialProfiles: modules.isEnabled('social') ? social().profilesWithIcons() : [],
+    // share buttons for the page (or opts.url) with the networks of Settings → Social media: shareButtons({ style, labels, title })
+    shareButtons: (opts) => (modules.isEnabled('social') ? social().shareButtons(ctx, opts) : ''),
     // the site search (module search): the theme shows a search button in the header
     searchHref: modules.isEnabled('search') ? `${i18n.multi() ? '/' + lang : ''}/search` : '',
     esc, h: blocks.helpers,

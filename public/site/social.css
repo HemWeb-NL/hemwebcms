@@ -35,6 +35,11 @@
 .hw-soc--whatsapp { --b: #25d366; }
 .hw-soc--telegram { --b: #26a5e4; }
 .hw-soc--pinterest { --b: #bd081c; }
+.hw-soc--bluesky { --b: #1185fe; }
+.hw-soc--threads, .hw-soc--github { --b: #000; }
+.hw-soc--discord { --b: #5865f2; }
+.hw-soc--mastodon { --b: #6364ff; }
+.hw-soc--twitch { --b: #9146ff; }
 .hw-s-brand .hw-soc { background: var(--b); color: var(--f); }
 .hw-s-brand .hw-soc:hover { box-shadow: 0 4px 14px -4px var(--b); color: var(--f); }
 /* black buttons on a dark background get a light ring */

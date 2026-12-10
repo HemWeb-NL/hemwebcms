@@ -32,6 +32,16 @@ const NETWORKS = {
   snapchat: { name: 'Snapchat', hosts: ['snapchat.com'], example: 'https://www.snapchat.com/add/yourname', from: (n) => `https://www.snapchat.com/add/${n}` },
   x: { name: 'X (Twitter)', hosts: ['x.com', 'twitter.com'], example: 'https://x.com/yourname', from: (n) => `https://x.com/${n}` },
   youtube: { name: 'YouTube', hosts: ['youtube.com', 'youtu.be'], example: 'https://www.youtube.com/@yourchannel', from: (n) => `https://www.youtube.com/@${n}` },
+  // added 10 Dec 2026 for the sites that link to them (pepecoin.be, hemweb.nl, …)
+  whatsapp: { name: 'WhatsApp', hosts: ['wa.me', 'whatsapp.com'], example: '+31 6 12345678', from: (n) => `https://wa.me/${n.replace(/\D/g, '')}` },
+  telegram: { name: 'Telegram', hosts: ['t.me', 'telegram.me'], example: 'https://t.me/yourchannel', from: (n) => `https://t.me/${n}` },
+  discord: { name: 'Discord', hosts: ['discord.gg', 'discord.com'], example: 'https://discord.gg/yourinvite', from: (n) => `https://discord.gg/${n}` },
+  pinterest: { name: 'Pinterest', hosts: ['pinterest.com', 'pinterest.nl', 'pin.it'], example: 'https://www.pinterest.com/yourname', from: (n) => `https://www.pinterest.com/${n}/` },
+  threads: { name: 'Threads', hosts: ['threads.net', 'threads.com'], example: 'https://www.threads.net/@yourname', from: (n) => `https://www.threads.net/@${n}` },
+  bluesky: { name: 'Bluesky', hosts: ['bsky.app'], example: 'yourname.bsky.social', from: (n) => `https://bsky.app/profile/${n}` },
+  mastodon: { name: 'Mastodon', hosts: null, example: '@yourname@mastodon.social', from: (n) => { const m = /^([\w.]+)@([a-z0-9.-]+\.[a-z]{2,})$/i.exec(n); if (!m) throw err(400, 'Mastodon: fill in the address of your profile or @name@server'); return `https://${m[2].toLowerCase()}/@${m[1]}`; } },
+  github: { name: 'GitHub', hosts: ['github.com'], example: 'https://github.com/yourname', from: (n) => `https://github.com/${n}` },
+  twitch: { name: 'Twitch', hosts: ['twitch.tv'], example: 'https://www.twitch.tv/yourchannel', from: (n) => `https://www.twitch.tv/${n}` },
 };
 const ORDER = Object.keys(NETWORKS);
 
@@ -42,8 +52,13 @@ function profileUrl(id, input) {
   let v = String(input ?? '').trim();
   if (!v) return '';
   if (v.length > 300) throw err(400, `${net.name}: that address is too long`);
-  const looksLikeUrl = /^[a-z]+:\/\//i.test(v) || /^(www\.|m\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\//i.test(v) || net.hosts.some((h) => v.toLowerCase() === h || v.toLowerCase() === 'www.' + h);
+  // WhatsApp: a phone number in any notation
+  if (id === 'whatsapp' && /^\+?[\d\s().-]{8,20}$/.test(v)) return net.from(v);
+  // Mastodon: @name@server
+  if (id === 'mastodon' && /^@?[\w.]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(v)) return net.from(v.replace(/^@/, ''));
+  const looksLikeUrl = /^[a-z]+:\/\//i.test(v) || /^(www\.|m\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\//i.test(v) || (net.hosts || []).some((h) => v.toLowerCase() === h || v.toLowerCase() === 'www.' + h);
   if (!looksLikeUrl) {
+    if (id === 'mastodon') return net.from(v);
     const n = v.replace(/^@/, '').replace(/\/+$/, '');
     if (!/^[\w.\-]+(\/[\w.\-]+)?$/.test(n)) throw err(400, `${net.name}: fill in the address of the page (for example ${net.example}) or just the name`);
     return net.from(n);
@@ -52,13 +67,13 @@ function profileUrl(id, input) {
   let u;
   try { u = new URL(v); } catch { throw err(400, `${net.name}: that is not an address`); }
   const host = u.hostname.toLowerCase().replace(/^(www|m|mobile|web|nl|en)\./, '');
-  if (!/^https?:$/.test(u.protocol) || !net.hosts.some((h) => host === h || host.endsWith('.' + h))) throw err(400, `${net.name}: that is not a ${net.name} address (for example ${net.example})`);
+  if (!/^https?:$/.test(u.protocol) || (net.hosts && !net.hosts.some((h) => host === h || host.endsWith('.' + h)))) throw err(400, `${net.name}: that is not a ${net.name} address (for example ${net.example})`);
   u.protocol = 'https:';
   u.hash = '';
   return safeUrl(u.toString());
 }
 
-const DEFAULTS = { profiles: {}, footer: true, share_image: '' };
+const DEFAULTS = { profiles: {}, footer: true, share_image: '', share: null };
 function settings() {
   const s = { ...DEFAULTS, ...(db.getSetting('social', {}) || {}) };
   s.profiles = Object.fromEntries(ORDER.filter((k) => s.profiles && s.profiles[k]).map((k) => [k, String(s.profiles[k])]));
@@ -80,10 +95,11 @@ const panel = {
     ...ORDER.map((k) => ({ name: k, type: 'text', label: NETWORKS[k].name, placeholder: NETWORKS[k].example })),
     { name: 'footer', type: 'checkbox', label: 'Show the icons in the footer of every page' },
     { name: 'share_image', type: 'image', label: 'Image when a page is shared', hint: 'Shown in WhatsApp, Facebook, LinkedIn, X and the like when someone shares a page without a photo of its own. Best 1200 × 630 pixels.' },
+    { name: 'share', type: 'checks', label: 'Share buttons of the theme', columns: true, options: SHARE_IDS.map((k) => [k, k === 'native' ? 'More (the phone’s own share menu)' : SHARE[k].name]), hint: 'The buttons a theme shows to share a page (an article, a video). The Share buttons block has its own choice.' },
   ],
   get() {
     const s = settings();
-    return { ...Object.fromEntries(ORDER.map((k) => [k, s.profiles[k] || ''])), footer: s.footer !== false, share_image: s.share_image || '' };
+    return { ...Object.fromEntries(ORDER.map((k) => [k, s.profiles[k] || ''])), footer: s.footer !== false, share_image: s.share_image || '', share: shareNetworks(s) };
   },
   save(v) {
     const cur = settings(), next = { ...cur, profiles: { ...cur.profiles } };
@@ -94,6 +110,7 @@ const panel = {
       if (img && !/^\/uploads\/[\w.\-]+$/.test(img) && !/^https:\/\/[^\s"'<>]+$/.test(img)) throw err(400, 'Choose the image from the media library');
       next.share_image = img;
     }
+    if (Array.isArray(v.share)) next.share = v.share.filter((k) => SHARE[k]);
     db.setSetting('social', next);
     return panel.get();
   },
@@ -139,12 +156,15 @@ const SHARE = {
   x: { name: 'X', href: (u, x) => `https://x.com/intent/tweet?url=${encodeURIComponent(u)}${x ? '&text=' + encodeURIComponent(x) : ''}` },
   linkedin: { name: 'LinkedIn', href: (u) => `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(u)}` },
   reddit: { name: 'Reddit', href: (u, x, title) => `https://www.reddit.com/submit?url=${encodeURIComponent(u)}${title || x ? '&title=' + encodeURIComponent(title || x) : ''}` },
+  bluesky: { name: 'Bluesky', href: (u, x, title) => `https://bsky.app/intent/compose?text=${encodeURIComponent(`${x || title || ''} ${u}`.trim())}` },
   pinterest: { name: 'Pinterest', href: (u, x, title) => `https://www.pinterest.com/pin/create/button/?url=${encodeURIComponent(u)}${title || x ? '&description=' + encodeURIComponent(x || title) : ''}` },
   copy: { name: 'Copy link' },
   native: { name: 'More' },
 };
 const SHARE_IDS = Object.keys(SHARE);
 const SHARE_DEFAULT = ['whatsapp', 'telegram', 'email', 'facebook', 'x', 'linkedin', 'copy', 'native'];
+// the share buttons a theme shows (Settings → Social media), the default set until someone chooses
+const shareNetworks = (s = settings()) => (Array.isArray(s.share) ? s.share.filter((k) => SHARE[k]) : SHARE_DEFAULT);
 
 function shareHtml(d, ctx) {
   const t = T(ctx), h = ctx.h;
@@ -218,6 +238,28 @@ const blocks = {
     },
   },
 };
+
+// ---------------------------------------------------------------- for themes and site modules
+// c.socialProfiles: the profiles with their mark, for a theme that draws them in its own markup
+const profilesWithIcons = () => profiles().map((p) => ({ ...p, short: p.name.replace(/ \(.*\)$/, ''), svg: icons.svg(p.id), color: (icons.BRANDS[p.id] || {}).hex || '' }));
+// c.shareButtons({ networks, style, labels, size, align, title, text, what, url }): the share buttons in the
+// theme's page, with the networks chosen under Settings → Social media unless the theme passes its own
+function shareButtons(ctx, opts = {}) {
+  const d = { title: '', what: 'page', url: '', text: '', style: 'brand', labels: 'icons', size: 'md', align: 'left', ...opts, networks: Array.isArray(opts.networks) ? opts.networks : shareNetworks() };
+  if (opts.url) d.what = 'custom';
+  return shareHtml(d, { ...ctx, f: () => '', h: ctx.h || { esc }, t: T(ctx) });
+}
+// a site module moving its own links into the settings: fills the profiles that are still empty (never overwrites
+// what someone set), returns the ones it set; an address of the wrong site is skipped
+function seedProfiles(values = {}) {
+  const s = settings(), set = {};
+  for (const [k, v] of Object.entries(values || {})) {
+    if (!NETWORKS[k] || s.profiles[k] || !v) continue;
+    try { const u = profileUrl(k, v); if (u) set[k] = u; } catch { /* not an address of that network */ }
+  }
+  if (Object.keys(set).length) db.setSetting('social', { ...(db.getSetting('social', {}) || {}), profiles: { ...s.profiles, ...set } });
+  return set;
+}
 
 // ---------------------------------------------------------------- tags for shared links (Open Graph, X cards)
 const IMG = /\/uploads\/[\w.\-]+\.(?:jpe?g|png|webp|gif)\b/i;
@@ -310,5 +352,5 @@ module.exports = {
     return `<link rel="stylesheet" href="${esc(require('../../core/assets').siteAsset('social.css'))}">` + extra;
   },
   connect, adminUi: admin.ui, FEATURES,
-  NETWORKS, SHARE, settings, profiles, profileUrl, xHandle, linksHtml, footerLinks, shareHtml, addMeta, panel,
+  NETWORKS, SHARE, SHARE_DEFAULT, shareNetworks, profilesWithIcons, shareButtons, seedProfiles, settings, profiles, profileUrl, xHandle, linksHtml, footerLinks, shareHtml, addMeta, panel,
 };
