@@ -5,8 +5,9 @@
      the shop's prices follow, with the euro price beside them;
    - elsewhere a small switch lists the prices in the shop's coin (Shop → Payments → Kraken → "Also show prices in"),
      or, with "*" there, a currency menu (bottom right) with euros, dollars and every coin, their logos and a search.
-   In euros the worth in that coin stands beside the price. Also for prices the cart and checkout write later (watched
-   with a MutationObserver). */
+   In euros the worth in that coin stands beside the price, except on a site with its own currency menu: there a
+   price is in the chosen currency only. Also for prices the cart and checkout write later (watched with a
+   MutationObserver). */
 (function () {
   'use strict';
   var me = document.currentScript || document.querySelector('script[data-coin]');
@@ -46,13 +47,17 @@
       var alt = !inline && el.nextElementSibling && el.nextElementSibling.hasAttribute('data-coin-alt') ? el.nextElementSibling : null;
       if (!alt && !inline) { alt = document.createElement('small'); alt.className = 'coin-alt'; alt.setAttribute('data-coin-alt', ''); el.parentNode.insertBefore(alt, el.nextSibling); }
       var shown = inCode(c, code);
-      // the euro text the page wrote is kept, so a later rewrite by the cart is noticed
-      if (el.getAttribute('data-eur-text') !== el.textContent && el.textContent !== shown) el.setAttribute('data-eur-text', el.textContent);
+      // the euro text the page wrote is kept, so a later rewrite by the cart is noticed: any text that is not the one
+      // painted here last. (Comparing with the price in the current currency took a dollar price painted before for
+      // the euro text, so after switching back to euros the shop showed dollars; 10 Dec 2026.)
+      if (el.textContent !== el.getAttribute('data-painted')) el.setAttribute('data-eur-text', el.textContent);
       var eurText = el.getAttribute('data-eur-text') || euro(c);
       // only what changed is written: every write would wake the observer again
       // another currency chosen: only that currency, the euro price hidden (10 Dec 2026)
+      // a site with its own currency menu shows the chosen currency only, euros too (no "≈ … PEP" beside them)
       if (code !== 'EUR' && shown) { set(el, shown); if (alt) { set(alt, ''); alt.hidden = true; } }
-      else { set(el, eurText); var k = rate && !MENU ? inCode(c, SYM) : null; if (alt) { set(alt, k ? '≈ ' + k : ''); alt.hidden = !k; } }
+      else { set(el, eurText); var k = rate && !MENU && !site ? inCode(c, SYM) : null; if (alt) { set(alt, k ? '≈ ' + k : ''); alt.hidden = !k; } }
+      el.setAttribute('data-painted', el.textContent);
       if (alt && !alt.title) alt.title = me.getAttribute('data-note') || '';
     }
     busy = false;
