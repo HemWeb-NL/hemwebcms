@@ -1,0 +1,62 @@
+/* HemWeb CMS: share buttons and social media links (module social). Works in every theme: sizes in rem, colours
+   from the brands or from the text colour around them. */
+.hw-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
+.hw-share-box.hw-s-center { text-align: center; }
+.hw-share-box.hw-s-right { text-align: right; }
+.hw-share-title { margin: 0 0 .65rem; font-weight: 700; }
+.hw-share-note { margin: .45rem 0 0; min-height: 1.2em; font-size: .85rem; opacity: .8; }
+.hw-share-note:empty { margin: 0; min-height: 0; }
+
+.hw-socials { --hw-s: 2.5rem; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.hw-socials > li { margin: 0; padding: 0; }
+.hw-socials > li::before { content: none; }
+.hw-socials.hw-s-center { justify-content: center; }
+.hw-socials.hw-s-right { justify-content: flex-end; }
+.hw-socials.hw-s-sm { --hw-s: 2rem; gap: .4rem; }
+.hw-socials.hw-s-lg { --hw-s: 3rem; gap: .6rem; }
+
+.hw-soc { --b: #475569; --f: #fff; display: inline-flex; align-items: center; justify-content: center; gap: .45rem; box-sizing: border-box;
+  width: var(--hw-s); height: var(--hw-s); padding: 0; border: 0; border-radius: 999px; font: inherit; font-weight: 600; font-size: .9rem;
+  line-height: 1; text-decoration: none; cursor: pointer; transition: background-color .15s, color .15s, transform .15s, box-shadow .15s; }
+.hw-soc svg { width: 50%; height: 50%; flex: none; }
+.hw-s-labels .hw-soc { width: auto; padding: 0 1rem 0 .8rem; }
+.hw-s-labels .hw-soc svg { width: calc(var(--hw-s) * .45); height: calc(var(--hw-s) * .45); }
+.hw-soc:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) { .hw-soc:hover { transform: translateY(-1px); } }
+
+/* the colours of each service */
+.hw-soc--facebook { --b: #0866ff; }
+.hw-soc--instagram { --b: #ff0069; }
+.hw-soc--linkedin { --b: #0a66c2; }
+.hw-soc--tiktok, .hw-soc--x { --b: #000; }
+.hw-soc--reddit { --b: #ff4500; }
+.hw-soc--snapchat { --b: #fffc00; --f: #000; }
+.hw-soc--youtube { --b: #ff0000; }
+.hw-soc--whatsapp { --b: #25d366; }
+.hw-soc--telegram { --b: #26a5e4; }
+.hw-soc--pinterest { --b: #bd081c; }
+.hw-s-brand .hw-soc { background: var(--b); color: var(--f); }
+.hw-s-brand .hw-soc:hover { box-shadow: 0 4px 14px -4px var(--b); color: var(--f); }
+/* black buttons on a dark background get a light ring */
+.hw-s-brand .hw-soc--x, .hw-s-brand .hw-soc--tiktok { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+
+/* the colours of the site: the text colour around the buttons */
+.hw-s-site .hw-soc { color: inherit; background: rgba(127, 127, 127, .16); background: color-mix(in srgb, currentColor 12%, transparent); }
+.hw-s-site .hw-soc:hover { background: rgba(127, 127, 127, .28); background: color-mix(in srgb, currentColor 22%, transparent); color: inherit; }
+
+/* outlined */
+.hw-s-outline .hw-soc { color: inherit; background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.hw-s-outline .hw-soc:hover { color: var(--b); }
+.hw-s-outline .hw-soc--snapchat:hover, .hw-s-outline .hw-soc--x:hover, .hw-s-outline .hw-soc--tiktok:hover,
+.hw-s-outline .hw-soc--copy:hover, .hw-s-outline .hw-soc--native:hover, .hw-s-outline .hw-soc--email:hover, .hw-s-outline .hw-soc--sms:hover { color: inherit; opacity: .75; }
+
+/* copy the link: a tick for a moment */
+.hw-soc .hw-done-i { display: none; }
+.hw-soc.is-done .hw-done-i { display: block; }
+.hw-soc.is-done svg:not(.hw-done-i) { display: none; }
+
+/* small blocks: less room above and below than a whole section */
+main .sec.b-share, main .sec.b-social { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+
+/* in the footer of a theme */
+.hw-socials--foot { margin-top: .25rem; }

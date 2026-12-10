@@ -72,6 +72,7 @@ ${c.content}
     <div class="foot-brand"><span class="foot-mark${c.site.logo && c.site.logo_has_name ? ' foot-wide' : ''}">${MARK(c)}</span>${c.fixed('footer')}</div>
     ${foot.length ? `<nav aria-label="${T('Footer')}"><ul class="foot-nav">${foot.map(i => `<li><a href="${esc(i.href)}">${esc(i.label)}</a></li>`).join('')}</ul></nav>` : ''}
   </div>
+  ${c.socialLinks ? `<div class="wrap foot-social">${c.socialLinks}</div>` : ''}
   <div class="wrap foot-base"><span>© ${new Date().getFullYear()} ${esc(c.site.name)}</span><span><button type="button" class="consent-link" data-consent-open hidden>${T('Cookie settings')}</button> <a class="made-by" href="https://hemweb.nl" rel="noopener">${T('Realized by HemWeb')}</a></span></div>
 </footer>
 <script src="${c.asset('site.js')}" defer></script>

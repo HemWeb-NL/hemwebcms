@@ -238,6 +238,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--r
 .foot-nav { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
 .foot-nav a { text-decoration: none; font-weight: 600; }
 .site-foot .prose a, .announce .prose a { color: var(--red-hot); }
+.foot-social { margin-top: 2rem; }
+.foot-social + .foot-base { margin-top: 1.25rem; }
 .foot-base { display: flex; justify-content: space-between; border-top: 1px solid rgba(255,255,255,.1); margin-top: 2.5rem; padding-top: 1.25rem; font-size: .9rem; }
 
 /* ---------- reveal on scroll ---------- */

@@ -16,7 +16,8 @@ Meld `https://www.voorbeeld.nl/sitemap.xml` één keer aan in Google Search Cons
 
 - Een **titel en omschrijving** per pagina (Pagina-instellingen). Zonder die worden de paginatitel en het begin van de tekst gebruikt.
 - **Taallinks** (hreflang) tussen vertalingen.
-- **Gestructureerde gegevens**: producten met hun prijs, beschikbaarheid en merk, en blogberichten als artikelen.
+- **Gestructureerde gegevens**: producten met hun prijs, beschikbaarheid en merk, en blogberichten als artikelen; op de startpagina je organisatie met haar pagina’s op sociale media.
+- **Voorbeelden van gedeelde links**: elke pagina heeft de Open Graph- en X-cardtags (titel, omschrijving, adres, afbeelding), zodat een link die gedeeld wordt op WhatsApp, Facebook, LinkedIn of X een voorbeeld toont. De afbeelding is de eerste foto op de pagina, anders die onder **Instellingen → Sociale media**. Een thema dat deze tags zelf schrijft, houdt de zijne.
 - Snelle pagina’s: WebP-afbeeldingen, verkleinde scripts en stijlen, en caching.
 - Oude adressen die veranderden (bijvoorbeeld na **Bestaande afbeeldingen optimaliseren**) sturen blijvend door (301).
 

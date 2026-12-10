@@ -66,6 +66,7 @@ const builtIn = [
   require('../modules/dropship'),
   require('../modules/freeimages'),
   require('../modules/search'),
+  require('../modules/social'),
   require('../modules/tracking'),
   require('../modules/analytics'),
   require('../modules/shop'),

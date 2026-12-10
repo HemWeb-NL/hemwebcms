@@ -65,6 +65,7 @@ module.exports = {
 | `c.esc(text)` | Escapes text for HTML. Escape everything that comes from the site’s settings or menus. |
 | `c.template`, `c.edit` | The page’s template; whether the page is open in the editor. |
 | `c.searchHref`, `c.shopEnabled` | The search page (empty when search is off); whether the shop is on (show a cart). |
+| `c.socialLinks` | The site’s pages on social media (**Settings → Social media**) as a row of icons for the footer; empty when there are none or the footer should not show them. |
 | `c.page`, `c.extra` | The page itself; what a module hands its page (its own SEO data, for example). |
 
 Harbour’s layout, shortened:
@@ -117,6 +118,7 @@ ${c.foot}
 
 - A button with `data-consent-open` lets visitors change their cookie choice; the XMS shows it when there is a cookie banner.
 - Scripts must be files (`<script src>`): the XMS’s Content Security Policy blocks inline scripts. Inline styles are fine.
+- **Never link to the admin** from the site: no lock icon, no “Sign in” or “Admin” link in the header, the menu or the footer, and no “/admin” in a text. Visitors have no business there and a link tells bots where to knock; the people who run the site know the address. This is a strict rule for every HemWeb site.
 - The full layout (logo, language switch, search and cart buttons, the landing template) is in the example.
 
 ## 4. The stylesheet
@@ -212,6 +214,7 @@ A theme can draw the blog’s overview and posts itself: `blog: { list(data, req
 - Check the shop (`/cart`, a product page, the checkout), the search page (`/search`), a blog post, a form with its error messages and the 404 page.
 - Check the contrast of text on your colours (at least 4.5:1 for normal text).
 - Switch the theme under **Settings → Theme** and back: your content stays.
+- Search every page for `/admin`: there must be no link to the admin anywhere on the site.
 
 ## Starting from the built-in theme
 

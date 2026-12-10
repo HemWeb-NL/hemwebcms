@@ -165,7 +165,7 @@ module.exports = {
           if (!d.prepare('SELECT COUNT(*) c FROM pages').get().c) {
             const blocks = require('../../core/blocks');
             const ui = require('../../core/ui-i18n');
-            const content = JSON.stringify(blocks.normalize([{ type: 'hero', data: { title: name, lead: String(s.tagline || ''), style: 'dark' } }, { type: 'richtext', data: { html: ui.html(siteLang, '<p>Welcome! Sign in at /admin and click this text to start editing.</p>') } }]));
+            const content = JSON.stringify(blocks.normalize([{ type: 'hero', data: { title: name, lead: String(s.tagline || ''), style: 'dark' } }, { type: 'richtext', data: { html: ui.html(siteLang, '<p>Welcome to your new website. Change this text and add pages in the CMS.</p>') } }]));
             homeId = d.prepare("INSERT INTO pages (slug, title, status, draft, published, published_at) VALUES ('home','Home','published',?,?,datetime('now'))").run(content, content).lastInsertRowid;
             d.prepare("INSERT INTO nav_items (menu, label, page_id, sort) VALUES ('main','Home',?,0)").run(homeId);
             // a contact page with the contact form, the details from this wizard and a map

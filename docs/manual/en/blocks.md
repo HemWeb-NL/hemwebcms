@@ -26,6 +26,13 @@ Cards, packages and products can be shown as a grid (1 to 6 next to each other),
 | **Crypto converter** | Visitors convert euros, dollars and every coin of the crypto checkout at live rates, picked from lists with logos and a search. |
 | **Delivery check** | Visitors check whether you deliver to their postal code, optionally with a map of your delivery area. |
 
+## Sharing and social media
+
+| Block | What it is for |
+|---|---|
+| **Share buttons** | Buttons to share the page (or the home page, or another address) on WhatsApp, Telegram, by email, by text message, on Facebook, X, LinkedIn, Reddit and Pinterest, to copy the link, and the phone’s own share menu (for Instagram, Snapchat, TikTok and every other app on the phone). Choose the buttons, a message to send along, the colours (of each service, of the site, or outlined), icons with or without names, the size and the place. |
+| **Social media links** | Icons that link to your pages on social media, from **Settings → Social media**, with the same choices. |
+
 ## Video and music
 
 | Block | What it is for |

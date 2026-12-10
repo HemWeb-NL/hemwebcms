@@ -18,6 +18,10 @@
 
 De kaart **Openingstijden** bevat je week (twee tijdvakken per dag, een tijdvak mag over middernacht lopen) en een agenda van afwijkende dagen, zoals feestdagen, met een notitie. Ze staan in de blokken Contactgegevens en Openingstijden en achter de [agenda](calendar.md). Een winkel kan eigen tijden hebben (zie [Verzenden en bezorgen](shipping-and-delivery.md)).
 
+## Sociale media
+
+De kaart **Sociale media** bevat de pagina’s van je site op Facebook, Instagram, LinkedIn, TikTok, Reddit, Snapchat, X (Twitter) en YouTube. Vul het adres van een pagina in, of alleen de naam (`@jouwnaam`); een adres van een andere site wordt geweigerd. Ze staan als pictogrammen in de footer van elke pagina (zet dat uit op de kaart), in het blok **Links naar sociale media**, en zoekmachines krijgen ze als de profielen van je organisatie. **Afbeelding als een pagina wordt gedeeld** is de foto die WhatsApp, Facebook, LinkedIn en X tonen als iemand een pagina zonder eigen foto deelt (het best 1200 × 630 pixels).
+
 ## Modules
 
 De kaart **Modules** toont de onderdelen van de XMS (winkel, blog, nieuwsbrief, livechat, agenda …) en de eigen modules van je site. Zet je er een uit, dan verdwijnt hij uit het menu en van je site; de gegevens blijven bewaard, en aanzetten brengt hem terug. De kernonderdelen staan altijd aan.

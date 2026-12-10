@@ -26,6 +26,13 @@ Kaarten, pakketten en producten kunnen getoond worden als raster (1 tot 6 naast 
 | **Crypto-omrekenaar** | Bezoekers rekenen euro’s, dollars en elke munt van het afrekenen met crypto om tegen live koersen, gekozen uit lijsten met logo’s en zoeken. |
 | **Bezorgcheck** | Bezoekers controleren of je naar hun postcode bezorgt, eventueel met een kaart van je bezorggebied. |
 
+## Delen en sociale media
+
+| Blok | Waarvoor |
+|---|---|
+| **Deelknoppen** | Knoppen om de pagina (of de startpagina, of een ander adres) te delen via WhatsApp, Telegram, e-mail, sms, Facebook, X, LinkedIn, Reddit en Pinterest, de link te kopiëren, en het eigen deelmenu van de telefoon (voor Instagram, Snapchat, TikTok en elke andere app op de telefoon). Kies de knoppen, een bericht dat meegaat, de kleuren (van elke dienst, van de site, of omlijnd), pictogrammen met of zonder namen, het formaat en de plaats. |
+| **Links naar sociale media** | Pictogrammen die linken naar je pagina’s op sociale media, uit **Instellingen → Sociale media**, met dezelfde keuzes. |
+
 ## Video en muziek
 
 | Blok | Waarvoor |

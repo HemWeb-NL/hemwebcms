@@ -65,6 +65,7 @@ module.exports = {
 | `c.esc(tekst)` | Maakt tekst veilig voor HTML. Doe dat met alles wat uit de instellingen of menu’s van de site komt. |
 | `c.template`, `c.edit` | Het sjabloon van de pagina; of de pagina in de editor open staat. |
 | `c.searchHref`, `c.shopEnabled` | De zoekpagina (leeg als zoeken uit staat); of de winkel aan staat (toon een winkelwagen). |
+| `c.socialLinks` | De pagina’s van de site op sociale media (**Instellingen → Sociale media**) als een rij pictogrammen voor de footer; leeg als er geen zijn of de footer ze niet moet tonen. |
 | `c.page`, `c.extra` | De pagina zelf; wat een module aan zijn pagina meegeeft (bijvoorbeeld eigen SEO-gegevens). |
 
 De opbouw van Harbour, ingekort:
@@ -117,6 +118,7 @@ ${c.foot}
 
 - Met een knop met `data-consent-open` kunnen bezoekers hun cookiekeuze aanpassen; de XMS toont hem als er een cookiebanner is.
 - Scripts moeten bestanden zijn (`<script src>`): het Content Security Policy van de XMS blokkeert scripts in de pagina zelf. Stijlen in de pagina mogen wel.
+- **Link nooit naar de admin** vanaf de site: geen slotje, geen link “Inloggen” of “Beheer” in de header, het menu of de footer, en geen “/admin” in een tekst. Bezoekers hebben daar niets te zoeken en een link vertelt bots waar ze moeten aankloppen; wie de site beheert, kent het adres. Dit is een strikte regel voor elke HemWeb-site.
 - De volledige opbouw (logo, taalkeuze, knoppen voor zoeken en winkelwagen, het landingssjabloon) staat in het voorbeeld.
 
 ## 4. De stylesheet
@@ -212,6 +214,7 @@ Een thema kan het overzicht en de berichten van de blog zelf tekenen: `blog: { l
 - Controleer de winkel (`/cart`, een productpagina, het afrekenen), de zoekpagina (`/search`), een blogbericht, een formulier met zijn foutmeldingen en de 404-pagina.
 - Controleer het contrast van tekst op je kleuren (minstens 4,5:1 voor gewone tekst).
 - Wissel het thema onder **Instellingen → Thema** en weer terug: je inhoud blijft.
+- Zoek op elke pagina naar `/admin`: er mag nergens op de site een link naar de admin staan.
 
 ## Beginnen met het ingebouwde thema
 

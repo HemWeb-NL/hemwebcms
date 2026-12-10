@@ -86,6 +86,8 @@ function context(req, { page = null, title = '', description = '', noindex = fal
       : navMod.resolved(i18n.keyFor(menu, lang), { currentPath, edit: draft })),
     // the shop's script on every page, unless the site has no storefront (only payments of its own module, 10 Dec 2026)
     shopEnabled: modules.isEnabled('shop') && (db.getSetting('shop', {}) || {}).storefront !== false,
+    // the site's social media pages (module social): a row of icons for the theme's footer, '' when there are none
+    socialLinks: modules.isEnabled('social') ? social().footerLinks({ t: (s, ...a) => ui.t(lang, s, ...a) }) : '',
     // the site search (module search): the theme shows a search button in the header
     searchHref: modules.isEnabled('search') ? `${i18n.multi() ? '/' + lang : ''}/search` : '',
     esc, h: blocks.helpers,
@@ -121,11 +123,15 @@ function context(req, { page = null, title = '', description = '', noindex = fal
   return ctx;
 }
 
+// the tags a shared link needs for its preview (module social), added to the theme's page where it has none
+const social = () => require('../modules/social');
+const withMeta = (html, ctx) => (modules.isEnabled('social') ? social().addMeta(html, ctx) : html);
+
 function send(res, ctx, status = 200) {
   // a block that narrows the page (the shop's category or search, 10 Dec 2026) puts that before the page's title, so
   // every such address has a title of its own
   if (ctx.extra && ctx.extra.subtitle && !ctx.edit) ctx.title = `${ctx.extra.subtitle} · ${ctx.title}`;
-  const html = ctx.theme.layout(ctx);
+  const html = withMeta(ctx.theme.layout(ctx), ctx);
   res.status(status).set('Cache-Control', ctx.draft ? 'no-store' : 'no-cache').type('html').send(html);
 }
 
@@ -152,7 +158,7 @@ function build(req, { title, description, html, noindex, extra, template } = {})
   const ctx = context(req, { title, description, noindex, m: 'public', extra });
   ctx.template = template || 'default';
   ctx.content = html;
-  return ctx.theme.layout(ctx);
+  return withMeta(ctx.theme.layout(ctx), ctx);
 }
 
 function notFound(req, res) {

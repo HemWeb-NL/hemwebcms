@@ -16,7 +16,8 @@ Submit `https://www.example.com/sitemap.xml` once in Google Search Console and B
 
 - A **title and description** per page (Page settings). Without them, the page title and the start of the text are used.
 - **Language links** (hreflang) between translations.
-- **Structured data**: products with their price, availability and brand, and blog posts as articles.
+- **Structured data**: products with their price, availability and brand, and blog posts as articles; on the home page your organisation with its pages on social media.
+- **Previews of shared links**: every page has the Open Graph and X card tags (title, description, address, image), so a link shared on WhatsApp, Facebook, LinkedIn or X shows a preview. The image is the first photo on the page, else the one under **Settings → Social media**. A theme that writes these tags itself keeps its own.
 - Fast pages: WebP images, minified scripts and styles, and caching.
 - Old addresses that changed (for example after **Optimise existing images**) redirect permanently (301).
 

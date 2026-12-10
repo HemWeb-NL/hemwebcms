@@ -1,5 +1,6 @@
 'use strict';
-// Example website, installed once on an empty site. Everything here is editable in /admin.
+// Example website, installed once on an empty site. Everything here is editable in the admin. (Never link to the admin
+// from a public page: visitors have no business there and it tells bots where to knock.)
 const db = require('./core/db');
 const blocks = require('./core/blocks');
 const ui = require('./core/ui-i18n');
@@ -95,7 +96,7 @@ function run(log = console.log, lang = 'en') {
     // Fixed blocks
     const fixed = (key, name, description, list) => d.prepare('INSERT INTO fixed_blocks (key, name, description, draft, published) VALUES (?,?,?,?,?)').run(key, T(name), T(description), N(list), N(list));
     fixed('announcement', 'Announcement bar', 'Thin bar above the header on every page. Leave the text empty to hide it.', [
-      { type: 'richtext', data: { html: '<p>This is a demo of <strong>HemWeb CMS</strong>. Sign in at <a href="/admin">/admin</a> and click any text to edit it.</p>', width: 'wide' } }]);
+      { type: 'richtext', data: { html: '<p>This is a demo of <strong>HemWeb CMS</strong>: every text and picture on this site can be changed in the CMS.</p>', width: 'wide' } }]);
     fixed('footer', 'Footer', 'Text in the footer of every page.', [
       { type: 'contact', data: { title: '', show: ['name', 'address', 'email', 'phone'], layout: 'compact' } }]);
     fixed('closing', 'Closing call to action', 'Dark band at the bottom of most pages.', [
