@@ -27,6 +27,8 @@ Vraag voor bestellingen de eigenaar van de winkel om een **Admin API-toegangstok
 
 **De winkel betalen met je eigen kaart.** Vul **Your email at the store** in: met een token gaat de factuur van de winkel voor elke bestelling (een betaallink) naar dat adres, en de e-mails van de winkel gaan naar jou in plaats van naar je klant. Je betaalt de factuur met je eigen creditcard, bewaard in je browser of in Shop Pay; de CMS ziet en bewaart nooit kaartgegevens. Een kaart die om goedkeuring vraagt in zijn app (3-D Secure, zoals bunq), keur je daar goed.
 
+**Nog niet betaald?** Zolang de factuur van de winkel niet betaald is (een geweigerde kaart, een te laag saldo), stuurt de CMS hem je elke 6 uur opnieuw, 3 dagen lang, en laat het je elke keer weten, met een melding en een regel bij de bestelling. Vul je saldo aan en betaal de factuur; zodra hij betaald is, telt de bestelling vanzelf als bevestigd. De CMS kan zelf geen kaart belasten of een betaling opnieuw proberen. Bestellingen bij de leverancier die mislukken, geven ook een melding.
+
 Voordat een klant betaalt, wordt de winkel gevraagd of hij naar het adres verzendt: zijn lijst met landen, en zijn eigen verzendtarieven voor dat adres. Kan hij daar niet heen verzenden, dan zegt het afrekenen dat en wordt er geen bestelling gemaakt. Zet de landen van je winkel (Winkel → Instellingen) op de landen waar de winkel naartoe verzendt, en je verzendkosten op minstens wat de winkel jou rekent.
 
 Verkoop een winkel alleen door met toestemming van de eigenaar. Jij verkoopt aan je klant, dus retouren binnen de bedenktijd van 14 dagen en de garantie zijn jouw verantwoordelijkheid.

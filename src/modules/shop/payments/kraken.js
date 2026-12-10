@@ -77,6 +77,15 @@ const num = (v) => (v == null || v === '' ? 0 : Number(v));
 const trim = (s) => String(s).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 const fixed = (n, d) => trim(Number(n).toFixed(d));
 // an icon's address: the owner's own (https), else the logo service (by the icon's name or the coin's symbol)
+// minutes a payment can take until Kraken credits it: the coin's own setting, else its network's usual time
+const CONFIRM = { BTC: 60, BCH: 60, PEP: 60, LTC: 30, DOGE: 30, DASH: 30, ZEC: 30, XMR: 40, ETH: 15, SOL: 5, TRX: 5, ADA: 15, DOT: 10, AVAX: 5, NEAR: 5 };
+function confirmMinutes(c, network) {
+  const own = Number(c && c.confirm_minutes);
+  if (own > 0) return Math.min(240, Math.max(1, own));
+  if (CONFIRM[c.symbol]) return CONFIRM[c.symbol];
+  const ch = require('./network-fee').chainOf({ ...c, network: network || c.network });
+  return (ch && CONFIRM[ch.gas]) || 30;
+}
 const iconUrl = (icon, symbol) => {
   if (/^https:\/\//.test(icon || '')) return icon;
   const name = ICON_SET.has(icon) ? icon : String(symbol || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -365,6 +374,10 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
   }
   const deadlineOf = (p) => Date.parse(p.deadline || (p.quote && p.quote.expiresAt) || p.createdAt);
   const timeUp = (p) => Date.now() > deadlineOf(p);
+  // how long a sent payment can take before Kraken sees it (the network's block time and Kraken's confirmations): a
+  // payment sent just before the time limit is still waited for that long before it expires (10 Dec 2026)
+  const graceOf = (p) => { const c = p.coin ? coinOf(p.coin) : null; return c ? confirmMinutes(c, p.network) * 60e3 * scale : 0; };
+  const late = (p) => p.status === 'awaiting' && !p.received && !(p.deposits || []).length && timeUp(p) && Date.now() <= deadlineOf(p) + graceOf(p);
   // the payment for the shop: 'paid' as soon as the crypto is in at Kraken (credited); the sale and the payout follow by
   // themselves (tick), and a payout that fails is the owner's to look at (attention), not the customer's
   const RECEIVED = ['credited', 'selling', 'sold', 'withdrawing', 'attention', 'paid'];
@@ -381,8 +394,10 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
       id: p.id, status: p.status, step: STEP[p.status] ?? 1, test: p.mode !== 'live', eur: p.eur,
       coin: p.coin || null, name: c ? c.name : null, symbol: c ? c.symbol : null, icon: c ? iconUrl(c.icon, c.symbol) : null, network: p.network || null, address: p.address || null,
       amount: q ? q.amount : null, total: q ? q.total : null, price: q ? q.price : null, fees: q ? q.fees : null, raised: q ? q.raised : [],
-      createdAt: p.createdAt, deadline: new Date(dl).toISOString(), timed: ['choose', 'awaiting'].includes(p.status) && !p.received,
-      expired: p.status === 'expired' || (['choose', 'awaiting'].includes(p.status) && !p.received && Date.now() > dl),
+      createdAt: p.createdAt, deadline: new Date(dl).toISOString(), timed: ['choose', 'awaiting'].includes(p.status) && !p.received && Date.now() <= dl,
+      expired: p.status === 'expired' || (p.status === 'choose' && Date.now() > dl) || (p.status === 'awaiting' && !p.received && Date.now() > dl + graceOf(p)),
+      // the time to pay is over, but a payment sent in time can still be on its way: how long the network can take
+      late: late(p), confirmMinutes: c ? confirmMinutes(c, p.network) : null,
       received: p.received ? String(p.received) : null, left, wallet: q && c ? walletInfo(p, c, q) : null, txid: p.walletTx || null,
       // what the customer's wallet adds on top when sending (to the network, not to the shop): an estimate
       networkFee: q && c ? require('./network-fee').estimate({ ...c, network: p.network || c.network }) : null,
@@ -471,7 +486,7 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
       }
       if (!credited.length) {
         if (pending.length && ['awaiting', 'expired'].includes(p.status)) return set(p, { status: 'confirming', deposits }, `deposit seen${p.status === 'expired' ? ' after the time limit' : ''}: waiting for the confirmations`);
-        if (!pending.length && p.status === 'awaiting' && timeUp(p)) return set(p, { status: 'expired' }, 'nothing arrived within the time limit: expired (the address is watched a week for a late payment)');
+        if (!pending.length && p.status === 'awaiting' && Date.now() > deadlineOf(p) + graceOf(p)) return set(p, { status: 'expired' }, 'nothing arrived within the time limit and the network’s confirmation time: expired (the address is watched a week for a late payment)');
         return deposits.length !== (p.deposits || []).length ? set(p, { deposits }) : p;
       }
       let need = p.quote.amountNum * (1 - k.tolerance / 100);

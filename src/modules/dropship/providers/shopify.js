@@ -216,6 +216,8 @@ module.exports = {
     const done = await module.exports.confirmOrder(cfg, String(dr.id));
     return { supplier_order_id: String(dr.id), status: done.status, data: { cart }, message: done.message };
   },
+  // a draft you pay with the store's invoice, still unpaid: the invoice again (dropship refreshOrder, every 6 hours)
+  async remind(cfg, id) { return cfg.pay_email ? module.exports.confirmOrder(cfg, id) : null; },
   async confirmOrder(cfg, id) {
     // paid by you through the store's invoice: confirming sends the invoice again
     if (cfg.pay_email) {
@@ -230,9 +232,9 @@ module.exports = {
     const r = await admin(cfg, `/draft_orders/${encodeURIComponent(id)}.json`);
     const dr = r && r.draft_order;
     if (!dr) return { status: 'unknown', tracking: [] };
-    if (!dr.order_id) return { status: text(dr.status, 40) || 'open', tracking: [] };
+    if (!dr.order_id) return { status: text(dr.status, 40) || 'open', open: ['open', 'invoice_sent'].includes(dr.status), tracking: [] };
     const o = (await admin(cfg, `/orders/${encodeURIComponent(dr.order_id)}.json`)).order || {};
     const tracking = list(o.fulfillments).flatMap((f) => list(f.tracking_numbers).map((code, i) => ({ carrier: text(f.tracking_company, 60), code: text(code, 80), url: httpsUrl(list(f.tracking_urls)[i]) })));
-    return { status: o.cancelled_at ? 'cancelled' : o.fulfillment_status === 'fulfilled' ? 'shipped' : text(o.fulfillment_status || o.financial_status, 40) || 'open', tracking };
+    return { status: o.cancelled_at ? 'cancelled' : o.fulfillment_status === 'fulfilled' ? 'shipped' : text(o.fulfillment_status || o.financial_status, 40) || 'open', confirmed: !o.cancelled_at, tracking };
   },
 };

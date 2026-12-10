@@ -27,6 +27,8 @@ For orders, ask the store owner for an **Admin API access token** (a custom app 
 
 **Paying the store with your own card.** Fill in **Your email at the store**: with a token, the store's invoice for each order (a checkout link) is sent to that address, and the store's emails go to you instead of your customer. You pay the invoice with your own credit card, saved in your browser or in Shop Pay; the CMS never sees or keeps card details. A card that asks for approval in its app (3-D Secure, like bunq) is approved there.
 
+**Not paid yet?** While the store's invoice is unpaid (a card refused, a balance too low), the CMS sends it to you again every 6 hours for 3 days and tells you each time, with a notification and a line on the order. Top up and pay the invoice; once paid, the order counts as confirmed by itself. The CMS can't charge or retry a card itself. Supplier orders that fail give a notification too.
+
 Before a customer pays, the store is asked whether it ships to their address: its list of countries, and its own shipping rates for that address. When it cannot ship there, the checkout says so and no order is made. Set the countries of your shop (Shop → Settings) to the ones the store ships to, and your shipping costs to at least what the store charges you.
 
 Only resell a store with the owner’s permission. You sell to your customer, so returns within the 14-day cooling-off period and the warranty are your responsibility.

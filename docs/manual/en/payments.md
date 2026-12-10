@@ -58,6 +58,8 @@ These coins come after your own and customers can search them. For every payment
 
 The order counts as **paid as soon as the crypto is in at Kraken**: the confirmation goes out and the order is handled like any other. The sale and the payout then follow by themselves; if one of them fails, you get a notification.
 
+**Time for the network.** A payment sent just before the time limit can still be on its way: the order only expires once the coin's network has had time to confirm it (Bitcoin, Bitcoin Cash and Pepecoin an hour, Litecoin, Dogecoin and most others half an hour, Ethereum a quarter, Solana and Tron a few minutes). Until then the customer sees that the payment is still being watched for. A late payment that still covers the order makes it paid after all (the address is watched for a week). The sale and the payout wait as long as Kraken needs before the coins can be traded and the euros withdrawn (Pepecoin can take up to an hour); there is no time limit on that.
+
 | Choice | What happens | Finished when |
 |---|---|---|
 | To your bank account | Sold for euros, then sent by SEPA to the bank account saved in Kraken (the withdrawal key) | The transfer has gone out without an error |

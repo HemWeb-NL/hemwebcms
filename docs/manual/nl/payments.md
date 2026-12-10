@@ -58,6 +58,8 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 
 De bestelling telt als **betaald zodra de crypto binnen is bij Kraken**: de bevestiging gaat uit en de bestelling wordt verwerkt zoals elke andere. De verkoop en de uitbetaling volgen daarna vanzelf; mislukt een van beide, dan krijg je een melding.
 
+**Tijd voor het netwerk.** Een betaling die vlak voor de tijdslimiet is verstuurd, kan nog onderweg zijn: de bestelling verloopt pas als het netwerk van de munt tijd heeft gehad om hem te bevestigen (Bitcoin, Bitcoin Cash en Pepecoin een uur, Litecoin, Dogecoin en de meeste andere een half uur, Ethereum een kwartier, Solana en Tron een paar minuten). Tot dan ziet de klant dat er nog op de betaling gelet wordt. Een late betaling die de bestelling nog dekt, maakt hem alsnog betaald (het adres wordt een week in de gaten gehouden). De verkoop en de uitbetaling wachten zo lang als Kraken nodig heeft voordat de munten verhandeld en de euro’s opgenomen kunnen worden (Pepecoin kan tot een uur duren); daar zit geen tijdslimiet op.
+
 | Keuze | Wat er gebeurt | Klaar zodra |
 |---|---|---|
 | Naar je bankrekening | Verkocht voor euro’s en via SEPA overgemaakt naar de bankrekening die je in Kraken hebt opgeslagen (de opnamesleutel) | De overboeking zonder fout is verstuurd |

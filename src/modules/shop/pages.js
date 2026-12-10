@@ -265,6 +265,9 @@ function cryptoBox(v, { T, h, o }) {
     body = `<p class="cx-lead">${T('Choose the coin you want to pay with. You see the exact amount right after.')}</p>${coins(v.coins || [])}`;
   } else if (v.expired && !v.received) {
     body = `<p class="cx-lead">${T('The time to pay has run out and nothing has arrived.')}</p><p class="cx-note">${T('Already sent it? Then you need not do anything: we still process it as soon as it arrives.')}</p>`;
+  } else if (v.status === 'awaiting' && v.late) {
+    title = T('Pay with {}', h.esc(v.name));
+    body = `<div class="cx-wait"><span class="cx-spin" aria-hidden="true"></span><div><p class="cx-lead">${T('The time to pay is over.')}</p><p>${T('Already sent it? A payment in {} can take up to {} minutes before it shows up; we keep watching for it. You can close this page.', h.esc(v.name), v.confirmMinutes || 30)}</p></div></div>`;
   } else if (v.status === 'awaiting') {
     title = T('Pay with {}', h.esc(v.name));
     body = `${pay(v.amount)}
@@ -273,7 +276,7 @@ function cryptoBox(v, { T, h, o }) {
       ${v.coins && v.coins.length > 1 ? `<details class="cx-other"><summary>${T('Pay with another coin')}</summary>${coins(v.coins)}</details>` : ''}`;
   } else if (v.status === 'confirming') {
     title = T('Pay with {}', h.esc(v.name));
-    body = `<div class="cx-wait"><span class="cx-spin" aria-hidden="true"></span><div><p class="cx-lead">${T('We see your payment.')}</p><p>${T('It is waiting for confirmations on the {} network; that takes a few minutes up to an hour. You can close this page.', h.esc(v.network))}</p></div></div>`;
+    body = `<div class="cx-wait"><span class="cx-spin" aria-hidden="true"></span><div><p class="cx-lead">${T('We see your payment.')}</p><p>${T('It is waiting for confirmations on the {} network; that can take up to {} minutes. You can close this page.', h.esc(v.network), v.confirmMinutes || 60)}</p></div></div>`;
   } else if (v.status === 'underpaid') {
     title = T('Pay with {}', h.esc(v.name));
     body = `<p class="cx-lead">${T('We received {}; {} is still missing. Send the rest to the same address.', `<b>${h.esc(v.received)}${sym}</b>`, `<b>${h.esc(v.left)}${sym}</b>`)}</p>${pay(v.left)}`;

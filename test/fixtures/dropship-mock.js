@@ -104,6 +104,7 @@ function dropshipMock({ port = 0 } = {}) {
       if (q === '/draft_orders.json' && req.method === 'POST') return json(201, { draft_order: { id: 55, name: '#D5', status: 'open', order_id: null, invoice_url: 'https://shop.example.com/invoices/abc' } });
       if (q === '/draft_orders/55/send_invoice.json' && req.method === 'POST') return json(200, { draft_order_invoice: { to: call.json && call.json.draft_order_invoice && call.json.draft_order_invoice.to } });
       if (q === '/draft_orders/55/complete.json' && req.method === 'PUT') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
+      if (q === '/draft_orders/55.json' && shopify.draftStatus) return json(200, { draft_order: { id: 55, status: shopify.draftStatus, order_id: null } });
       if (q === '/draft_orders/55.json') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
       if (q === '/orders/66.json') return json(200, { order: { id: 66, financial_status: 'pending', fulfillment_status: 'fulfilled', fulfillments: [{ tracking_company: 'USPS', tracking_numbers: ['9400FROG'], tracking_urls: ['https://tools.usps.com/x'] }] } });
       return json(404, { errors: 'Not Found ' + q });

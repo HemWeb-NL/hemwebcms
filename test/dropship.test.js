@@ -197,6 +197,17 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   assert.equal(row.status, 'draft'); assert.match(row.message, /invoice went to owner@example\.com/);
   assert.equal(dm.calls.filter((c) => c.path.endsWith('/draft_orders.json')).at(-1).json.draft_order.email, 'owner@example.com');
   assert.equal(dm.calls.filter((c) => c.path.endsWith('/send_invoice.json')).at(-1).json.draft_order_invoice.to, 'owner@example.com');
+  // still unpaid after a few hours (a card refused, a balance too low): the invoice again and a notification, every 6 hours
+  dm.shopify.draftStatus = 'invoice_sent';
+  const { DatabaseSync } = require('node:sqlite');
+  const sq = new DatabaseSync(require('path').join(srv.dataDir, 'cms.sqlite'));
+  sq.prepare("UPDATE dropship_orders SET created_at = datetime('now', '-7 hours') WHERE id = ?").run(row.id); sq.close();
+  const invoices = () => dm.calls.filter((c) => c.path.endsWith('/send_invoice.json')).length, n0 = invoices();
+  let rr = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
+  assert.equal(rr.status, 200, rr.text); assert.equal(rr.json.order.status, 'draft'); assert.equal(invoices(), n0 + 1, 'the invoice again');
+  rr = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
+  assert.equal(invoices(), n0 + 1, 'not again within 6 hours');
+  dm.shopify.draftStatus = null;
   await admin.put('/admin/api/dropship/settings', { providers: { shopify: { pay_email: '' } } });
   // with the token the products are read through the Admin API: the store may close its own shop
   dm.shopify.closed = true;

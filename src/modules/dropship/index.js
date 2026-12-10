@@ -314,6 +314,26 @@ async function refreshOrder(row) {
   const shipped = tracking.length > 0 || /ship|deliver|transit|fulfil|finished|complete/i.test(r.status || '');
   d().prepare("UPDATE dropship_orders SET supplier_status = ?, tracking = ?, status = CASE WHEN ? THEN 'shipped' ELSE status END, updated_at = datetime('now') WHERE id = ?").run(String(r.status || '').slice(0, 60), JSON.stringify(tracking), shipped ? 1 : 0, row.id);
   for (const t of tracking.filter((t) => !old.some((o) => o.code === t.code))) orderEvent(row.order_id, `${p.name} shipped it: ${[t.carrier, t.code].filter(Boolean).join(' ')}${t.url ? ' ' + t.url : ''}`);
+  // a draft paid at the supplier in the meantime (Shopify: its invoice paid): confirmed
+  if (!shipped && r.confirmed && row.status === 'draft') {
+    d().prepare("UPDATE dropship_orders SET status = 'confirmed' WHERE id = ?").run(row.id);
+    orderEvent(row.order_id, `${p.name}: paid and confirmed at the supplier`);
+  }
+  // a draft you pay at the supplier yourself (Shopify: its invoice, with your own card) still unpaid after a few hours
+  // (a card refused, a balance too low): the invoice again and a notification, every 6 hours, for 3 days
+  else if (!shipped && row.status === 'draft' && p.remind && r.open) {
+    const data = db.json.parse(row.data, {}), made = Date.parse(String(row.created_at).replace(' ', 'T') + 'Z');
+    const last = Date.parse(data.remindedAt || '') || made;
+    if (Date.now() - last > 6 * 3600e3 && Date.now() - made < 3 * 864e5) {
+      const num = (d().prepare('SELECT number FROM orders WHERE id = ?').get(row.order_id) || {}).number || row.order_id;
+      let msg;
+      try { const m = await p.remind(c, row.supplier_order_id); msg = (m && m.message) || 'not paid yet'; }
+      catch (e) { msg = `not paid yet, and the reminder failed: ${e.message}`; }
+      d().prepare('UPDATE dropship_orders SET data = ? WHERE id = ?').run(JSON.stringify({ ...data, remindedAt: new Date().toISOString(), reminders: (data.reminders || 0) + 1 }), row.id);
+      orderEvent(row.order_id, `${p.name}: ${msg}`);
+      notify('Dropshipping order {} is not paid at the supplier yet', [num], msg, '#/s/dropship/orders');
+    }
+  }
   return d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(row.id);
 }
 async function refreshOrders() {
