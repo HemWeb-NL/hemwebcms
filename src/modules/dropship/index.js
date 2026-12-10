@@ -238,11 +238,109 @@ async function checkShipping({ customer, lines, delivery, T = (x, ...a) => { let
     const p = byId(pid), c = cfgFor(pid, s);
     if (!p || !p.checkShipping || !c.enabled || !p.ready(c)) continue;
     const r = await p.checkShipping(c, { address: customer, lines: ls }).catch(() => ({ ok: true }));   // the supplier cannot be asked: no block
+    // written down for the checkout's country list (one product: its answer; refused for the country: all of them)
+    const cc = String((customer || {}).country || '').toUpperCase();
+    if (r && /^[A-Z]{2}$/.test(cc) && !r.unchecked && (r.ok === true || r.reason === 'country') && (ls.length === 1 || r.ok === true)) for (const x of ls) shipNote(pid, x.product_id, cc, r.ok === true);
     if (r && r.ok === false) {
       const what = ls.length === 1 ? ls[0].name : ls.map((x) => x.name).join(', ');
       throw Object.assign(new Error(r.reason === 'country' ? T('{} cannot be shipped to this country.', what) : T('{} cannot be shipped to this address: {}', what, r.message || T('check the address'))), { status: 400, field: r.reason === 'country' ? 'country' : r.field || 'postal_code' });
     }
   }
+}
+
+// ------------------------------------------------------------------ where each supplier product can go (10 Dec 2026)
+// A supplier that can be asked per country (Shopify: the store's own shipping rates) is asked country by country in the
+// background, a few at a time, and the answers are kept for two weeks (dropship_ship). The checkout then offers only
+// the countries every product of the cart can be shipped to; the country a visitor has chosen is asked at once. The
+// checkout's own check before payment writes its answer down too.
+const SHIP_DAYS = 14;
+const SHIP_FIRST = ['NL', 'BE', 'DE', 'FR', 'GB', 'US', 'CA', 'AU', 'ES', 'IT', 'AT', 'CH', 'IE', 'LU', 'DK', 'SE', 'NO', 'FI', 'PL', 'PT', 'CZ', 'NZ', 'JP'];
+const shipWanted = new Map();   // provider|product → { provider, spid, variant, countries, at }: carts waiting for answers
+let shipBusy = false, shipPauseUntil = 0;
+const shipOrder = (list, first = []) => [...new Set([...first.filter((c) => list.includes(c)), ...SHIP_FIRST.filter((c) => list.includes(c)), ...list])];
+function shipKnown(provider, spid) {
+  try {
+    return new Map(d().prepare("SELECT country, ok FROM dropship_ship WHERE provider = ? AND supplier_product_id = ? AND checked_at > datetime('now', ?)")
+      .all(provider, String(spid), `-${SHIP_DAYS} days`).map((r) => [r.country, !!r.ok]));
+  } catch { return new Map(); }
+}
+function shipNote(provider, spid, country, ok) {
+  try {
+    d().prepare(`INSERT INTO dropship_ship (provider, supplier_product_id, country, ok, checked_at) VALUES (?,?,?,?, datetime('now'))
+      ON CONFLICT(provider, supplier_product_id, country) DO UPDATE SET ok = excluded.ok, checked_at = excluded.checked_at`).run(provider, String(spid), country, ok ? 1 : 0);
+  } catch { /* not kept */ }
+}
+// the cart's dropshipped products, one variant per supplier product
+function shipLinks(items) {
+  const seen = new Map();
+  for (const it of items || []) {
+    const l = d().prepare('SELECT provider, supplier_product_id, supplier_variant_id FROM dropship_links WHERE product_id = ?').get(+it.id);
+    if (l && !seen.has(`${l.provider}|${l.supplier_product_id}`)) seen.set(`${l.provider}|${l.supplier_product_id}`, { provider: l.provider, spid: l.supplier_product_id, variant: l.supplier_variant_id });
+  }
+  return [...seen.values()];
+}
+async function shipAsk(p, c, link, countries) {
+  if (!countries.length || Date.now() < shipPauseUntil) return 0;
+  const got = await p.shipProbe(c, { variant_id: link.variant, countries }).catch(() => []);
+  let n = 0;
+  for (const g of got) {
+    if (g.ok === null) { shipPauseUntil = Date.now() + 120e3; continue; }   // the store did not answer: a pause
+    shipNote(link.provider, link.spid, g.country, g.ok); n++;
+  }
+  return n;
+}
+// the shop's filter (shop.addShipFilter): the countries the cart's products cannot go to, or the only ones they can
+async function shipFilter({ items, countries, want }) {
+  const links = shipLinks(items);
+  if (!links.length) return null;
+  const s = settings(), blocked = new Set();
+  let only = null, checking = false;
+  for (const link of links) {
+    const p = byId(link.provider), c = cfgFor(link.provider, s);
+    if (!p || !p.shipProbe || !c || !c.enabled || !p.ready(c)) continue;
+    const listed = p.shipList ? await p.shipList(c).catch(() => null) : null;
+    if (listed) for (const cc of countries) if (!listed.includes(cc)) blocked.add(cc);
+    const cand = countries.filter((cc) => !listed || listed.includes(cc));
+    let known = shipKnown(link.provider, link.spid);
+    // the visitor's country (else the shop's own) is asked at once when it is not known yet
+    const now = [want, countries[0]].filter((cc, i, a) => cc && cand.includes(cc) && !known.has(cc) && a.indexOf(cc) === i);
+    if (now.length && await shipAsk(p, c, link, now)) known = shipKnown(link.provider, link.spid);
+    for (const [cc, ok] of known) if (!ok) blocked.add(cc);
+    const open = cand.filter((cc) => !known.has(cc));
+    if (open.length) { checking = true; shipWanted.set(`${link.provider}|${link.spid}`, { ...link, countries: shipOrder(open, [want]), at: Date.now() }); }
+    else { const yes = cand.filter((cc) => known.get(cc)); only = only ? only.filter((x) => yes.includes(x)) : yes; }
+  }
+  return { blocked: [...blocked], only, checking };
+}
+// every quarter minute: a few countries of a product a cart waits for, else of any dropshipped product not known yet
+async function shipCrawl() {
+  if (shipBusy || Date.now() < shipPauseUntil) return;
+  shipBusy = true;
+  try {
+    const s = settings();
+    let job = [...shipWanted.values()].sort((a, b) => b.at - a.at)[0];
+    if (job) shipWanted.delete(`${job.provider}|${job.spid}`);
+    if (!job) {
+      let shop = null;
+      try { shop = require('../shop'); } catch { return; }
+      const countries = shop.countryList(shop.settings());
+      for (const l of d().prepare('SELECT provider, supplier_product_id spid, MIN(supplier_variant_id) variant FROM dropship_links GROUP BY provider, supplier_product_id ORDER BY MIN(id)').all()) {
+        const p = byId(l.provider), c = cfgFor(l.provider, s);
+        if (!p || !p.shipProbe || !c || !c.enabled || !p.ready(c)) continue;
+        const listed = p.shipList ? await p.shipList(c).catch(() => null) : null;
+        const known = shipKnown(l.provider, l.spid);
+        const open = countries.filter((cc) => (!listed || listed.includes(cc)) && !known.has(cc));
+        if (open.length) { job = { ...l, countries: shipOrder(open) }; break; }
+      }
+    }
+    if (!job) return;
+    const p = byId(job.provider), c = cfgFor(job.provider, s);
+    if (!p || !p.shipProbe || !c || !c.enabled || !p.ready(c)) return;
+    const known = shipKnown(job.provider, job.spid), open = job.countries.filter((cc) => !known.has(cc));
+    await shipAsk(p, c, job, open.slice(0, 8));
+    if (open.length > 8 && shipWanted.size < 200) shipWanted.set(`${job.provider}|${job.spid}`, { ...job, countries: open.slice(8), at: job.at || 0 });
+  } catch (e) { console.error('[dropship] shipping countries:', e.message); }
+  finally { shipBusy = false; }
 }
 
 // ------------------------------------------------------------------ orders to suppliers
@@ -465,6 +563,12 @@ module.exports = {
           data TEXT NOT NULL DEFAULT '{}', tracking TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
           UNIQUE(order_id, provider));`);
     },
+  }, {
+    id: 'dropship_002_ship_countries', version: '1.16.0', order: 81, description: 'Dropshipping: the countries each supplier product can be shipped to, as the supplier answered',
+    up(db1) {
+      db1.exec(`CREATE TABLE IF NOT EXISTS dropship_ship (provider TEXT NOT NULL, supplier_product_id TEXT NOT NULL, country TEXT NOT NULL, ok INTEGER NOT NULL,
+          checked_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (provider, supplier_product_id, country));`);
+    },
   }],
 
   setup({ api, screens, events }) {
@@ -532,6 +636,10 @@ module.exports = {
     // before an order is made: can each supplier ship to the customer's address? (Shopify: the store's countries and its
     // own shipping rates for the address); refused with the supplier's reason, so nobody pays for what cannot be delivered
     try { require('../shop').addCheckoutCheck(checkShipping); } catch (e) { console.error('[dropship] checkout check:', e.message); }
+    // the checkout's countries: only where the cart's products can go; the answers asked in the background
+    try { require('../shop').addShipFilter(shipFilter); } catch (e) { console.error('[dropship] ship filter:', e.message); }
+    const crawl = setInterval(() => { shipCrawl().catch(() => {}); }, process.env.NODE_ENV === 'test' ? 3600e3 : 15e3);
+    crawl.unref();
 
     // stock and prices every few hours
     const tick = setInterval(() => { const h = settings().sync_hours; const last = +db.getSetting('dropship_last_sync', 0) || 0; if (h > 0 && Date.now() - last > h * 3600e3) { db.setSetting('dropship_last_sync', Date.now()); sync().catch((e) => console.error('[dropship] sync', e.message)); } }, 10 * 60e3);

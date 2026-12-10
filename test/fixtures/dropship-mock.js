@@ -84,6 +84,7 @@ function dropshipMock({ port = 0 } = {}) {
       if (q === '/cart/shipping_rates.json') {
         if (!/cart=frog-cart-1/.test(req.headers.cookie || '')) return json(404, { errors: 'no cart' });
         if (call.query['shipping_address[zip]'] === '9999 ZZ') return json(422, { zip: ['is not valid for Netherlands'] });
+        if (call.query['shipping_address[country]'] === 'Belgium') return json(200, { shipping_rates: [] });   // listed, but no rates for this product
         return json(200, { shipping_rates: [{ name: 'Standard', price: '8.00', currency: 'USD' }] });
       }
       const m = /^\/products\/([^/]+)\.js$/.exec(q);

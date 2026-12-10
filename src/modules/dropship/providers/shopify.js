@@ -151,6 +151,51 @@ module.exports = {
     return { id: String(r.handle || handle), title: text(r.title, 150), description: String(r.description || ''), images, currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(r.handle || handle)}`, variants };
   },
 
+  // which countries the store ships to at all (meta.json's ships_to_countries); null when it ships anywhere ("*")
+  async shipList(cfg) {
+    const m = await meta(cfg);
+    const to = m && Array.isArray(m.ships_to_countries) ? m.ships_to_countries.map((c) => String(c).toUpperCase()) : null;
+    return to && to.length && !to.includes('*') ? to : null;
+  },
+  // can a product (one of its variants) be shipped to each of these countries? The store's own shipping rates through
+  // its cart, one country at a time, slowly (10 Dec 2026): [{ country, ok: true | false | null (the store did not answer) }]
+  async shipProbe(cfg, { variant_id, countries = [] }) {
+    const b = base(cfg), test = process.env.NODE_ENV === 'test';
+    const ua = { 'User-Agent': 'HemwebCMS dropshipping', Accept: 'application/json' };
+    const none = (list) => list.map((cc) => ({ country: cc, ok: null }));
+    let res;
+    try { res = await fetch(mockUrl(b + '/cart/add.js'), { method: 'POST', headers: { ...ua, 'Content-Type': 'application/json' }, body: JSON.stringify({ items: [{ id: +variant_id, quantity: 1 }] }), redirect: 'manual', signal: AbortSignal.timeout(10000) }); }
+    catch { return none(countries); }
+    if (!res.ok) return none(countries);
+    const cookie = (res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get('set-cookie') || '']).map((x) => String(x).split(';')[0]).filter(Boolean).join('; ');
+    let AF = null;
+    try { AF = require('../../shop/address-formats'); } catch { /* no examples */ }
+    const out = [];
+    for (let i = 0; i < countries.length; i++) {
+      const cc = countries[i];
+      if (i) await sleep(test ? 0 : 1200);
+      let name = cc;
+      try { name = new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) || cc; } catch { /* the code */ }
+      // an example postal code and the first state or province, so a store that needs them still gives its rates
+      let f = null;
+      try { f = AF && AF.format(cc); } catch { f = null; }
+      const q = new URLSearchParams({ 'shipping_address[country]': name });
+      if (f && f.example) q.set('shipping_address[zip]', f.example);
+      if (f && Array.isArray(f.regions) && f.regions[0]) q.set('shipping_address[province]', f.regions[0][1] || f.regions[0][0]);
+      let r, j;
+      try {
+        r = await fetch(mockUrl(`${b}/cart/shipping_rates.json?${q}`), { headers: { ...ua, Cookie: cookie }, signal: AbortSignal.timeout(10000) });
+        j = await r.json().catch(() => null);
+      } catch { out.push({ country: cc, ok: null }); continue; }
+      if (r.status === 429) { out.push(...none(countries.slice(i))); break; }   // too many questions: the rest later
+      // refused for the country itself, or only for the address (the country is fine)
+      if (r.status === 422 && j && typeof j === 'object') { const [field] = Object.entries(j)[0] || []; out.push({ country: cc, ok: field !== 'country' }); continue; }
+      if (!r.ok || !j) { out.push({ country: cc, ok: null }); continue; }
+      out.push({ country: cc, ok: list(j.shipping_rates).length > 0 });
+    }
+    return out;
+  },
+
   // before payment: does the store ship to this address? Its countries (meta.json ships_to_countries), then its own
   // shipping rates for the address through the store's cart (a cart with these variants, rates for the address). A store
   // that cannot be asked (closed, unreachable) only has the country check.

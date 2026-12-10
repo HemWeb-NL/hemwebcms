@@ -54,6 +54,11 @@ function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {})
 // async ({ customer, lines, delivery, s, T }) → nothing, or throw an error with status 400 and a message for the customer
 const CHECKOUT_CHECKS = [];
 const addCheckoutCheck = (fn) => { if (typeof fn === 'function' && !CHECKOUT_CHECKS.includes(fn)) CHECKOUT_CHECKS.push(fn); };
+// where a cart can be shipped (10 Dec 2026): other modules tell which of the shop's countries the products of a cart
+// cannot go to (dropshipping: the supplier's own shipping), so the checkout offers only countries it can deliver to.
+// async ({ items, countries, want, s }) → null, or { blocked: [codes], only: [codes] | null, checking: bool }
+const SHIP_FILTERS = [];
+const addShipFilter = (fn) => { if (typeof fn === 'function' && !SHIP_FILTERS.includes(fn)) SHIP_FILTERS.push(fn); };
 // the countries the shop delivers to, its own country first: the chosen default country, else the first of the list,
 // else (every country, '*') the sender's country of the shipping settings (10 Dec 2026)
 const countryList = (s) => {
@@ -643,7 +648,7 @@ module.exports = {
     },
   },
 
-  settings, priceCart, applyPayment, refresh, countryList, orderWindow, hoursState, unitLine, local, addCheckoutCheck,
+  settings, priceCart, applyPayment, refresh, countryList, orderWindow, hoursState, unitLine, local, addCheckoutCheck, addShipFilter,
   // a site's own module takes payments through this checkout (./module-pay.js)
   pay: modulePay, modulePay,
   // a form that starts a payment (the choice on a module's order page) is redirected to the provider's page
@@ -1179,6 +1184,28 @@ module.exports = {
       const s = settings();
       const shapes = s.map_box ? local.shapesFor(s.map_box, config.DATA_DIR) : null;
       res.set('Cache-Control', 'public, max-age=600').type('application/geo+json').send(JSON.stringify(local.mapGeoJSON(shapes, s.areas)));
+    });
+    // the countries the products of a cart can all be shipped to (the checkout's country list follows it)
+    shopApi.post('/ship-countries', async (req, res, next) => {
+      try {
+        const t = security.throttle('ship-countries:' + req.ip, 120, 10 * 60 * 1000);
+        if (t.blocked) throw err(429, T('Too many requests. Please try again later.'));
+        t.hit();
+        const b = req.body || {}, s = settings(), all = countryList(s);
+        const items = (Array.isArray(b.items) ? b.items : []).slice(0, 50).map((i) => ({ id: +(i && i.id), qty: Math.max(1, Math.min(99, +(i && i.qty) || 1)) })).filter((i) => i.id > 0);
+        const want = /^[A-Z]{2}$/.test(String(b.country || '').toUpperCase()) ? String(b.country).toUpperCase() : '';
+        const blocked = new Set();
+        let only = null, checking = false;
+        for (const f of SHIP_FILTERS) {
+          const r = await Promise.resolve(f({ items, countries: all, want, s })).catch(() => null);
+          if (!r) continue;
+          for (const c of r.blocked || []) blocked.add(c);
+          if (Array.isArray(r.only)) only = only ? only.filter((c) => r.only.includes(c)) : r.only.slice();
+          if (r.checking) checking = true;
+        }
+        const countries = all.filter((c) => !blocked.has(c) && (!only || only.includes(c)));
+        res.json({ countries, limited: countries.length < all.length, checking });
+      } catch (e) { next(e); }
     });
     shopApi.get('/delivery', (req, res) => {
       const s = settings(), pc = local.normalizePostcode(req.query.postcode);

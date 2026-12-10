@@ -164,6 +164,19 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   const rateCall = dm.calls.filter((c) => c.path.endsWith('/cart/shipping_rates.json')).at(-1);
   assert.equal(rateCall.query['shipping_address[country]'], 'Netherlands');
   assert.deepEqual(dm.calls.filter((c) => c.path.endsWith('/cart/add.js')).at(-1).json.items, [{ id: 101, quantity: 1 }]);
+  // the checkout offers only the countries the cart's products can be shipped to (10 Dec 2026): not France (not one of the
+  // store's countries), not Belgium once the store has no rates for it; the visitor's chosen country is asked at once
+  let sc = await shopper.post('/shop-api/ship-countries', { items: [{ id: small.product_id, qty: 1 }], country: 'NL' });
+  assert.equal(sc.status, 200, sc.text);
+  assert.ok(sc.json.countries.includes('NL') && !sc.json.countries.includes('FR'), sc.text);
+  assert.equal(sc.json.limited, true);
+  sc = await shopper.post('/shop-api/ship-countries', { items: [{ id: small.product_id, qty: 1 }], country: 'BE' });
+  assert.ok(!sc.json.countries.includes('BE') && sc.json.countries.includes('NL'), sc.text);
+  assert.equal(sc.json.checking, true, 'Germany is not asked yet');
+  sc = await shopper.post('/shop-api/ship-countries', { items: [{ id: small.product_id, qty: 1 }], country: 'DE' });
+  assert.deepEqual(sc.json.countries, ['NL', 'DE'], 'every country known: only where it can go: ' + sc.text);
+  assert.equal(sc.json.checking, false);
+  assert.equal((await shopper.post('/shop-api/ship-countries', { items: [] })).json.limited, false, 'nothing dropshipped: every country');
   // without a token: an order by hand with the store's cart link
   const buy = async () => {
     await client(srv.base).post('/shop-api/checkout', { items: [{ id: small.product_id, qty: 2 }], customer, provider: 'bank' });

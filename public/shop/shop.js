@@ -6,6 +6,8 @@
   var NL = /^nl/i.test(document.documentElement.lang || ''), D = {
     'added to your cart': 'toegevoegd aan je winkelwagen', 'View cart': 'Winkelwagen bekijken', 'Your cart is empty.': 'Je winkelwagen is leeg.', 'Continue shopping': 'Verder winkelen',
     'Crypto costs': 'Cryptokosten', 'You pay': 'Je betaalt',
+    'Not every product in your cart can be shipped everywhere: you see the countries they can all go to.': 'Niet elk product in je winkelwagen kan overal heen: je ziet de landen waar ze allemaal heen kunnen.',
+    'The products in your cart cannot be shipped to one country together. Remove one to continue.': 'De producten in je winkelwagen kunnen niet samen naar één land. Haal er een weg om verder te gaan.',
     'Paying in crypto costs a little more: pick a coin to see the amount.': 'Betalen met crypto kost iets meer: kies een munt om het bedrag te zien.',
     '≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.': '≈ {} tegen de koers van nu, met de cryptotoeslag en de netwerkkosten. Het precieze bedrag ligt vast zodra je bestelt.',
     'Paying in crypto costs a little more; the exact amount follows when you order.': 'Betalen met crypto kost iets meer; het precieze bedrag zie je zodra je bestelt.',
@@ -483,6 +485,26 @@
     var lkTimer;
     function bindLookup() { ['postal_code', 'house_number'].forEach(function (k) { var el = $('[name=' + k + ']', dform); if (el) el.addEventListener('input', function () { clearTimeout(lkTimer); lkTimer = setTimeout(lookup, 350); }); }); }
     var cSel = $('[name=country]', dform);
+    // only the countries every product in the cart can be shipped to (dropshipping: the supplier's own shipping; 10 Dec
+    // 2026). A country not known yet is asked when it is chosen; the list fills in while the shop asks the rest.
+    var shipSeq = 0;
+    function shipCountries() {
+      var sel = $('[name=country]', dform), items = read();
+      if (!sel || !items.length) return;
+      var my = ++shipSeq;
+      post('/shop-api/ship-countries', { items: items, country: country() }).then(function (r) {
+        if (my !== shipSeq || !r || !Array.isArray(r.countries)) return;
+        var ok = r.countries, cur = sel.value;
+        Array.prototype.forEach.call(sel.options, function (o) { var off = !!o.value && ok.indexOf(o.value) < 0; o.disabled = off; o.hidden = off; });
+        var note = $('[data-ship-note]', dform);
+        if (!note) { note = document.createElement('p'); note.className = 'note ck-ship-note'; note.setAttribute('data-ship-note', ''); (sel.closest('label') || sel).insertAdjacentElement('afterend', note); }
+        note.textContent = !ok.length ? T('The products in your cart cannot be shipped to one country together. Remove one to continue.') : r.limited ? T('Not every product in your cart can be shipped everywhere: you see the countries they can all go to.') : '';
+        note.hidden = !note.textContent;
+        if (cur && ok.length && ok.indexOf(cur) < 0) { sel.value = ok[0]; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+        if (r.checking) setTimeout(function () { if (my === shipSeq && step === 'delivery') shipCountries(); }, 20000);
+      }).catch(function () {});
+    }
+    if (cSel) cSel.addEventListener('change', function (e) { if (e.isTrusted) shipCountries(); });
     if (cSel) cSel.addEventListener('change', function () {
       var a = getAddr();
       drawAddr(country(), { city: a.city, postal_code: a.postal_code, line2: a.line2, region: '' });
@@ -554,6 +576,7 @@
       }
       syncDelivery();
       drawWhen();
+      shipCountries();
     }
     $('[data-saved]', dform).addEventListener('change', function (e) {
       var x = me && me.addresses[+e.target.value];
