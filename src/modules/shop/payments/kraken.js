@@ -743,6 +743,10 @@ const settingStore = (key) => {
 };
 const store = settingStore(PAY);
 
+// has the crypto payment of a shop order been paid out (the last step: to the bank, or kept as euros / coins)? (10 Dec 2026)
+function payoutDone(orderId) {
+  try { return (store.all ? store.all() : store.open()).some((r) => String(r.ref) === String(orderId) && r.status === 'paid'); } catch { return false; }
+}
 function orderEvent(rec, text) { try { if (rec.ref) db.get().prepare('INSERT INTO order_events (order_id, type, message) VALUES (?,?,?)').run(rec.ref, 'payment', String(text).slice(0, 500)); } catch { /* no shop tables */ } }
 function notifyOwner(rec, kind, text) {
   orderEvent(rec, `Kraken: ${text}`);
@@ -775,7 +779,11 @@ function engineFor(cfg, mode) {
   const e = createCryptoPay({
     kraken: clientFor(cfg, mode), store, live, log: (m) => console.warn(m), scale: SCALE(),
     conf: () => confFor(cfgRef.cfg, mode),
-    onChange: (rec) => orderEvent(rec, `Kraken: ${STEP_TEXT[rec.status] || rec.status}`),
+    onChange: (rec) => {
+      orderEvent(rec, `Kraken: ${STEP_TEXT[rec.status] || rec.status}`);
+      // the payout is done (paid out to the bank, or kept as the owner chose): dropshipping can order now (10 Dec 2026)
+      if (rec.status === 'paid' && rec.ref) { try { require('../../../core/events').emit('payment:payout', { orderId: rec.ref }); } catch { /* no events */ } }
+    },
     onAdmin: notifyOwner,
   });
   e.cfgRef = cfgRef;
@@ -812,6 +820,7 @@ function liveReady(cfg) {
 const slug = (id) => id.toLowerCase().replace(/_/g, '-');
 
 module.exports = {
+  payoutDone,
   id: 'kraken', name: 'Kraken (crypto)', publicName: 'Crypto', checkoutName: 'Crypto', noSplit: true,
   about: 'Customers pay in crypto from any wallet, also a browser wallet like MetaMask. The order counts as paid as soon as the crypto is in at Kraken; then Kraken sells it for euros and pays them out to your bank account, or keeps the euros or the coins, as you choose below. A surcharge (2.5% by default) and every fee are added to the amount the customer sends. Customers never see the name Kraken.',
   get methods() { return coinsSetting().filter((c) => c.enabled !== false).map((c) => c.name).join(', '); },

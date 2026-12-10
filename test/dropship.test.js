@@ -191,6 +191,20 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   assert.ok(dm.calls.some((x) => x.path.endsWith('/draft_orders/55/complete.json') && x.query.payment_pending === 'true'));
   const rf = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
   assert.equal(rf.json.order.status, 'shipped'); assert.equal(rf.json.order.tracking[0].code, '9400FROG');
+  // the shop order is shipped too, and the customer gets the site's own shipping mail with the tracking (not the store's)
+  {
+    const { DatabaseSync: DS } = require('node:sqlite');
+    let so, ml;
+    for (let i = 0; i < 30; i++) {
+      const db2 = new DS(require('path').join(srv.dataDir, 'cms.sqlite'));
+      so = db2.prepare('SELECT status FROM orders WHERE id = ?').get(rf.json.order.order_id);
+      ml = db2.prepare("SELECT to_email, html FROM mail_log WHERE template_key = 'order_shipped' ORDER BY id DESC").get();
+      db2.close();
+      if (ml) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(so.status, 'shipped'); assert.ok(ml, 'shipping mail'); assert.equal(ml.to_email, 'sanne@example.com'); assert.match(ml.html, /9400FROG/);
+  }
   // you pay the store yourself with your own card: its invoice goes to your email, the store's mails too
   await admin.put('/admin/api/dropship/settings', { providers: { shopify: { pay_email: 'owner@example.com' } } });
   row = await buy();

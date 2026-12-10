@@ -33,7 +33,7 @@ const err = (status, message) => Object.assign(new Error(message), { status });
 const MODES = { manual: 'Manual: only list the order here', draft: 'Draft: create it unpaid / on hold at the supplier, you confirm', auto: 'Automatic: place and pay it at once' };
 
 // ------------------------------------------------------------------ settings (secrets encrypted)
-const DEFAULTS = { country: 'NL', currency: 'EUR', lang: 'en', markup_pct: 80, min_profit_cents: 300, vat_rate: 21, round_cents: 95, sync_hours: 6, images_per_product: 4, max_variants: 20, fx: {}, providers: {} };
+const DEFAULTS = { after_payout: false, country: 'NL', currency: 'EUR', lang: 'en', markup_pct: 80, min_profit_cents: 300, vat_rate: 21, round_cents: 95, sync_hours: 6, images_per_product: 4, max_variants: 20, fx: {}, providers: {} };
 const settings = () => { const s = { ...DEFAULTS, ...(db.getSetting('dropship', {}) || {}) }; s.providers = { ...(s.providers || {}) }; return s; };
 const dec = (v) => { try { return v ? security.decrypt(v) : ''; } catch { return ''; } };
 function cfgFor(id, s = settings()) {
@@ -55,6 +55,7 @@ function saveSettings(b) {
   if (b.country !== undefined) s.country = String(b.country).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2) || 'NL';
   if (b.currency !== undefined) s.currency = String(b.currency).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) || 'EUR';
   if (b.lang !== undefined) s.lang = String(b.lang).toLowerCase().replace(/[^a-z]/g, '').slice(0, 2) || 'en';
+  if (b.after_payout !== undefined) s.after_payout = b.after_payout === true || b.after_payout === 1 || b.after_payout === '1' || b.after_payout === 'on';
   for (const [k, min, max] of [['markup_pct', 0, 1000], ['min_profit_cents', 0, 100000], ['vat_rate', 0, 30], ['round_cents', 0, 99], ['sync_hours', 0, 168], ['images_per_product', 0, 10], ['max_variants', 1, 100]]) if (b[k] !== undefined) s[k] = num(b[k], min, max, DEFAULTS[k]);
   if (b.fx && typeof b.fx === 'object') s.fx = Object.fromEntries(Object.entries(b.fx).filter(([k, v]) => /^[A-Z]{3}$/.test(k) && +v > 0).map(([k, v]) => [k, +v]));
   for (const p of PROVIDERS) {
@@ -247,6 +248,10 @@ async function checkShipping({ customer, lines, delivery, T = (x, ...a) => { let
 // ------------------------------------------------------------------ orders to suppliers
 const orderEvent = (orderId, message) => { try { d().prepare('INSERT INTO order_events (order_id, type, message) VALUES (?,?,?)').run(orderId, 'dropship', String(message).slice(0, 500)); } catch {} };
 const notify = (title, args, body, link) => { try { require('../notifications').send({ type: 'dropship', title, args, body, link, perm: PERM }); } catch {} };
+// crypto payments wait for their payout when the owner asks for that (Dropshipping → Settings)
+const waitsForPayout = (o) => Boolean(settings().after_payout) && o.payment_provider === 'kraken';
+const payoutDone = (id) => { try { return require('../shop/payments/kraken').payoutDone(id); } catch { return false; } };
+
 const loadShopOrder = (id) => { const o = d().prepare('SELECT * FROM orders WHERE id = ?').get(+id); return o && { ...o, customer: db.json.parse(o.customer, {}), items: db.json.parse(o.items, []) }; };
 const rowOut = (r) => r && { ...r, lines: db.json.parse(r.lines, []), tracking: db.json.parse(r.tracking, []), data: undefined };
 
@@ -314,6 +319,9 @@ async function refreshOrder(row) {
   const shipped = tracking.length > 0 || /ship|deliver|transit|fulfil|finished|complete/i.test(r.status || '');
   d().prepare("UPDATE dropship_orders SET supplier_status = ?, tracking = ?, status = CASE WHEN ? THEN 'shipped' ELSE status END, updated_at = datetime('now') WHERE id = ?").run(String(r.status || '').slice(0, 60), JSON.stringify(tracking), shipped ? 1 : 0, row.id);
   for (const t of tracking.filter((t) => !old.some((o) => o.code === t.code))) orderEvent(row.order_id, `${p.name} shipped it: ${[t.carrier, t.code].filter(Boolean).join(' ')}${t.url ? ' ' + t.url : ''}`);
+  // the supplier shipped it: the shop order is shipped too and the customer gets the site's own shipping mail with the
+  // tracking, never the supplier's (10 Dec 2026)
+  if (shipped && row.status !== 'shipped') shippedToCustomer(row, tracking[0] || null).catch((e) => console.error('[dropship] mail', e.message));
   // a draft paid at the supplier in the meantime (Shopify: its invoice paid): confirmed
   if (!shipped && r.confirmed && row.status === 'draft') {
     d().prepare("UPDATE dropship_orders SET status = 'confirmed' WHERE id = ?").run(row.id);
@@ -335,6 +343,21 @@ async function refreshOrder(row) {
     }
   }
   return d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(row.id);
+}
+async function shippedToCustomer(row, t) {
+  const o = loadShopOrder(row.order_id);
+  if (!o || !['paid', 'processing'].includes(o.status)) return;
+  // other suppliers of the same order still to ship: wait for them
+  if (d().prepare("SELECT COUNT(*) c FROM dropship_orders WHERE order_id = ? AND id <> ? AND status NOT IN ('shipped', 'cancelled')").get(o.id, row.id).c) return;
+  d().prepare("UPDATE orders SET status = 'shipped', updated_at = datetime('now') WHERE id = ?").run(o.id);
+  orderEvent(o.id, 'Shipped by the supplier');
+  const shop = db.getSetting('shop', {}) || {}, site = db.getSetting('site', {}) || {};
+  const base = (shop.public_url || site.public_url || config.SITE_URL || '').replace(/\/$/, '');
+  const money = (c) => new Intl.NumberFormat('nl-NL', { style: 'currency', currency: o.currency || 'EUR' }).format((c || 0) / 100);
+  const vars = { customer: o.customer, order: { number: o.number, status: 'shipped', url: `${base}/order/${o.token}`, total: money(o.total_cents), items: (o.items || []).map((l) => ({ qty: l.qty, name: l.name, total: money(l.total_cents) })) },
+    shipment: { carrier: (t && t.carrier) || '', tracking_number: (t && t.code) || '', tracking_url: (t && t.url) || '' } };
+  const r = await require('../mail').send('order_shipped', o.customer.email, vars);
+  orderEvent(o.id, `Shipping notice to ${o.customer.email}: ${r.status}${r.error ? ' (' + r.error + ')' : ''}`);
 }
 async function refreshOrders() {
   for (const row of d().prepare("SELECT * FROM dropship_orders WHERE status IN ('draft', 'confirmed') AND supplier_order_id <> '' AND updated_at > datetime('now', '-60 days') LIMIT 100").all()) {
@@ -397,6 +420,7 @@ function settingsScreen(req, res, n = '', error = '') {
     <p class="muted">Shop price = cost (in your currency) + markup, at least the minimum profit, plus VAT, rounded up to ,${String(s.round_cents).padStart(2, '0')}. A price you set by hand on import stays.</p>
     <div class="ds-cols">${fld('Markup %', `<input type="number" name="markup_pct" min="0" max="1000" value="${s.markup_pct}">`)}${fld('Minimum profit (cents)', `<input type="number" name="min_profit_cents" min="0" value="${s.min_profit_cents}">`)}${fld('VAT %', `<input type="number" name="vat_rate" min="0" max="30" value="${s.vat_rate}">`)}${fld('Round to cents (0: none)', `<input type="number" name="round_cents" min="0" max="99" value="${s.round_cents}">`)}</div>
     <div class="ds-cols">${fld('Ship to (country)', `<input name="country" maxlength="2" value="${esc(s.country)}">`)}${fld('Shop currency', `<input name="currency" maxlength="3" value="${esc(s.currency)}">`)}${fld('Product language', `<input name="lang" maxlength="2" value="${esc(s.lang)}">`)}${fld('Update every (hours, 0: never)', `<input type="number" name="sync_hours" min="0" max="168" value="${s.sync_hours}">`)}</div>
+    <input type="hidden" name="after_payout" value="0"><label class="check"><input type="checkbox" name="after_payout" value="1"${s.after_payout ? ' checked' : ''}> Orders paid in crypto: order at the supplier only once the money is paid out to your bank</label>
     ${PROVIDERS.map((p) => { const v = pub.providers[p.id]; return `<fieldset class="ds-prov"><legend>${esc(p.name)} ${v.ready ? '<span class="pill">ready</span>' : ''}</legend>
       <p class="muted small">${esc(p.help)}</p>
       <label class="check"><input type="checkbox" name="${p.id}.enabled" value="1"${v.enabled ? ' checked' : ''}> Use ${esc(p.name)}</label>
@@ -483,7 +507,27 @@ module.exports = {
     api.post('/dropship/orders/:id/refresh', need, wrap(async (req) => { const row = d().prepare('SELECT * FROM dropship_orders WHERE id = ?').get(+req.params.id); if (!row) throw err(404, 'Not found'); return { order: rowOut(await refreshOrder(row)) }; }));
 
     // a paid shop order: send its dropshipped lines on
-    if (events) events.on('order:paid', (o) => { if (o && o.id) setImmediate(() => forward(o.id).catch((e) => console.error('[dropship]', e.message))); });
+    // with "after the payout" on, an order paid in crypto goes on only once the money is paid out to the bank (10 Dec 2026)
+    const send = (id) => setImmediate(() => forward(id).catch((e) => console.error('[dropship]', e.message)));
+    if (events) events.on('order:paid', (o) => {
+      if (!o || !o.id) return;
+      if (waitsForPayout(o) && !payoutDone(o.id)) return orderEvent(o.id, 'Dropshipping: ordered at the supplier once the crypto is paid out to your bank');
+      send(o.id);
+    });
+    if (events) events.on('payment:payout', ({ orderId } = {}) => {
+      const o = orderId && loadShopOrder(orderId);
+      if (o && waitsForPayout(o) && ['paid', 'processing'].includes(o.status)) send(o.id);
+    });
+    // and in case the server restarted in between: paid crypto orders of the last two weeks that are paid out but not sent on yet
+    const waiting = setInterval(() => {
+      if (!settings().after_payout) return;
+      try {
+        for (const r of d().prepare("SELECT id FROM orders WHERE payment_provider = 'kraken' AND status IN ('paid', 'processing') AND paid_at > datetime('now', '-14 days') AND id NOT IN (SELECT order_id FROM dropship_orders)").all()) {
+          if (payoutDone(r.id) && linesByProvider(loadShopOrder(r.id)).size) send(r.id);
+        }
+      } catch (e) { console.error('[dropship] payout check:', e.message); }
+    }, 10 * 60e3);
+    waiting.unref();
 
     // before an order is made: can each supplier ship to the customer's address? (Shopify: the store's countries and its
     // own shipping rates for the address); refused with the supplier's reason, so nobody pays for what cannot be delivered
