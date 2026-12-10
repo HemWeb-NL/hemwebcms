@@ -31,12 +31,14 @@ function shopHref(lang) {
 const STEPS = [['cart', 'Cart'], ['details', 'Details'], ['delivery', 'Delivery'], ['payment', 'Payment'], ['review', 'Check and pay']];
 
 // ---------- checkout ----------
-// every coin a crypto method takes, as small logos (one that does not load falls back to this site's /coin-icons, then
-// is hidden: shop.js), the count, and the names for screen readers and on hover
+// every coin a crypto method takes, as logos the way hemweb.nl's footer shows them (10 Dec 2026): the first few stacked
+// over each other, then "+N"; hovering or focusing the row fans out every coin. A logo that does not load falls back to
+// this site's /coin-icons, then is hidden (shop.js); the names are there for screen readers and on hover.
+const COINS_SHOWN = 8;
 function coinIcons(list, h, T) {
   const seen = new Set(), one = list.filter((c) => !seen.has(c.symbol) && seen.add(c.symbol));
-  const names = one.map((c) => c.name);
-  return `<span class="ck-coins" data-coin-icons title="${h.esc(names.join(', '))}">${one.map((c) => `<img src="${h.esc(c.icon)}" alt="" title="${h.esc(c.name)}" width="18" height="18" loading="lazy" decoding="async">`).join('')}</span><small>${h.esc(T('{} coins', one.length))}</small><span class="sr">${h.esc(names.join(', '))}</span>`;
+  const names = one.map((c) => String(c.name || c.symbol).replace(/ \(.*\)$/, ''));
+  return `<span class="ck-coins" data-coin-icons tabindex="0" role="group" aria-label="${h.esc(T('{} coins', one.length))}: ${h.esc(names.join(', '))}">${one.map((c, i) => `<span class="ck-coin-i${i >= COINS_SHOWN ? ' is-more' : ''}" title="${h.esc(names[i])}"><img src="${h.esc(c.icon)}" alt="" width="22" height="22" loading="lazy" decoding="async"></span>`).join('')}${one.length > COINS_SHOWN ? `<span class="ck-coins-more" aria-hidden="true">+${one.length - COINS_SHOWN}</span>` : ''}</span>`;
 }
 // under the crypto method: the customer can pick the coin (and its network) right away, with a search; or choose it on
 // the order page after ordering

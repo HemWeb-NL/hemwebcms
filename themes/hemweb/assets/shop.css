@@ -77,9 +77,19 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .ck-choice__body { display: grid; gap: .1rem; flex: 1; min-width: 0; }
 .ck-choice__body small { color: var(--muted); font-size: .88rem; }
 /* the crypto method: a logo for every coin it takes */
-.ck-coins { display: flex; flex-wrap: wrap; gap: 3px; margin: .2rem 0 .1rem; max-width: 30rem; }
-.ck-coins img { width: 18px; height: 18px; border-radius: 50%; background: var(--slab-2); }
-.ck-coins img[hidden] { display: none; }
+/* the coins of a crypto method, like hemweb.nl's footer (10 Dec 2026): a few stacked, then "+N"; hover or focus fans
+   out every coin */
+.ck-coins { display: flex; flex-flow: row wrap; align-items: center; row-gap: .35rem; margin: .2rem 0 .1rem; padding-left: 12px; max-width: 100%; border-radius: 1rem; cursor: default; }
+.ck-coins .ck-coin-i, .ck-coins .ck-coins-more { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; margin-left: -12px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .18); transition: margin-left .2s ease; }
+.ck-coins img { width: 1.55rem; height: 1.55rem; border-radius: 50%; }
+.ck-coins .ck-coin-i:has(img[hidden]) { display: none; }
+.ck-coins .is-more { display: none; }
+.ck-coins .ck-coins-more { font-size: .72rem; font-weight: 700; color: #17191e; }
+.ck-coins:is(:hover, :focus-visible, :focus-within) .ck-coin-i, .ck-coins:is(:hover, :focus-visible, :focus-within) .ck-coins-more { margin-left: 4px; }
+.ck-coins:is(:hover, :focus-visible, :focus-within) .is-more { display: grid; }
+.ck-coins:is(:hover, :focus-visible, :focus-within) .ck-coins-more { display: none; }
+.ck-coins:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { .ck-coins .ck-coin-i { transition: none; } }
 /* picking the coin at checkout (under the crypto method, while it is chosen) */
 .ck-coinpick { display: none; margin: -.25rem 0 .75rem; padding: .85rem; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; }
 .ck-choice:has(input:checked) + .ck-coinpick { display: grid; gap: .6rem; }
@@ -99,6 +109,7 @@ label.check { align-items: flex-start; } label.check input { margin-top: .2rem !
 .ck-accepts__h { font-weight: 700; }
 .ck-accept { display: inline-flex; align-items: center; gap: .4rem; }
 .ck-accept .ck-pay-logo { width: 2rem; height: 1.35rem; }
+.ck-accept--coins { flex: 1 1 12rem; min-width: 0; }
 .ck-accept--coins .ck-coins { margin: 0; }
 .ck-pay-logo { flex: none; width: 2.6rem; height: 1.7rem; border-radius: 5px; background: var(--slab-2) center / 70% no-repeat; }
 .ck-pay-logo.is-kraken { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cellipse cx='12' cy='7' rx='7' ry='3' fill='none' stroke='%23F59E0B' stroke-width='2'/%3E%3Cpath d='M5 7v5c0 1.7 3.1 3 7 3s7-1.3 7-3V7M5 12v5c0 1.7 3.1 3 7 3s7-1.3 7-3v-5' fill='none' stroke='%23F59E0B' stroke-width='2'/%3E%3C/svg%3E"); }
