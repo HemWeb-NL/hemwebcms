@@ -61,9 +61,15 @@
   function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+  // a short message at the bottom of the page; one at a time. It gets "show" a moment after it is placed, so a theme
+  // that fades .toast in with .toast.show (pepecoin.be) shows it too (10 Dec 2026: there it stayed invisible)
+  var lastToast = null;
   function toast(html) {
-    var t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.innerHTML = html;
-    document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3200);
+    if (lastToast) lastToast.remove();
+    var t = lastToast = document.createElement('div'); t.className = 'toast hw-toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); t.innerHTML = html;
+    document.body.appendChild(t);
+    requestAnimationFrame(function () { requestAnimationFrame(function () { t.classList.add('show'); }); });
+    setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); if (lastToast === t) lastToast = null; }, 400); }, 4000);
   }
   function call(method, url, body) {
     return fetch(url, { method: method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, credentials: 'same-origin', body: body === undefined ? undefined : JSON.stringify(body) })
