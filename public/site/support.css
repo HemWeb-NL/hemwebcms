@@ -112,3 +112,6 @@
   .hw-chat .hw-chat__mail input { font-size: 16px; }
 }
 
+/* Google reCAPTCHA v3's badge sits in the same corner as the chat button: it goes above it, so it stays visible
+   (Google asks that it is shown, or that the page names reCAPTCHA instead) */
+.grecaptcha-badge { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.75rem) !important; }
