@@ -218,4 +218,19 @@ test('blocks: opening hours, delivery check with map, the catalog with search, c
   assert.ok(t.indexOf('Rode wijn</a>') < t.indexOf('Pils krat</a>'), 'cheapest first');
   t = (await anon().get(path + '?q=%25')).text;
   assert.match(t, /Geen producten gevonden/, 'a % is searched for literally');
+  // per category at first: a heading per category with its first products and a link to all of them (10 Dec 2026)
+  const pg = (await admin.get('/admin/api/pages/' + home.id)).json.page;
+  const r2 = await admin.put(`/admin/api/pages/${home.id}/draft`, { rev: pg.draft_rev, blocks: [
+    { type: 'products', data: { title: 'Assortiment', filters: true, per_category: 1, show: ['image', 'price', 'button', 'badge'] } },
+  ] });
+  assert.equal(r2.status, 200, r2.text);
+  assert.equal((await admin.post(`/admin/api/pages/${home.id}/publish`)).status, 200);
+  t = (await anon().get(path)).text;
+  assert.match(t, /class="shop-group"[\s\S]*<h3>Kratten <small>1<\/small><\/h3>[\s\S]*class="shop-group"[\s\S]*<h3>Wijn <small>1<\/small><\/h3>/);
+  assert.match(t, /Pils krat<\/a>/); assert.match(t, /Rode wijn<\/a>/);
+  t = (await anon().get(path + '?q=wijn')).text;
+  assert.doesNotMatch(t, /class="shop-group"/, 'a search shows one list');
+  assert.match(t, /Rode wijn<\/a>/);
+  t = (await anon().get(path + '?cat=Kratten')).text;
+  assert.doesNotMatch(t, /class="shop-group"/, 'a category shows all of it');
 });

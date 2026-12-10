@@ -461,6 +461,7 @@ module.exports = {
         { name: 'sort', type: 'select', label: 'Order', options: [['manual', 'As sorted under Products'], ['newest', 'Newest first'], ['price_asc', 'Price, low to high'], ['price_desc', 'Price, high to low'], ['name', 'Name A–Z']], default: 'manual' },
         { name: 'limit', type: 'number', label: 'How many products (0 = all)', default: 0 },
         { name: 'filters', type: 'checkbox', label: 'Visitors can search, filter by category and sort' },
+        { name: 'per_category', type: 'number', label: 'Per category at first (0 = one list)', hint: 'With search and categories on: every category under its own heading with this many products and a link to all of them. Searching or choosing a category shows everything that fits.', default: 0 },
         ...blocks.COLLECTION_FIELDS(),
         { name: 'ratio', type: 'select', label: 'Image shape', options: [['landscape', 'Landscape 4:3'], ['square', 'Square'], ['portrait', 'Portrait 3:4'], ['wide', 'Wide 16:9']], default: 'landscape' },
         { name: 'show', type: 'checks', label: 'Show', options: [['image', 'Image'], ['summary', 'Short description'], ['price', 'Price'], ['button', 'Add-to-cart button'], ['badge', 'Sale / sold out labels'], ['category', 'Category']], default: ['image', 'summary', 'price', 'button', 'badge'] },
@@ -498,7 +499,7 @@ module.exports = {
         })() : '';
         const show = Array.isArray(d.show) ? d.show : ['image', 'summary', 'price', 'button', 'badge'];
         const on = (k) => show.includes(k);
-        const cards = list.map(p => {
+        const card = (p) => {
           const sale = p.compare_cents > p.price_cents;
           const badge = on('badge') ? (p.stock === 0 ? `<span class="product__badge is-out">${t('Sold out')}</span>` : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
           return `<article class="card product">
@@ -509,7 +510,23 @@ module.exports = {
       ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap"><strong class="price" data-cents="${p.price_cents}">${h.money(p.price_cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}${unitLine(p, h, t)}</span>` : '<span></span>'}
       ${on('button') ? (p.stock === 0 ? (on('badge') ? '' : `<span class="badge">${t('Sold out')}</span>`) : `<button class="btn btn-red btn-sm" data-add-to-cart="${p.id}" data-name="${h.esc(p.name)}">${h.esc(d.button_text || t('Add to cart'))}</button>`) : ''}</div>` : ''}
     </article>`;
-        });
+        };
+        const cards = list.map(card);
+        // (10 Dec 2026) every category under its own heading with its first products and a link to all of them, until the
+        // visitor searches or chooses a category
+        const per = Math.max(0, Math.min(48, Math.round(+d.per_category || 0)));
+        const grouped = per && d.filters && !fq && !fcat && d.source !== 'category' && cats.length > 1 ? (() => {
+          const by = new Map(), other = [];
+          for (const p of list) { const k = String(p.category || '').trim().toLowerCase(); if (!k) other.push(p); else { if (!by.has(k)) by.set(k, []); by.get(k).push(p); } }
+          const base = (ctx.path || '') + '';
+          const linkTo = (cat) => { const u = new URLSearchParams(); if (fsort) u.set('sort', fsort); u.set('cat', cat); return h.esc(base + '?' + u.toString() + '#products'); };
+          const groups = cats.map((c) => ({ name: c.category, items: by.get(String(c.category).trim().toLowerCase()) || [] })).filter((g) => g.items.length);
+          if (other.length) groups.push({ name: t('Other'), items: other, all: false });
+          return groups.map((g) => `<div class="shop-group">
+    <div class="shop-group__head"><h3>${h.esc(g.name)} <small>${g.items.length}</small></h3>${g.items.length > per && g.all !== false ? `<a href="${linkTo(g.name)}">${t('Show all {}', g.items.length)}</a>` : ''}</div>
+    ${h.collection(g.items.slice(0, per).map(card), { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: g.name, t })}
+  </div>`).join('\n  ');
+        })() : '';
         // "Only products on sale" without any offers: nothing to show on the site (the editor keeps the block visible)
         if (!cards.length && d.source === 'sale' && !ctx.edit && !fq && !fcat) return '';
         const ratio = ['square', 'portrait', 'wide'].includes(d.ratio) ? d.ratio : 'landscape';
@@ -517,7 +534,7 @@ module.exports = {
   ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
   ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
   ${bar}
-  ${cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Products'), t }) : `<p>${fq || fcat ? t('No products found.') : t('No products yet.')}</p>`}
+  ${grouped || (cards.length ? h.collection(cards, { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: d.title || t('Products'), t }) : `<p>${fq || fcat ? t('No products found.') : t('No products yet.')}</p>`)}
   ${d.more && d.more.url ? `<div class="actions b-products__more">${`<a class="btn btn-ghost-dark" href="${h.esc(d.more.url)}"${f('more', 'link')}>${h.esc(d.more.label || t('View all'))}</a>`}</div>` : f('more') ? `<div class="actions b-products__more"><a class="btn btn-ghost-dark cms-empty" href="#"${f('more', 'link')}>+ Button</a></div>` : ''}
 </div></section>`;
       },

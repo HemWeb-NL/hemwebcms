@@ -354,3 +354,10 @@ html.age-open, html.age-open body { overflow: hidden; }
   .ck-row--3:has(.ck-f-house_number) > :first-child { grid-column: 1 / -1; }
 }
 .ck-form [data-country-wrap] { margin-bottom: .9rem; }
+
+/* the products block per category (10 Dec 2026): a heading per category with a link to all of its products */
+.shop-group + .shop-group { margin-top: clamp(2rem, 4vw, 3rem); }
+.shop-group__head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.shop-group__head h3 { margin: 0; font-size: clamp(1.15rem, 2vw, 1.4rem); }
+.shop-group__head h3 small { font-size: .8em; font-weight: 500; opacity: .6; }
+.shop-group__head a { font-weight: 600; white-space: nowrap; }
