@@ -318,9 +318,46 @@ EOF
   # Dovecot: virtual mailboxes, accounts in /etc/dovecot/users (the mailbox tool adds to it)
   touch /etc/dovecot/users; chown root:dovecot /etc/dovecot/users; chmod 640 /etc/dovecot/users
   sed -i 's/^!include auth-system.conf.ext/#!include auth-system.conf.ext/' /etc/dovecot/conf.d/10-auth.conf
-  cat > /etc/dovecot/conf.d/99-hemweb-cms.conf <<EOF
-# HemWeb CMS (hemweb-cms-setup): mail for $D
+  # Dovecot 2.4 (Ubuntu 26.04) has a new configuration language and refuses the 2.3 one (Ubuntu 24.04): what
+  # differs is written for the version that is installed
+  local dv imap_listen=address
+  dv=$(dovecot --version | cut -d' ' -f1)
+  if [ "$(printf '%s\n2.4\n' "$dv" | sort -V | head -1)" = 2.4 ]; then
+    imap_listen=listen
+    cat > /etc/dovecot/conf.d/99-hemweb-cms.conf <<EOF
+# HemWeb CMS (hemweb-cms-setup): mail for $D (Dovecot 2.4)
 protocols = imap lmtp
+# IPv4, as Postfix (a server without IPv6 would not start with the default "*, ::")
+listen = *
+mail_driver = maildir
+mail_home = /var/mail/vhosts/%{user | domain}/%{user | username}
+mail_path = %{home}/Maildir
+# Ubuntu's 10-mail.conf keeps INBOX in /var/mail (mbox): these mailboxes have it in their Maildir
+mail_inbox_path =
+mail_privileged_group = vmail
+first_valid_uid = 100
+auth_mechanisms = plain login
+passdb passwd-file {
+  default_password_scheme = SHA512-CRYPT
+  passwd_file_path = /etc/dovecot/users
+}
+userdb static {
+  fields {
+    uid = vmail
+    gid = vmail
+    home = /var/mail/vhosts/%{user | domain}/%{user | username}
+  }
+}
+ssl = yes
+ssl_server_cert_file = $MAILCONF/mail.crt
+ssl_server_key_file = $MAILCONF/mail.key
+ssl_min_protocol = TLSv1.2
+EOF
+  else
+    cat > /etc/dovecot/conf.d/99-hemweb-cms.conf <<EOF
+# HemWeb CMS (hemweb-cms-setup): mail for $D (Dovecot 2.3)
+protocols = imap lmtp
+# IPv4, as Postfix (a server without IPv6 would not start with the default "*, ::")
 listen = *
 mail_location = maildir:/var/mail/vhosts/%d/%n/Maildir
 mail_privileged_group = vmail
@@ -338,9 +375,12 @@ ssl = yes
 ssl_cert = <$MAILCONF/mail.crt
 ssl_key = <$MAILCONF/mail.key
 ssl_min_protocol = TLSv1.2
+EOF
+  fi
+  cat >> /etc/dovecot/conf.d/99-hemweb-cms.conf <<EOF
 service imap-login {
   inet_listener imap {
-    address = 127.0.0.1
+    $imap_listen = 127.0.0.1
     port = 143
   }
   inet_listener imaps {
@@ -410,7 +450,11 @@ EOF
     install -d -o opendkim -g opendkim /run/opendkim
     systemctl daemon-reload
     systemctl enable --now opendkim dovecot postfix >/dev/null 2>&1
-    systemctl restart opendkim dovecot postfix
+    doveconf -n >/dev/null || echo 'Dovecot refuses its configuration (above)' >&2
+    local s
+    for s in opendkim dovecot postfix; do
+      systemctl restart "$s" || { journalctl -u "$s" -n 10 --no-pager -o cat >&2 || true; false; }
+    done
     [ "$(envget HTTPS)" = on ] && systemctl enable --now hemweb-cms-mail-cert.timer >/dev/null 2>&1
   fi
 
