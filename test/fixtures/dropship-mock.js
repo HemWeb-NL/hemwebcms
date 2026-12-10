@@ -101,7 +101,8 @@ function dropshipMock({ port = 0 } = {}) {
         return json(200, { products: shopify.products.filter((x) => x.id > since).slice(0, lim).map((x) => ({ id: x.id, handle: x.handle, title: x.title, product_type: x.product_type, vendor: x.vendor, tags: x.tags.join(', '), body_html: '<p>Soft frog merch.</p>', status: 'active',
           images: x.images.map((im, i) => ({ id: 900 + i, src: im.src })), variants: x.variants.map((v) => ({ id: v.id, title: v.title, sku: v.sku, price: v.price, inventory_management: 'shopify', inventory_policy: 'deny', inventory_quantity: v.available ? 7 : 0 })) })) });
       }
-      if (q === '/draft_orders.json' && req.method === 'POST') return json(201, { draft_order: { id: 55, name: '#D5', status: 'open', order_id: null } });
+      if (q === '/draft_orders.json' && req.method === 'POST') return json(201, { draft_order: { id: 55, name: '#D5', status: 'open', order_id: null, invoice_url: 'https://shop.example.com/invoices/abc' } });
+      if (q === '/draft_orders/55/send_invoice.json' && req.method === 'POST') return json(200, { draft_order_invoice: { to: call.json && call.json.draft_order_invoice && call.json.draft_order_invoice.to } });
       if (q === '/draft_orders/55/complete.json' && req.method === 'PUT') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
       if (q === '/draft_orders/55.json') return json(200, { draft_order: { id: 55, status: 'completed', order_id: 66 } });
       if (q === '/orders/66.json') return json(200, { order: { id: 66, financial_status: 'pending', fulfillment_status: 'fulfilled', fulfillments: [{ tracking_company: 'USPS', tracking_numbers: ['9400FROG'], tracking_urls: ['https://tools.usps.com/x'] }] } });

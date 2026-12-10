@@ -98,6 +98,7 @@ module.exports = {
     { name: 'store_url', label: 'Store address', placeholder: 'https://shop.example.com' },
     { name: 'currency', label: 'Currency of the store prices (USD, EUR, …)', placeholder: 'USD' },
     { name: 'admin_token', label: 'Admin API access token (optional: orders, and products when the store is closed)', secret: true },
+    { name: 'pay_email', label: 'Your email at the store: its invoices come here and you pay them with your own card (optional)', placeholder: 'you@example.com' },
     { name: 'auto_import', label: 'Import new products by themselves and hide the ones the store stops selling', type: 'checkbox' },
   ],
   ready: (cfg) => Boolean(base(cfg)),
@@ -189,23 +190,38 @@ module.exports = {
   async createOrder(cfg, { order, lines, auto }) {
     const c = order.customer || {};
     const [first, ...rest] = String(c.name || '').trim().split(/\s+/);
-    const cart = `${base(cfg)}/cart/${lines.map((l) => `${encodeURIComponent(l.variant_id)}:${l.qty}`).join(',')}`;
+    // the store's cart with these products, the checkout filled in with the customer's shipping address: you only pay
+    // (with your own card, saved in your browser or in Shop Pay; the CMS never sees or keeps card details)
+    const pre = new URLSearchParams({ 'checkout[email]': cfg.pay_email || c.email || '', 'checkout[shipping_address][first_name]': first || '', 'checkout[shipping_address][last_name]': rest.join(' '),
+      'checkout[shipping_address][address1]': c.street || '', 'checkout[shipping_address][address2]': c.address2 || '', 'checkout[shipping_address][city]': c.city || '', 'checkout[shipping_address][zip]': c.postal_code || '',
+      'checkout[shipping_address][country]': c.country || '', 'checkout[shipping_address][province]': c.region || '', 'checkout[shipping_address][phone]': c.phone || '' });
+    const cart = `${base(cfg)}/cart/${lines.map((l) => `${encodeURIComponent(l.variant_id)}:${l.qty}`).join(',')}?${pre}`;
     const addr = [c.name, c.company, c.street, c.address2, `${c.postal_code || ''} ${c.city || ''}`.trim(), c.country, c.email, c.phone].filter(Boolean).join(', ');
     if (!cfg.admin_token) {
-      return { supplier_order_id: '', status: 'manual', data: { cart }, message: `order by hand at ${base(cfg)}: open ${cart} and send it to ${addr}` };
+      return { supplier_order_id: '', status: 'manual', data: { cart }, message: `order and pay at ${base(cfg)} for ${addr}: ${cart}` };
     }
     const r = await admin(cfg, '/draft_orders.json', { method: 'POST', json: { draft_order: {
       line_items: lines.map((l) => ({ variant_id: +l.variant_id, quantity: l.qty })),
-      email: c.email || undefined, note: `Order ${order.number}`, tags: 'hemweb', use_customer_default_address: false,
+      email: cfg.pay_email || c.email || undefined, note: `Order ${order.number}`, tags: 'hemweb', use_customer_default_address: false,
       shipping_address: { first_name: first || '', last_name: rest.join(' '), company: c.company || '', address1: c.street || '', address2: c.address2 || '', city: c.city || '', zip: c.postal_code || '', province_code: c.region || undefined, country_code: c.country || 'NL', phone: c.phone || '' },
     } } });
     const dr = r && r.draft_order;
     if (!dr || !dr.id) throw new SupplierError(`${NAME}: the order was not created`);
+    // you pay the store yourself: its invoice (a checkout link) goes to your email, and you pay it with your own card
+    if (cfg.pay_email) {
+      await admin(cfg, `/draft_orders/${dr.id}/send_invoice.json`, { method: 'POST', json: { draft_order_invoice: { to: cfg.pay_email, subject: `Order ${order.number}`, custom_message: `Order ${order.number}: ship to ${addr}` } } });
+      return { supplier_order_id: String(dr.id), status: 'draft', data: { cart, invoice: dr.invoice_url || '' }, message: `${NAME} draft order ${dr.name || dr.id} made; its invoice went to ${cfg.pay_email}: pay it with your card${dr.invoice_url ? ` (${dr.invoice_url})` : ''}` };
+    }
     if (!auto) return { supplier_order_id: String(dr.id), status: 'draft', data: { cart }, message: `${NAME} draft order ${dr.name || dr.id} made: confirm it here or in the store` };
     const done = await module.exports.confirmOrder(cfg, String(dr.id));
     return { supplier_order_id: String(dr.id), status: done.status, data: { cart }, message: done.message };
   },
   async confirmOrder(cfg, id) {
+    // paid by you through the store's invoice: confirming sends the invoice again
+    if (cfg.pay_email) {
+      await admin(cfg, `/draft_orders/${encodeURIComponent(id)}/send_invoice.json`, { method: 'POST', json: { draft_order_invoice: { to: cfg.pay_email } } });
+      return { status: 'draft', message: `${NAME} invoice of draft order ${id} sent again to ${cfg.pay_email}: pay it with your card` };
+    }
     const r = await admin(cfg, `/draft_orders/${encodeURIComponent(id)}/complete.json`, { method: 'PUT', query: { payment_pending: 'true' } });
     const dr = r && r.draft_order;
     return { status: 'confirmed', message: `${NAME} order made from draft ${id}${dr && dr.order_id ? ` (order ${dr.order_id})` : ''}: the store ships it` };

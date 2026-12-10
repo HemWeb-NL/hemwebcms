@@ -275,7 +275,7 @@ async function forward(orderId, { provider = null, mode = null } = {}) {
     const save = (status, message, extra = {}) => {
       d().prepare(`INSERT INTO dropship_orders (order_id, provider, status, supplier_order_id, lines, message, data, tracking) VALUES (?,?,?,?,?,?,?,?)
         ON CONFLICT(order_id, provider) DO UPDATE SET status = excluded.status, supplier_order_id = COALESCE(NULLIF(excluded.supplier_order_id, ''), dropship_orders.supplier_order_id), lines = excluded.lines, message = excluded.message, data = excluded.data, updated_at = datetime('now')`)
-        .run(order.id, pid, status, extra.supplier_order_id || '', JSON.stringify(lines), String(message).slice(0, 500), JSON.stringify(extra.data || {}), '[]');
+        .run(order.id, pid, status, extra.supplier_order_id || '', JSON.stringify(lines), String(message).slice(0, 1500), JSON.stringify(extra.data || {}), '[]');
       orderEvent(order.id, `${p.name}: ${message}`);
       return rowOut(d().prepare('SELECT * FROM dropship_orders WHERE order_id = ? AND provider = ?').get(order.id, pid));
     };

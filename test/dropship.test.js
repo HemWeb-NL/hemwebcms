@@ -175,7 +175,8 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   };
   let row = await buy();
   assert.equal(row.status, 'manual');
-  assert.match(row.message, /https:\/\/shop\.example\.com\/cart\/101:2/); assert.match(row.message, /Kerkstraat 12a, 2611 AB Delft/i);
+  assert.match(row.message, /https:\/\/shop\.example\.com\/cart\/101:2\?/); assert.match(row.message, /Kerkstraat 12a, 2611 AB Delft/i);
+  assert.match(row.message, /checkout%5Bshipping_address%5D%5Bzip%5D=2611\+AB/, 'the checkout is filled in with the address');
   // with the store owner's Admin API token: a draft order with the customer's address, confirmed, tracking back
   await admin.put('/admin/api/dropship/settings', { providers: { shopify: { admin_token: 'shpat-good' } } });
   r = await admin.post('/admin/api/dropship/test', { provider: 'shopify' });
@@ -190,6 +191,13 @@ test('Shopify: a store\'s products with its prices; new ones come in by themselv
   assert.ok(dm.calls.some((x) => x.path.endsWith('/draft_orders/55/complete.json') && x.query.payment_pending === 'true'));
   const rf = await admin.post(`/admin/api/dropship/orders/${row.id}/refresh`, {});
   assert.equal(rf.json.order.status, 'shipped'); assert.equal(rf.json.order.tracking[0].code, '9400FROG');
+  // you pay the store yourself with your own card: its invoice goes to your email, the store's mails too
+  await admin.put('/admin/api/dropship/settings', { providers: { shopify: { pay_email: 'owner@example.com' } } });
+  row = await buy();
+  assert.equal(row.status, 'draft'); assert.match(row.message, /invoice went to owner@example\.com/);
+  assert.equal(dm.calls.filter((c) => c.path.endsWith('/draft_orders.json')).at(-1).json.draft_order.email, 'owner@example.com');
+  assert.equal(dm.calls.filter((c) => c.path.endsWith('/send_invoice.json')).at(-1).json.draft_order_invoice.to, 'owner@example.com');
+  await admin.put('/admin/api/dropship/settings', { providers: { shopify: { pay_email: '' } } });
   // with the token the products are read through the Admin API: the store may close its own shop
   dm.shopify.closed = true;
   r = await admin.post('/admin/api/dropship/sync', {});
