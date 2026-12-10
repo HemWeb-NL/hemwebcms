@@ -401,8 +401,9 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
       received: p.received ? String(p.received) : null, left, wallet: q && c ? walletInfo(p, c, q) : null, txid: p.walletTx || null,
       // what the customer's wallet adds on top when sending (to the network, not to the shop): an estimate
       networkFee: q && c ? require('./network-fee').estimate({ ...c, network: p.network || c.network }) : null,
-      // what a wallet app scans (live only: a test payment's address is not real): the payment link with the amount, or the address
-      qr: p.mode === 'live' && q && c && p.address ? ((walletInfo(p, c, q) || {}).link || p.address) : null,
+      // what a wallet app scans: the payment link with the amount, or the address (in test mode too, as a preview: a test
+      // address is not a real one, so a wallet refuses it; 10 Dec 2026)
+      qr: q && c && p.address ? ((walletInfo(p, c, q) || {}).link || p.address) : null,
       processing: ['credited', 'selling', 'sold', 'withdrawing', 'attention'].includes(p.status),
     };
   }
@@ -418,7 +419,8 @@ function createCryptoPay({ kraken, store, conf, live = false, log = () => {}, on
     } else if (c.wallet === 'uri' && c.uri) {
       out.link = `${c.uri}:${p.address}?amount=${q.amount}`;
     }
-    if (p.mode !== 'live') { delete out.evm; delete out.link; }
+    // test mode: the wallet app link as a preview (its address is not real, so a wallet refuses it), never the browser wallet
+    if (p.mode !== 'live') delete out.evm;
     return Object.keys(out).length ? out : null;
   }
   const units = (amount, d) => { const [i, f = ''] = String(amount).split('.'); return (BigInt(i || '0') * 10n ** BigInt(d) + BigInt((f + '0'.repeat(d)).slice(0, d) || '0')).toString(); };

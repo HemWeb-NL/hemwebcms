@@ -274,7 +274,7 @@ function cryptoBox(v, { T, h, o }) {
   const pay = (amount) => `<div class="cx-pay">
     <div class="cx-amount">${icon(v.icon, 'cx-icon cx-icon-lg')}<div><small>${T('Send exactly')}</small><b class="cx-mono">${h.esc(amount)}${sym}</b></div>${copy(amount, T('Amount'))}</div>
     ${v.networkFee ? `<p class="cx-netfee">${T('Your wallet adds a network fee of about {} on top.', money(v.networkFee.eur))}</p>` : `<p class="cx-netfee">${T('Your wallet adds the network fee on top.')}</p>`}
-    ${v.qr ? `<figure class="cx-qr">${qrSvg(amount === v.amount ? v.qr : v.address, T('QR code to pay with a wallet app'))}<figcaption>${T('Scan with your wallet app')}</figcaption></figure>` : ''}
+    ${v.qr ? `<figure class="cx-qr">${qrSvg(amount === v.amount ? v.qr : v.address, T('QR code to pay with a wallet app'))}<figcaption>${v.test ? T('Test mode: a preview, the address is not a real one') : T('Scan with your wallet app')}</figcaption></figure>` : ''}
     <div class="cx-row"><small>${T('Network')}</small><b>${h.esc(v.network)}</b></div>
     <div class="cx-row cx-row-address"><small>${T('Address')}</small><code class="cx-mono cx-address">${h.esc(v.address)}</code>${copy(v.address, T('Address'))}</div>
     <p class="cx-warn">${T('Send only {} on the {} network to this address. Anything else is lost.', h.esc(v.symbol), h.esc(v.network))}</p>

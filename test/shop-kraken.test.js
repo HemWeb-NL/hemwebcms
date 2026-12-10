@@ -68,8 +68,9 @@ test('test mode: choose a coin, underpaid, simulated payment, paid once the cryp
   assert.equal(p.fees.surchargePct, 2.5);
   assert.ok(Math.abs(p.fees.surcharge - Math.round(eur * 2.5) / 100) < 0.011, 'a 2.5% surcharge');
   assert.ok(p.total >= eur * 1.025 + 0.09, `€ ${p.total} covers € ${eur} + 2.5% + fees`);
-  assert.equal(p.wallet, null, 'no wallet buttons in test mode (the address is not real)');
+  assert.equal(p.wallet, null, 'no browser wallet in test mode (the address is not real)');
   page = (await shopper.get('/order/' + t)).text;
+  assert.match(page, /class="cx-qr"/, 'the QR code as a preview in test mode'); assert.match(page, /a preview, the address is not a real one/);
   assert.match(page, /Send exactly/); assert.match(page, new RegExp(p.amount.replace('.', '\\.'))); assert.match(page, /data-simulate/);
 
   r = await shopper.post(`/shop-api/order/${t}/pay`, { action: 'simulate', amount: (Number(p.amount) / 2).toFixed(8) });
