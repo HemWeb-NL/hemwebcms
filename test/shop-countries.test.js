@@ -151,4 +151,7 @@ test('the countries and formats for other forms: /shop-api/countries and /shop-a
   assert.equal((await pub.get('/shop-api/address-formats?country=XX')).status, 400);
   const js = await pub.get('/shop-assets/address.js');
   assert.equal(js.status, 200); assert.match(js.text, /HemwebAddress/);
+  // for a site's own list of countries (hemweb.nl, TheorieDelft; 10 Dec 2026): formats from a URL of the site, fields the
+  // server drew kept, a check without the browser's message, the hidden fields without sending, a saved address
+  for (const s of [/formatsUrl \|\| ds\.formatsUrl/, /data-hw-address-country/, /problem: problem/, /fill: hidden/, /set: set/, /closest\('\[hidden\],fieldset\[disabled\]'\)/]) assert.match(js.text, s);
 });
