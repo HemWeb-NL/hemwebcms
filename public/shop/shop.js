@@ -5,6 +5,10 @@
   // Dutch for the texts of this script (the page language decides)
   var NL = /^nl/i.test(document.documentElement.lang || ''), D = {
     'added to your cart': 'toegevoegd aan je winkelwagen', 'View cart': 'Winkelwagen bekijken', 'Your cart is empty.': 'Je winkelwagen is leeg.', 'Continue shopping': 'Verder winkelen',
+    'Crypto costs': 'Cryptokosten', 'You pay': 'Je betaalt',
+    'Paying in crypto costs a little more: pick a coin to see the amount.': 'Betalen met crypto kost iets meer: kies een munt om het bedrag te zien.',
+    '≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.': '≈ {} tegen de koers van nu, met de cryptotoeslag en de netwerkkosten. Het precieze bedrag ligt vast zodra je bestelt.',
+    'Paying in crypto costs a little more; the exact amount follows when you order.': 'Betalen met crypto kost iets meer; het precieze bedrag zie je zodra je bestelt.',
     'Quantity': 'Aantal', 'Remove': 'Verwijderen', 'Subtotal': 'Subtotaal', 'Shipping': 'Verzending', 'Free': 'Gratis', 'Total': 'Totaal', 'Including {} VAT': 'Inclusief {} btw',
     'Something went wrong': 'Er ging iets mis', 'each': 'per stuk', 'Less': 'Minder', 'More': 'Meer', 'Pick-up': 'Afhalen',
     'Add {} more for free shipping': 'Nog {} voor gratis verzending', 'You get free shipping': 'Je krijgt gratis verzending',
@@ -141,6 +145,31 @@
       });
       if (st.provider && offered.indexOf(st.provider) < 0) st.provider = null;
     }
+    // paying in crypto costs more (the surcharge and the fees on the way, 10 Dec 2026): with the crypto method chosen, the
+    // summary shows those costs and the amount in the coin, before the order is placed
+    var cqSeq = 0;
+    function cryptoCost(c) {
+      var totals = $('[data-cart-totals]', app);
+      var box = $('[data-crypto-cost]', app);
+      var pick = $('[data-coin-pick]', app), lab = pick && pick.previousElementSibling, r = lab && lab.querySelector('input[name="provider"]');
+      if (!c || !totals || !r || !r.checked) { if (box) box.remove(); cqSeq++; return; }
+      if (!box || box.parentNode !== totals) { if (box) box.remove(); box = document.createElement('div'); box.className = 'ck-crypto'; box.setAttribute('data-crypto-cost', ''); totals.appendChild(box); }
+      var coin = $('input[name="coin"]:checked', pick);
+      if (!coin) { cqSeq++; box.innerHTML = '<p class="note">' + T('Paying in crypto costs a little more: pick a coin to see the amount.') + '</p>'; return; }
+      var seq = ++cqSeq;
+      box.setAttribute('aria-busy', 'true');
+      fetch('/shop-api/crypto-quote?coin=' + encodeURIComponent(coin.value) + '&cents=' + c.total_cents, { headers: { Accept: 'application/json' } })
+        .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error('quote')); })
+        .then(function (q) {
+          if (seq !== cqSeq) return;
+          box.innerHTML = '<div class="line"><span>' + T('Crypto costs') + '</span><span>' + priceTag(Math.round(q.extra * 100)) + '</span></div>' +
+            '<div class="line total"><span>' + T('You pay') + '</span><span>' + esc(q.amount + ' ' + q.symbol) + '</span></div>' +
+            '<p class="note">' + T('≈ {} at today’s rate, with the crypto surcharge and the network fees. The exact amount is fixed when you order.', money(Math.round(q.total * 100))) + '</p>';
+        })
+        .catch(function () { if (seq === cqSeq) box.innerHTML = '<p class="note">' + T('Paying in crypto costs a little more; the exact amount follows when you order.') + '</p>'; })
+        .then(function () { box.removeAttribute('aria-busy'); });
+    }
+    app.addEventListener('change', function (e) { if (e.target.name === 'coin' || e.target.name === 'provider') cryptoCost(priced); });
     function price() {
       var items = read();
       if (!items.length) {
@@ -167,6 +196,7 @@
           return '<div class="ck-sline">' + (l.image ? '<img src="' + esc(l.image) + '" alt="">' : '<span class="product__ph"></span>') + '<span class="ck-sline__q">' + l.qty + '</span><span>' + esc(l.name) + '</span><b>' + priceTag(l.total_cents) + '</b></div>';
         }).join('');
         $('[data-cart-totals]', app).innerHTML = totalsHtml(c);
+        cryptoCost(c);
         $('[data-summary-total]', app).innerHTML = priceTag(c.total_cents);
         var free = $('[data-free]', app);
         if (c.free_shipping_from_cents && c.delivery !== 'pickup') {

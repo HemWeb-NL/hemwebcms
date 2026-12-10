@@ -857,6 +857,8 @@ module.exports = {
   warm: (cfg) => warm(cfg, modeOf(cfg)),
   // every payment still on its way (also of orders that are paid already: the sale and the payout), every minute
   tickAll: (cfg) => engineFor(cfg, modeOf(cfg)).tick(),
+  // what the customer sends for an amount in a coin, with the surcharge and every fee (the checkout's summary)
+  quoteFor: (cfg, coinId, eur) => engineFor(cfg, modeOf(cfg)).quote(coinId, eur),
   // the coins that can be paid with right now, one per symbol, with their markets: for the rates of a site's currency
   // menu and converter (coin-price.js allRates)
   rateCoins(cfg) {

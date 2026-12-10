@@ -102,6 +102,27 @@ function routes(app) {
     if (!r) return res.status(503).json({ error: 'no rates right now' });
     res.json({ at: new Date(r.at).toISOString(), eur_usd: r.eur_usd, coins: r.coins });
   });
+  // what paying in crypto costs (10 Dec 2026): for an amount in euros and a coin, the amount in the coin and what it is
+  // worth with the crypto surcharge and the fees on the way; the checkout shows it before the order is placed. Kept a
+  // minute per coin and amount.
+  const quotes = new Map();
+  app.get('/shop-api/crypto-quote', async (req, res) => {
+    const coin = String(req.query.coin || '').trim().slice(0, 64), cents = Math.round(Number(req.query.cents));
+    if (!/^[A-Za-z0-9._-]+$/.test(coin) || !(cents > 0 && cents <= 1e8)) return res.status(400).json({ error: 'coin and cents' });
+    const key = `${coin}:${cents}`, hit = quotes.get(key);
+    if (hit && Date.now() - hit.at < 60e3 * SCALE()) return res.json(hit.body);
+    const shop = db.getSetting('shop', {}) || {};
+    const pay = require('./index'), k = require('./kraken');
+    if (!pay.enabled(shop, 'kraken')) return res.status(404).json({ error: 'no crypto checkout' });
+    try {
+      const q = await k.quoteFor(pay.cfgFor(shop, 'kraken', shop.mode), coin, cents / 100);
+      const body = { coin: q.coin, symbol: q.symbol, name: q.name, network: q.network, amount: q.amount, eur: q.eur, total: q.total,
+        extra: Math.round(Math.max(0, q.total - q.eur) * 100) / 100, surcharge_pct: q.fees.surchargePct, expires_at: q.expiresAt };
+      if (quotes.size > 500) quotes.clear();
+      quotes.set(key, { at: Date.now(), body });
+      res.json(body);
+    } catch (e) { res.status(e.status === 400 ? 400 : 503).json({ error: e.code === 'unavailable' ? 'this coin is not available right now' : 'no quote right now' }); }
+  });
   app.get('/shop-api/coin-price', async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
     const sym = symbol();

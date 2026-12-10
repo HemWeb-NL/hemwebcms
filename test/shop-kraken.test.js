@@ -333,6 +333,14 @@ test('prices also in a coin: the rate from the exchange, the script on every pag
   assert.match(page, new RegExp(`data-cents="${mug.price_cents}"`));
   assert.equal((await pub.get('/shop-assets/coin-price.js')).status, 200);
   assert.equal((await pub.get('/shop-assets/coin-price.css')).status, 200);
+  // what paying in crypto costs, for the checkout's summary before ordering: the amount in the coin, with the surcharge
+  const q = await pub.get('/shop-api/crypto-quote?coin=LTC&cents=1500');
+  assert.equal(q.status, 200, q.text);
+  assert.equal(q.json.symbol, 'LTC'); assert.equal(q.json.eur, 15);
+  assert.ok(q.json.total > 15 && q.json.extra > 0 && Math.abs(q.json.total - 15 - q.json.extra) < 0.011, q.text);
+  assert.ok(Number(q.json.amount) > 0 && q.json.surcharge_pct >= 0, q.text);
+  assert.equal((await pub.get('/shop-api/crypto-quote?coin=LTC&cents=0')).status, 400);
+  assert.equal((await pub.get('/shop-api/crypto-quote?coin=../x&cents=100')).status, 400);
   await save({ provider: { id: 'kraken', price_coin: '' } });
   assert.doesNotMatch((await pub.get('/product/' + mug.slug)).text, /coin-price\.js/);
   // the checkout shows a logo for every coin, and not the exchange's name
