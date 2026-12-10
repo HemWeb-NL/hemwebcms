@@ -18,7 +18,8 @@
  *  - A browser that signed in gets a long-lived device cookie per user: hw_dev_<user id> = <row id>.<secret>.<HMAC>;
  *    the database keeps only the SHA-256 of the secret. Known devices sign in as before. Users → Devices lists them,
  *    with "Forget".
- * The check is off when it is switched off (Settings → Signing in from a new device), with HEMWEB_DEVICE_CHECK=off in
+ * The check is off by default and on only when an administrator switches it on (Settings → Signing in from a new
+ * device; 10 Dec 2026). It is off anyway with HEMWEB_DEVICE_CHECK=off in
  * .env (for when the mail server is down and nobody can get in), while no SMTP server is set up or the e-mail template
  * is switched off (nobody could confirm), and for addresses that cannot receive mail (example.com, .invalid, .test,
  * .localhost: tests, the self-tests and local copies; .local, .internal, .lan and other names of local networks). Sign-in with Google, Microsoft, Apple or Firebase is checked by
@@ -78,13 +79,14 @@ function when(ms, lang = siteLang()) {
 }
 
 // ---------- is the check on? ----------
-function settings() { const s = db.getSetting('login_security', {}) || {}; return { device_check: s.device_check !== false }; }
+// off unless an administrator switched it on (10 Dec 2026: off by default; it was on by default earlier that day)
+function settings() { const s = db.getSetting('login_security', {}) || {}; return { device_check: s.device_check === true }; }
 function smtpReady() { try { const m = require('../mail').settings(); return m.transport === 'smtp' && Boolean(m.host); } catch { return false; } }
 function templateOn() { try { const t = require('../mail').loadTemplate('key', TEMPLATE); return Boolean(t && t.enabled); } catch { return false; } }
 const REASONS = {
   '': 'On: signing in with a password from a new device needs the link in the e-mail.',
   env: 'Off: switched off on the server (HEMWEB_DEVICE_CHECK=off in .env).',
-  setting: 'Off: switched off under Settings → Signing in from a new device.',
+  setting: 'Off: switch it on under Settings → Signing in from a new device (off by default).',
   smtp: 'Off automatically: no SMTP server is set up (Mail → SMTP settings), so the e-mail could not be sent and nobody could sign in from a new device.',
   template: 'Off automatically: the e-mail template "Sign-in from a new device" is switched off (Mail → Email templates).',
 };
@@ -287,7 +289,7 @@ const panel = {
   },
   get: () => ({ device_check: settings().device_check }),
   save(v, req) {
-    const on = !(v.device_check === false || v.device_check === 'false' || v.device_check === 0);
+    const on = v.device_check === true || v.device_check === 'true' || v.device_check === 1 || v.device_check === 'on';
     db.setSetting('login_security', { ...(db.getSetting('login_security', {}) || {}), device_check: on });
     security.audit('device_check_settings', { userId: req && req.user && req.user.id, email: req && req.user && req.user.email, ip: req && req.ip, detail: on ? 'on' : 'off' });
     return panel.get();
@@ -309,4 +311,17 @@ const migration = {
   },
 };
 
-module.exports = { TEMPLATE, TTL, state, settings, needed, known, remember, ask, routes, panel, migration, describe, place, NO_MAIL };
+// 10 Dec 2026: the check is off by default; it came out on by default earlier that day, so no site chose it yet: switched
+// off once everywhere (an administrator switches it on again under Settings → Signing in from a new device)
+const migrationOff = {
+  id: 'users_004_device_check_off', version: '1.16.0', order: 31, description: 'Signing in from a new device: off by default (switch it on under Settings)',
+  up(d) {
+    const row = d.prepare("SELECT value FROM settings WHERE key = 'login_security'").get();
+    if (!row) return;
+    let v = {}; try { v = JSON.parse(row.value) || {}; } catch { v = {}; }
+    delete v.device_check;
+    d.prepare("UPDATE settings SET value = ? WHERE key = 'login_security'").run(JSON.stringify(v));
+  },
+};
+
+module.exports = { TEMPLATE, TTL, state, settings, needed, known, remember, ask, routes, panel, migration, migrationOff, describe, place, NO_MAIL };

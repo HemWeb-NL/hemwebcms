@@ -23,7 +23,7 @@ module.exports = {
   // Settings → Signing in from a new device (devices.js)
   settingsPanels: [devices.panel],
   devices,
-  migrations: [devices.migration, {
+  migrations: [devices.migration, devices.migrationOff, {
     id: 'users_002_password_resets', version: '1.6.0', description: 'Forgotten password: one-time reset links',
     up(d) {
       d.exec(`CREATE TABLE password_resets (

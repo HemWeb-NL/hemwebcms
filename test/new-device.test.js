@@ -42,17 +42,28 @@ test('new device: off while no SMTP server is set up (and said so in the admin)'
   assert.ok(hasDev(c, edId), 'the browser is remembered for later');
   const list = await admin.get('/admin/api/users/devices');
   assert.equal(list.json.check.active, false);
-  assert.equal(list.json.check.reason, 'smtp');
+  assert.equal(list.json.check.reason, 'setting', 'off by default');
   assert.ok(list.json.devices.some((x) => x.email === ED.email));
-  const panels = (await admin.get('/admin/api/module-settings?place=settings')).json.panels;
-  const p = panels.find((x) => x.module === 'users' && x.id === 'new-device');
+  const panel = async () => (await admin.get('/admin/api/module-settings?place=settings')).json.panels.find((x) => x.module === 'users' && x.id === 'new-device');
+  const p = await panel();
   assert.ok(p, 'Settings has the panel');
-  assert.equal(p.values.device_check, true, 'on by default');
-  assert.match(JSON.stringify(p.fields), /no SMTP server/);
+  assert.equal(p.values.device_check, false, 'off by default');
+  assert.match(JSON.stringify(p.fields), /off by default/);
+  // switched on, but no mail server: still off, and the admin says why
+  assert.equal((await admin.put(PANEL, { device_check: true })).status, 200);
+  assert.equal((await admin.get('/admin/api/users/devices')).json.check.reason, 'smtp');
+  assert.match(JSON.stringify((await panel()).fields), /no SMTP server/);
+  assert.equal((await admin.put(PANEL, { device_check: false })).status, 200);
 });
 
 test('new device: needs the e-mail; the waiting browser continues when it is confirmed elsewhere; the link works once', async () => {
   assert.equal((await admin.put('/admin/api/mail/settings', { transport: 'smtp', host: 'localhost', port: smtp.port, security: 'none', from_email: 'cms@example.com', from_name: 'CMS' })).status, 200);
+  // off by default (10 Dec 2026), also with a mail server: nobody is asked until an administrator switches it on
+  assert.equal((await admin.get('/admin/api/users/devices')).json.check.active, false);
+  assert.equal((await admin.get('/admin/api/users/devices')).json.check.reason, 'setting');
+  const nobody = await signIn(client(srv.base, { ua: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0' }), ED);
+  assert.equal(nobody.status, 200, 'off: signed in without an e-mail');
+  assert.equal((await admin.put(PANEL, { device_check: true })).status, 200);
   assert.equal((await admin.get('/admin/api/users/devices')).json.check.active, true);
   const laptop = client(srv.base, { ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36' });
   const n = smtp.messages.length;
@@ -170,4 +181,18 @@ test('new device: at most 5 e-mails per account in 15 minutes', async () => {
   const codes = [];
   for (let i = 0; i < 6; i++) codes.push((await signIn(client(srv.base), KIM)).status);
   assert.deepEqual(codes, [202, 202, 202, 202, 202, 429]);
+});
+
+test('new device: sites that had it on by default are switched off once (users_004); other login settings stay', () => {
+  const { migrationOff } = require('../src/modules/users/devices');
+  const rows = { login_security: JSON.stringify({ device_check: true, keep: 1 }) };
+  const d = { prepare: (sql) => ({
+    get: () => (rows.login_security === undefined ? undefined : { value: rows.login_security }),
+    run: (v) => { assert.match(sql, /^UPDATE settings/); rows.login_security = v; },
+  }) };
+  migrationOff.up(d);
+  assert.deepEqual(JSON.parse(rows.login_security), { keep: 1 });
+  delete rows.login_security;
+  migrationOff.up(d);   // a site that never saved the setting: nothing to do
+  assert.equal(rows.login_security, undefined);
 });

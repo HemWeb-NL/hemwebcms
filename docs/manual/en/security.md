@@ -21,7 +21,7 @@ The sign-in only completes through that button. You can open the email on the sa
 
 A device that signed in is remembered for that account (a cookie in that browser, of which the XMS keeps only a fingerprint), so it signs in as before. **Users → Devices** shows the known devices of every user; **Forget** makes the next sign-in from it ask for the email again. Every step is in the security log.
 
-The check is on by default and can be switched off under **Settings → Signing in from a new device**. It is off by itself as long as no SMTP server is set up under **Mail → SMTP settings** (the email could not be sent, so nobody could sign in), and when the email template *Sign-in from a new device* is switched off; the settings say so. Addresses that can’t receive email (such as `@example.com`) are never asked. Signing in with Google, Microsoft, Apple or Firebase is checked by that provider and is not asked again; API keys and the setup wizard don’t sign in this way.
+The check is off by default; switch it on under **Settings → Signing in from a new device**. It is off by itself as long as no SMTP server is set up under **Mail → SMTP settings** (the email could not be sent, so nobody could sign in), and when the email template *Sign-in from a new device* is switched off; the settings say so. Addresses that can’t receive email (such as `@example.com`) are never asked. Signing in with Google, Microsoft, Apple or Firebase is checked by that provider and is not asked again; API keys and the setup wizard don’t sign in this way.
 
 If the mail server is down and nobody can get in, put `HEMWEB_DEVICE_CHECK=off` in `.env` on the server and restart; remove it afterwards.
 

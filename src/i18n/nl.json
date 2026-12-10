@@ -4801,6 +4801,7 @@
 "Store id (only for an account-level token)": "Store id (alleen voor een token voor je hele account)",
 "Import new products by themselves and hide the ones the store stops selling": "Nieuwe producten vanzelf importeren en producten verbergen die de winkel niet meer verkoopt",
 "choose your state or province": "kies je staat of provincie",
+"Off: switch it on under Settings → Signing in from a new device (off by default).": "Uit: zet hem aan onder Instellingen → Inloggen vanaf een nieuw apparaat (standaard uit).",
 "Contents": "Inhoud"
 }
 }
