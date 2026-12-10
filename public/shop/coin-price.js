@@ -29,7 +29,10 @@
   // a euro price (cents) in a currency; null when its rate is not known
   function inCode(c, k) {
     if (k === 'EUR') return euro(c);
-    if (k === 'USD') return rates && rates.eur_usd > 0 ? new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD' }).format((c / 100) * rates.eur_usd) : null;
+    if (k === 'USD' && rates && rates.eur_usd > 0) return new Intl.NumberFormat(lang, { style: 'currency', currency: 'USD' }).format((c / 100) * rates.eur_usd);
+    // any other currency at the ECB's rate (pounds, yen, francs …; 10 Dec 2026)
+    if (rates && rates.fiat && rates.fiat[k] > 0) { try { return new Intl.NumberFormat(lang, { style: 'currency', currency: k }).format((c / 100) * rates.fiat[k]); } catch (e) { return null; } }
+    if (k === 'USD') return null;
     var r = k === SYM && rate ? rate : rates && rates.coins[k];
     return r > 0 ? amount(c / 100 / r, k) : null;
   }
@@ -144,7 +147,7 @@
     Promise.all([MENU ? null : json('/shop-api/coin-price'), site || MENU ? json('/shop-api/coin-rates') : null]).then(function (r) {
       var one = r[0], all = r[1];
       if (one && one.eur > 0) rate = one.eur;
-      if (all && all.coins) { rates = { eur_usd: all.eur_usd, coins: {} }; all.coins.forEach(function (x) { if (x.eur > 0) rates.coins[x.symbol] = x.eur; }); }
+      if (all && all.coins) { rates = { eur_usd: all.eur_usd, coins: {}, fiat: all.fiat || null }; all.coins.forEach(function (x) { if (x.eur > 0) rates.coins[x.symbol] = x.eur; }); }
       if (!rate && !rates) return;
       var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = me.getAttribute('data-css') || '/shop-assets/coin-price.css'; document.head.appendChild(css);
       if (!site && rate) toggle();

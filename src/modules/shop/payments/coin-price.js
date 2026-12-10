@@ -78,6 +78,26 @@ async function allRates() {
   return allBusy;
 }
 
+// the ECB's euro reference rates (about 30 currencies: every major and the crosses between them) for a site whose
+// visitors pick any currency (10 Dec 2026); fetched at most every 6 hours, not in tests
+let ecbFx = null, ecbAt = 0, ecbBusy = null;
+function ecb() {
+  if (process.env.NODE_ENV === 'test') return Promise.resolve(null);
+  if (ecbFx && Date.now() - ecbAt < 6 * 3600e3) return Promise.resolve(ecbFx);
+  ecbBusy = ecbBusy || (async () => {
+    try {
+      const r = await fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', { signal: AbortSignal.timeout(10000) });
+      const xml = r.ok ? await r.text() : '';
+      const got = {};
+      for (const m of xml.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)) if (+m[2] > 0) got[m[1]] = +m[2];
+      if (Object.keys(got).length >= 10) { ecbFx = got; ecbAt = Date.now(); }
+      else ecbAt = Date.now() - 5 * 3600e3;   // again in an hour
+    } catch { ecbAt = Date.now() - 5 * 3600e3; }
+    return ecbFx;
+  })().finally(() => { ecbBusy = null; });
+  return ecbBusy;
+}
+
 // the script on every public page (shop/index.js pageFoot)
 function foot(ctx) {
   const sym = symbol();
@@ -98,9 +118,10 @@ function foot(ctx) {
 function routes(app) {
   app.get('/shop-api/coin-rates', async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
-    const r = await allRates().catch(() => null);
+    const [r, fiat] = await Promise.all([allRates().catch(() => null), ecb().catch(() => null)]);
     if (!r) return res.status(503).json({ error: 'no rates right now' });
-    res.json({ at: new Date(r.at).toISOString(), eur_usd: r.eur_usd, coins: r.coins });
+    // fiat: units of each currency for one euro (the ECB's), for prices in pounds, yen, francs … (10 Dec 2026)
+    res.json({ at: new Date(r.at).toISOString(), eur_usd: r.eur_usd, coins: r.coins, ...(fiat ? { fiat } : {}) });
   });
   // what paying in crypto costs (10 Dec 2026): for an amount in euros and a coin, the amount in the coin and what it is
   // worth with the crypto surcharge and the fees on the way; the checkout shows it before the order is placed. Kept a
