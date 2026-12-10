@@ -1,7 +1,7 @@
 'use strict';
 // Paying in crypto through Kraken (payments/kraken.js): the quote with every fee and minimum, the coin on the order
 // page, test mode (simulated), and live against a stand-in Kraken with signed calls: the deposit, the market sale, the
-// SEPA withdrawal to the withdrawal key, and the order paid only once that withdrawal went out.
+// SEPA withdrawal to the withdrawal key; the order is paid as soon as the crypto is in, the sale and payout follow.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
@@ -39,7 +39,7 @@ before(async () => {
 });
 after(async () => { await srv.stop(); km.close(); cg.server.close(); });
 
-test('test mode: choose a coin, underpaid, simulated payment, paid only after the withdrawal', async () => {
+test('test mode: choose a coin, underpaid, simulated payment, paid once the crypto is in; then sold and paid out', async () => {
   let r = await save({ provider: { id: 'kraken', enabled: true } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const view = r.json.settings.providers.find((p) => p.id === 'kraken');
@@ -63,11 +63,11 @@ test('test mode: choose a coin, underpaid, simulated payment, paid only after th
   assert.equal(r.status, 200, r.text);
   const p = (await status(shopper, t)).payment;
   assert.equal(p.status, 'awaiting'); assert.equal(p.network, 'Ethereum'); assert.match(p.address, /^TEST-ETH-/);
-  // the amount: the order + 10% + the exchange fee and the SEPA fee, at the bid
+  // the amount: the order + 2.5% + the exchange fee and the SEPA fee, at the bid
   const eur = (await admin.get('/admin/api/shop/orders')).json.orders[0].total_cents / 100;
-  assert.equal(p.fees.surchargePct, 10);
-  assert.ok(Math.abs(p.fees.surcharge - Math.round(eur * 10) / 100) < 0.011, 'a 10% surcharge');
-  assert.ok(p.total >= eur * 1.1 + 0.09, `€ ${p.total} covers € ${eur} + 10% + fees`);
+  assert.equal(p.fees.surchargePct, 2.5);
+  assert.ok(Math.abs(p.fees.surcharge - Math.round(eur * 2.5) / 100) < 0.011, 'a 2.5% surcharge');
+  assert.ok(p.total >= eur * 1.025 + 0.09, `€ ${p.total} covers € ${eur} + 2.5% + fees`);
   assert.equal(p.wallet, null, 'no wallet buttons in test mode (the address is not real)');
   page = (await shopper.get('/order/' + t)).text;
   assert.match(page, /Send exactly/); assert.match(page, new RegExp(p.amount.replace('.', '\\.'))); assert.match(page, /data-simulate/);
@@ -81,8 +81,9 @@ test('test mode: choose a coin, underpaid, simulated payment, paid only after th
   s = await until(async () => { const x = await status(shopper, t); return x.status === 'paid' && x; }, 'the order to be paid');
   const o = (await admin.get('/admin/api/shop/orders')).json.orders.find((x) => x.status === 'paid');
   const detail = (await admin.get('/admin/api/shop/orders/' + o.id)).json;
-  const ev = detail.events.map((e) => e.message).join('\n');
-  assert.match(ev, /selling the crypto/); assert.match(ev, /withdrawal is on its way/); assert.match(ev, /Kraken: paid/);
+  // then sold and paid out by themselves
+  const ev = await until(async () => { const e = (await admin.get('/admin/api/shop/orders/' + o.id)).json.events.map((x) => x.message).join('\n'); return /Kraken: paid/.test(e) && e; }, 'the payout');
+  assert.ok(detail.events.length); assert.match(ev, /selling the crypto/); assert.match(ev, /withdrawal is on its way/);
   assert.equal(km.st.calls.filter((c) => c.params).length, 0, 'test mode never signs a call to Kraken');
 });
 
@@ -143,18 +144,19 @@ test('live: signed calls, a browser wallet on Ethereum, market sale, SEPA to the
   assert.equal((await until(async () => { const x = await status(shopper, tok); return x.payment && x.payment.status === 'confirming' && x; }, 'confirming')).status, 'pending_payment');
   km.confirm(d);
   await until(async () => (await status(shopper, tok)).status === 'paid', 'the order to be paid');
+  await until(async () => km.st.calls.some((c) => c.method === 'Withdraw'), 'the sale and the withdrawal');
   const order = km.st.calls.find((c) => c.method === 'AddOrder').params;
   assert.deepEqual([order.pair, order.type, order.ordertype, order.oflags, order.volume], ['USDCEUR', 'sell', 'market', 'fciq', Number(p.amount).toFixed(8)]);
   const w = km.st.calls.find((c) => c.method === 'Withdraw').params;
   assert.equal(w.key, 'My bank'); assert.equal(w.asset, 'EUR');
   const eur = (await admin.get('/admin/api/shop/orders')).json.orders[0].total_cents / 100;
-  assert.ok(Number(w.amount) - 0.09 >= eur * 1.1 - 0.02, `€ ${w.amount} withdrawn: the order and the 10% after the SEPA fee`);
+  assert.ok(Number(w.amount) - 0.09 >= eur * 1.025 - 0.02, `€ ${w.amount} withdrawn: the order and the 2.5% after the SEPA fee`);
   const iWithdraw = km.st.calls.findIndex((c) => c.method === 'Withdraw'), iInfo = km.st.calls.findIndex((c) => c.method === 'WithdrawInfo' && c.params.amount === w.amount);
   assert.ok(iInfo >= 0 && iInfo < iWithdraw, 'withdrawable checked first');
   assert.ok(km.st.calls.filter((c) => c.method === 'SystemStatus').length > 0, 'Kraken asked whether it is online');
 });
 
-test('live: a failed withdrawal keeps the order unpaid and tells the owner', async () => {
+test('live: the order is paid once the crypto is in; a failed withdrawal tells the owner', async () => {
   km.st.withdrawResult = 'Failure';
   const shopper = client(srv.base);
   const co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
@@ -164,10 +166,8 @@ test('live: a failed withdrawal keeps the order unpaid and tells the owner', asy
   const p = (await status(shopper, tok)).payment;
   assert.ok(Number(p.amount) >= 0.0001, 'at least Kraken’s minimum BTC deposit');
   km.deposit('XBT', p.address, p.amount);
-  await until(async () => (await status(shopper, tok)).payment.status === 'attention', 'the failed withdrawal');
-  assert.equal((await status(shopper, tok)).status, 'pending_payment', 'nothing is sent while the euros are not on their way');
-  assert.match((await shopper.get('/order/' + tok)).text, /Your payment is in/);
-  const n = (await admin.get('/admin/api/notifications')).json.items;
+  await until(async () => (await status(shopper, tok)).status === 'paid', 'paid: the crypto is in at Kraken');
+  const n = await until(async () => { const x = (await admin.get('/admin/api/notifications')).json.items; return x.some((y) => /Crypto payment/.test(y.title)) && x; }, 'the owner told about the failed withdrawal');
   assert.ok(n.some((x) => /Crypto payment/.test(x.title)), JSON.stringify(n.slice(0, 3)));
   km.st.withdrawResult = 'Success';
   await save({ mode: 'test' });
@@ -243,7 +243,7 @@ test('any coin: picked from the exchange’s list (searchable), converted throug
   assert.equal(co.status, 200, co.text);
   let p = (await status(shopper, tokenOf(co))).payment;
   assert.ok(p.fees.conversion > 0, 'selling into a thin book costs more: ' + JSON.stringify(p.fees));
-  assert.ok((5 * 0.86 + (Number(p.amount) - 5) * 0.85) * 0.996 >= p.eur * 1.1, 'enough at the prices the book really gives');
+  assert.ok((5 * 0.86 + (Number(p.amount) - 5) * 0.85) * 0.996 >= p.eur * 1.025, 'enough at the prices the book really gives');
   assert.match((await shopper.get('/order/' + tokenOf(co))).text, /Price difference while selling/);
   delete km.st.depth.USDCEUR;
   // ADA: sold for USDT, the USDT for euros, then to the bank
@@ -255,11 +255,12 @@ test('any coin: picked from the exchange’s list (searchable), converted throug
   assert.match((await shopper.get('/order/' + tok)).text, /Exchange fee via USDT/);
   const before = km.st.calls.length;
   km.deposit('ADA', p.address, p.amount);
-  await until(async () => (await status(shopper, tok)).status === 'paid', 'paid after both sales and the transfer');
+  await until(async () => (await status(shopper, tok)).status === 'paid', 'paid once the ADA is in');
+  await until(async () => km.st.calls.slice(before).some((c) => c.method === 'Withdraw'), 'both sales and the transfer');
   const orders = km.st.calls.slice(before).filter((c) => c.method === 'AddOrder').map((c) => c.params.pair);
   assert.deepEqual(orders, ['ADAUSDT', 'USDTEUR']);
   const w = km.st.calls.slice(before).find((c) => c.method === 'Withdraw').params;
-  assert.ok(Number(w.amount) - 0.09 >= p.eur * 1.1 - 0.02, `€ ${w.amount} covers the order and the surcharge after both sales`);
+  assert.ok(Number(w.amount) - 0.09 >= p.eur * 1.025 - 0.02, `€ ${w.amount} covers the order and the surcharge after both sales`);
   await save({ provider: { id: 'kraken', coins: 'default' }, mode: 'test' });
 });
 

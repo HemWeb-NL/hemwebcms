@@ -954,7 +954,7 @@ module.exports = {
 
     shipments.routes({ api, gate, publicSettingsExtra: (req) => ({ webhook: (id) => shipHook(req, id) }) });
     shipments.start(io);
-    // crypto payments (payments/kraken.js) move on by themselves: deposit → sale → SEPA withdrawal → paid
+    // crypto payments (payments/kraken.js) move on by themselves: deposit (the order is paid) → sale → SEPA withdrawal
     let krakenBusy = false;
     setInterval(async () => {
       if (krakenBusy) return;
@@ -962,6 +962,8 @@ module.exports = {
       try {
         const s = settings();
         if (pay.enabled(s, 'kraken')) pay.get('kraken').warm(pay.cfgFor(s, 'kraken', s.mode));
+        // the sale and the payout of payments whose order is paid already
+        if (pay.enabled(s, 'kraken')) await pay.get('kraken').tickAll(pay.cfgFor(s, 'kraken', s.mode));
         // also orders that expired in the last week: a payment that still arrives makes them paid after all
         for (const r of d().prepare("SELECT token FROM orders WHERE payment_provider = 'kraken' AND payment_id IS NOT NULL AND (status = 'pending_payment' OR (status = 'expired' AND updated_at > datetime('now', '-8 days')))").all()) {
           await refresh(loadOrder('token', r.token), io);

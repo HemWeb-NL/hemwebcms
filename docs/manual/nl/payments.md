@@ -48,7 +48,9 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 
 **Waar het geld naartoe gaat:**
 
-| Keuze | Wat er gebeurt | Betaald zodra |
+De bestelling telt als **betaald zodra de crypto binnen is bij Kraken**: de bevestiging gaat uit en de bestelling wordt verwerkt zoals elke andere. De verkoop en de uitbetaling volgen daarna vanzelf; mislukt een van beide, dan krijg je een melding.
+
+| Keuze | Wat er gebeurt | Klaar zodra |
 |---|---|---|
 | Naar je bankrekening | Verkocht voor euro’s en via SEPA overgemaakt naar de bankrekening die je in Kraken hebt opgeslagen (de opnamesleutel) | De overboeking zonder fout is verstuurd |
 | Als euro’s bij Kraken | Verkocht voor euro’s | Verkocht |
@@ -58,13 +60,13 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 **Zo gaat een betaling.** De klant ziet de stappen (munt kiezen, betalen, bevestiging, in behandeling, klaar) en hoeveel tijd er nog is om te betalen.
 1. Munt kiezen. Een munt wordt alleen aangeboden zolang Kraken online is, de stortingen open zijn en, als hij verkocht wordt, de markten marktorders aannemen.
 2. Betalen. De klant ziet het precieze bedrag, het netwerk en een stortingsadres van jouw Kraken-account, met kopieerknoppen, een link voor wallet-apps en een knop voor een **browserwallet** zoals MetaMask, Rabby of Coinbase Wallet (Ether en tokens via Ethereum).
-3. Bevestiging. Het netwerk bevestigt de storting.
+3. Bevestiging. Het netwerk bevestigt de storting. Zodra die binnen is bij Kraken, is de bestelling betaald: de bevestiging gaat uit en de bestelling wordt verwerkt zoals elke andere.
 4. In behandeling. De uitbetaling die je koos, wordt uitgevoerd.
-5. Klaar. De bestelling is betaald: de bevestiging gaat uit en de bestelling wordt verwerkt zoals elke andere.
+5. Klaar.
 
 **De tijdslimiet.** De klant betaalt binnen de **tijd om te betalen** (standaard 30 minuten). Is er dan niets binnen, dan verlopen de betaling en de bestelling. Een betaling die binnen een week toch nog binnenkomt, wordt verwerkt als die tegen de koers van dat moment de bestelling dekt; de bestelling wordt dan alsnog betaald.
 
-**Wat de klant betaalt.** Het orderbedrag, plus een **toeslag** (standaard 10%, die stel je zelf in), plus alle kosten onderweg:
+**Wat de klant betaalt.** Het orderbedrag, plus een **toeslag** (standaard 2,5%, die stel je zelf in), plus alle kosten onderweg:
 - de handelskosten, bij een munt die via een tweede markt gaat op beide markten;
 - het koersverschil bij het verkopen van dat bedrag: de CMS leest het orderboek van Kraken, dus een groot bedrag of een dunne markt kost meer;
 - de kosten van de uitbetaling;

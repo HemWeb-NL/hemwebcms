@@ -48,7 +48,9 @@ These coins come after your own and customers can search them. For every payment
 
 **Where the money goes:**
 
-| Choice | What happens | Paid when |
+The order counts as **paid as soon as the crypto is in at Kraken**: the confirmation goes out and the order is handled like any other. The sale and the payout then follow by themselves; if one of them fails, you get a notification.
+
+| Choice | What happens | Finished when |
 |---|---|---|
 | To your bank account | Sold for euros, then sent by SEPA to the bank account saved in Kraken (the withdrawal key) | The transfer has gone out without an error |
 | Keep as euros at Kraken | Sold for euros | Sold |
@@ -58,13 +60,13 @@ These coins come after your own and customers can search them. For every payment
 **How a payment goes.** The customer sees the steps (choose a coin, pay, confirmation, processing, done) and the time left to pay.
 1. Choose a coin. A coin is offered only while Kraken is online, its deposits are open and, when it is sold, its markets take market orders.
 2. Pay. The customer sees the exact amount, the network and a deposit address of your Kraken account, with copy buttons, a link for wallet apps, and a **browser wallet** button for MetaMask, Rabby, Coinbase Wallet and the like (Ether and tokens on Ethereum).
-3. Confirmation. The network confirms the deposit.
+3. Confirmation. The network confirms the deposit. Once it is in at Kraken, the order is paid: the confirmation goes out and the order is handled like any other.
 4. Processing. The payout you chose is carried out.
-5. Done. The order is paid: the confirmation goes out and the order is handled like any other.
+5. Done.
 
 **The time limit.** The customer pays within the **time to pay** (30 minutes by default). If nothing has arrived by then, the payment and the order expire. A payment that still arrives within a week is processed if, at the price of that moment, it covers the order; the order then becomes paid after all.
 
-**What the customer pays.** The order amount, plus a **surcharge** (10% by default, you set it), plus every cost on the way:
+**What the customer pays.** The order amount, plus a **surcharge** (2.5% by default, you set it), plus every cost on the way:
 - the trading fee, on both markets for a coin that goes through a second one;
 - the price difference of selling that amount: the CMS reads Kraken's order book, so a large amount or a thin market costs more;
 - the payout fee;

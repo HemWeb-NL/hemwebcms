@@ -215,6 +215,8 @@ const CX_STEPS = ['Choose a coin', 'Pay', 'Confirmation', 'Processing', 'Done'];
 function qrSvg(text, label) { try { return require('./payments/qr').svg(text, { label, px: 168 }); } catch { return ''; } }
 function cryptoBox(v, { T, h, o }) {
   const money = (eur) => h.money(Math.round(eur * 100), o.currency || 'EUR');
+  // the price of one coin: a coin worth less than a cent (PEP) with its significant digits
+  const unitMoney = (eur) => (eur >= 0.01 ? money(eur) : new Intl.NumberFormat(v.lang || 'en', { style: 'currency', currency: o.currency || 'EUR', maximumSignificantDigits: 3 }).format(eur));
   const sym = v.symbol ? ` ${h.esc(v.symbol)}` : '';
   const pct = (n) => (/^(nl|de|fr|es|it|pt)/.test(v.lang || '') ? String(n).replace('.', ',') : String(n));
   const copy = (val, label) => `<button type="button" class="cx-copy" data-copy="${h.esc(val)}" aria-label="${h.esc(T('Copy') + ' ' + label)}">${T('Copy')}</button>`;
@@ -234,7 +236,7 @@ function cryptoBox(v, { T, h, o }) {
     ${f.minimum ? `<dt>${T('Raised to the minimum amount')}</dt><dd>${money(f.minimum)}</dd>` : ''}
     <dt class="cx-total">${T('Total')}</dt><dd class="cx-total">${money(v.total)} = ${h.esc(v.amount)}${sym}</dd>
     ${v.networkFee ? `<dt class="cx-net">${T('Network fee, added by your wallet')}</dt><dd class="cx-net">≈ ${money(v.networkFee.eur)}</dd>` : ''}</dl>
-    <p class="cx-note">${T('At the current price of {} per {}.', money(v.price), h.esc(v.symbol))}</p></details>` : '';
+    <p class="cx-note">${T('At the current price of {} per {}.', unitMoney(v.price), h.esc(v.symbol))}</p></details>` : '';
   const pay = (amount) => `<div class="cx-pay">
     <div class="cx-amount">${icon(v.icon, 'cx-icon cx-icon-lg')}<div><small>${T('Send exactly')}</small><b class="cx-mono">${h.esc(amount)}${sym}</b></div>${copy(amount, T('Amount'))}</div>
     ${v.networkFee ? `<p class="cx-netfee">${T('Your wallet adds a network fee of about {} on top.', money(v.networkFee.eur))}</p>` : `<p class="cx-netfee">${T('Your wallet adds the network fee on top.')}</p>`}
