@@ -21,7 +21,7 @@
  * The check is off when it is switched off (Settings → Signing in from a new device), with HEMWEB_DEVICE_CHECK=off in
  * .env (for when the mail server is down and nobody can get in), while no SMTP server is set up or the e-mail template
  * is switched off (nobody could confirm), and for addresses that cannot receive mail (example.com, .invalid, .test,
- * .localhost: tests, the self-tests and local copies). Sign-in with Google, Microsoft, Apple or Firebase is checked by
+ * .localhost: tests, the self-tests and local copies; .local, .internal, .lan and other names of local networks). Sign-in with Google, Microsoft, Apple or Firebase is checked by
  * that provider and is not asked again; API keys and the setup wizard do not sign in through here.
  */
 const crypto = require('crypto');
@@ -41,8 +41,11 @@ const rnd = () => crypto.randomBytes(32).toString('base64url');
 const KEY = Buffer.from(crypto.hkdfSync('sha256', config.APP_SECRET, 'hemweb', 'device-cookie-v1', 32));
 const mac = (s) => crypto.createHmac('sha256', KEY).update(String(s)).digest('base64url');
 const cookie = (name, value, maxAge) => `${name}=${value}; Path=${PATH}; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(maxAge)}${security.SECURE ? '; Secure' : ''}`;
-// addresses that cannot receive mail (RFC 2606/6761): never asked, they could never confirm
-const NO_MAIL = /@(?:[^@]*\.)?(?:example\.(?:com|net|org)|example|invalid|test|localhost)$/i;
+// addresses that cannot receive mail: never asked, they could never confirm. RFC 2606/6761 (example, invalid, test,
+// localhost), and the names of local networks that no mail server on the internet delivers to (10 Dec 2026: Theorie
+// Delft's administrator was r…@beheer.theoriedelft.local and could not sign in): .local (RFC 6762), .home.arpa
+// (RFC 8375), .internal, .lan, .localdomain, .intranet, .corp, .private, and a domain without a dot
+const NO_MAIL = /@(?:(?:[^@]*\.)?(?:example\.(?:com|net|org)|example|invalid|test|localhost|local|localdomain|home\.arpa|internal|intranet|lan|corp|private)|[^@.]+)$/i;
 const GONE = 'This link has expired or was already used. Sign in again to get a new e-mail.';
 
 function describe(ua) {
