@@ -382,6 +382,12 @@
       Object.keys(f).forEach(function (k) { out[k] = f[k]; });
       out.labels = Object.assign({}, A.labels || {}, f.labels || {});
       out.autocomplete = f.autocomplete || A.autocomplete || {};
+      // a Dutch address with the lookup: postal code and house number first, street and city follow from them (10 Dec 2026)
+      if (cc === 'NL' && cfg.lookup && f.rows.some(function (r) { return r.indexOf('street_name') >= 0; })) {
+        var has = function (k) { return f.rows.some(function (r) { return r.indexOf(k) >= 0; }); };
+        out.rows = [['postal_code', 'house_number'].concat(has('house_addition') ? ['house_addition'] : []), ['street_name', 'city']];
+        f.rows.forEach(function (r) { r.forEach(function (k) { if (['postal_code', 'house_number', 'house_addition', 'street_name', 'city'].indexOf(k) < 0) out.rows.push([k]); }); });
+      }
       return out;
     };
     var INPUT = { house_number: 'inputmode="numeric" maxlength="6"', house_addition: 'maxlength="6"', postal_code: 'maxlength="12"' };
