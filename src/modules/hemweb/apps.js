@@ -77,7 +77,8 @@ function checkFiles(files) {
 }
 const needsBuild = (pkg) => !!(pkg && (Object.keys(pkg.dependencies || {}).length || Object.keys(pkg.devDependencies || {}).length || (pkg.scripts && pkg.scripts.build)));
 
-// rename, or copy when the folders are on different drives
+// rename, or copy when the folders are on different drives (Ubuntu 26.04 keeps /tmp in memory: a test copy of the CMS
+// with its data there moved module folders across file systems; builder.js uses it too)
 function move(from, to) {
   try { fs.renameSync(from, to); } catch (e) { if (e.code !== 'EXDEV' && e.code !== 'EPERM') throw e; fs.cpSync(from, to, { recursive: true }); fs.rmSync(from, { recursive: true, force: true }); }
 }
@@ -298,4 +299,4 @@ process.on('exit', () => { for (const a of apps.values()) { a.stopped = true; tr
 
 const appInfo = (id) => { const a = apps.get(id); return a && { path: a.path, running: !!a.child, port: a.port, restarts: a.restarts.length, since: new Date(a.started).toISOString(), log_tail: a.log.split('\n').slice(-60).join('\n').slice(-8000) }; };
 
-module.exports = { checkFiles, needsBuild, startBuild, wait, view: (id) => view(jobs.get(id)), jobs, startApp, stopApp, proxy, attachServer, startAll, appInfo, apps, run };
+module.exports = { checkFiles, needsBuild, startBuild, wait, move, view: (id) => view(jobs.get(id)), jobs, startApp, stopApp, proxy, attachServer, startAll, appInfo, apps, run };

@@ -228,7 +228,7 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
       const dir = path.join(MOD_DIR(), id);
       let backup = null;
       fs.mkdirSync(MOD_DIR(), { recursive: true });
-      if (fs.existsSync(dir)) { fs.mkdirSync(BACKUPS(), { recursive: true }); backup = path.join(BACKUPS(), `${id}-${Date.now()}`); fs.renameSync(dir, backup); }
+      if (fs.existsSync(dir)) { fs.mkdirSync(BACKUPS(), { recursive: true }); backup = path.join(BACKUPS(), `${id}-${Date.now()}`); apps.move(dir, backup); }
       fs.cpSync(tmp, dir, { recursive: true });
       try {
         const loaded = mods().loadRuntime(id);
@@ -237,7 +237,7 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
         return { ok: true, installed: loaded, files: list.map(([r]) => r), previous_version_kept: Boolean(backup), ...(app ? { app: 'starting: check it with app_status' } : {}) };
       } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true });
-        if (backup) { fs.renameSync(backup, dir); try { mods().loadRuntime(id); } catch {} } else mods().unloadRuntime(id);
+        if (backup) { apps.move(backup, dir); try { mods().loadRuntime(id); } catch {} } else mods().unloadRuntime(id);
         throw err(400, `The module failed while starting (the previous version is back): ${e.message}`);
       }
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -262,7 +262,7 @@ Keep it simple and readable at 40 px high. Make two or three different ideas whe
     await apps.stopApp(id);
     mods().unloadRuntime(id);
     fs.mkdirSync(BACKUPS(), { recursive: true });
-    fs.renameSync(dir, path.join(BACKUPS(), `${id}-removed-${Date.now()}`));
+    apps.move(dir, path.join(BACKUPS(), `${id}-removed-${Date.now()}`));
     return { ok: true };
   });
 }
