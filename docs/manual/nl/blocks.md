@@ -23,6 +23,7 @@ Kaarten, pakketten en producten kunnen getoond worden als raster (1 tot 6 naast 
 | **Contactgegevens** | Je e-mailadres, telefoonnummer, adres, openingstijden, KvK- en btw-nummer, uit **Instellingen**, met knoppen om te mailen en te bellen. |
 | **Kaart** | Google Maps (op adres) of OpenStreetMap (op coördinaten), pas geladen als de bezoeker klikt, zodat er daarvoor niets naar Google gaat. Je contactgegevens en een routelink kunnen erover getoond worden. |
 | **Openingstijden** | De week met je openingstijden, de dagen dat je dicht bent, en “Nu open, tot 23:00”. |
+| **Crypto-omrekenaar** | Bezoekers rekenen euro’s, dollars en elke munt van het afrekenen met crypto om tegen live koersen, gekozen uit lijsten met logo’s en zoeken. |
 | **Bezorgcheck** | Bezoekers controleren of je naar hun postcode bezorgt, eventueel met een kaart van je bezorggebied. |
 
 ## Video en muziek

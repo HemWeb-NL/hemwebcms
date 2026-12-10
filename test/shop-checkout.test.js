@@ -60,7 +60,7 @@ test('payment methods: validated, secrets encrypted and hidden, connection check
   // the checkout page offers them in that order (Mollie has no key: not offered)
   const page = (await client(srv.base).get('/cart')).text;
   const cfg = JSON.parse(/<script type="application\/json" id="hw-checkout">([^<]+)<\/script>/.exec(page)[1]);
-  assert.deepEqual(cfg.providers.map((p) => p.id), ['bank', 'paypal', 'stripe', 'skrill']);
+  assert.deepEqual(cfg.providers.map((p) => p.id), ['bank', 'paypal', 'stripe:card', 'stripe:ideal', 'stripe:bancontact', 'skrill'], 'Stripe’s methods each on their own');
 });
 
 test('Stripe: checkout page, signed status messages, refund', async () => {

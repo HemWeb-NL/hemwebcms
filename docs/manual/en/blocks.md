@@ -23,6 +23,7 @@ Cards, packages and products can be shown as a grid (1 to 6 next to each other),
 | **Contact details** | Your email address, phone number, address, opening hours, Chamber of Commerce and VAT number, from **Settings**, with buttons to email and call. |
 | **Map** | Google Maps (by address) or OpenStreetMap (by coordinates), loaded only after the visitor clicks, so nothing is sent to Google before that. Your contact details and a route link can be shown on top. |
 | **Opening hours** | The week with your opening hours, the days you are closed, and “Open now, until 23:00”. |
+| **Crypto converter** | Visitors convert euros, dollars and every coin of the crypto checkout at live rates, picked from lists with logos and a search. |
 | **Delivery check** | Visitors check whether you deliver to their postal code, optionally with a map of your delivery area. |
 
 ## Video and music

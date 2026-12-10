@@ -10,9 +10,10 @@ const raw = () => (((db.getSetting('shop', {}) || {}).payments || {}).kraken) ||
 const SCALE = () => (process.env.HEMWEB_KRAKEN_CACHE_SCALE !== undefined ? Number(process.env.HEMWEB_KRAKEN_CACHE_SCALE) : 1);
 const KR = { BTC: 'XBT', DOGE: 'XDG' };   // Kraken's own codes for a few coins
 
+// a coin symbol, or "*": visitors choose any currency (a menu with euros, dollars and every coin of the checkout)
 function symbol() {
   const s = String(raw().price_coin || '').trim().toUpperCase();
-  return /^[A-Z0-9]{2,10}$/.test(s) ? s : '';
+  return s === '*' || /^[A-Z0-9]{2,10}$/.test(s) ? s : '';
 }
 // the coin's name, icon and euro market: from the shop's coin list when it has the coin, else Kraken's <code>EUR
 function coinInfo(sym) {
@@ -81,8 +82,12 @@ async function allRates() {
 function foot(ctx) {
   const sym = symbol();
   if (!sym || !ctx || !ctx.shopEnabled || ctx.edit) return '';
-  rate(sym).catch(() => {});   // warm the cache for the script's request
   const t = ctx.t || ((x) => x), esc = ctx.esc || ((x) => String(x));
+  if (sym === '*') {
+    allRates().catch(() => {});
+    return `<script src="/shop-assets/coin-price.js" defer data-coin="*" data-label-menu="${esc(t('Currency'))}" data-label-search="${esc(t('Search a coin'))}" data-note="${esc(t('Worth at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.'))}"></script>`;
+  }
+  rate(sym).catch(() => {});   // warm the cache for the script's request
   const info = coinInfo(sym);
   return `<script src="/shop-assets/coin-price.js" defer data-coin="${esc(sym)}" data-icon="${esc(info.icon)}" data-label-eur="${esc(t('Prices in euros'))}" data-label-coin="${esc(t('Prices in {}', info.name))}" data-note="${esc(t('Worth in {} at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.', info.name))}"></script>`;
 }
@@ -97,7 +102,7 @@ function routes(app) {
   app.get('/shop-api/coin-price', async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
     const sym = symbol();
-    if (!sym) return res.json({ symbol: null });
+    if (!sym || sym === '*') return res.json({ symbol: sym || null });
     const r = await rate(sym).catch(() => null);
     if (!r) return res.status(503).json({ symbol: sym, error: 'no rate right now' });
     res.json({ symbol: r.symbol, name: r.name, icon: r.icon, eur: r.eur, at: new Date(r.at).toISOString() });

@@ -14,6 +14,8 @@ before(async () => {
   srv = await startServer({ ...pm.env });
   admin = client(srv.base); await admin.login();
   mug = (await admin.get('/admin/api/shop/products')).json.products.find((p) => p.slug === 'network-h-mug');
+  // these tests are about one choice per provider; every method on its own (the default) has its own test below
+  await admin.put('/admin/api/shop/settings', { methods_split: false });
 });
 after(async () => { await srv.stop(); pm.close(); });
 
@@ -348,4 +350,18 @@ test('finance: revenue, payment costs and commission per method and period; CSV 
   // the screens are in the admin menu, behind the right permissions
   const anon = await client(srv.base).get('/admin/api/shop/finance');
   assert.equal(anon.status, 401);
+});
+
+test('every payment method on its own at checkout: the provider page split into its methods, with its fees', async () => {
+  await save({ methods_split: true, provider: { id: 'paynl', enabled: true, token_code: 'AT-1234-5678', api_token: PAYNL_TOKEN, service_id: 'SL-1234-5678' },
+    methods: { paynl: { enabled: true, fee_percent: 1, charge: 'customer' }, 'paynl:ideal': null, 'paynl:creditcard': null, 'paynl:bancontact': null, 'paynl:paypal': null, 'paynl:applepay': null } });
+  const ids = (await checkoutCfg()).providers.map((p) => p.id).filter((id) => id.startsWith('paynl'));
+  assert.deepEqual(ids.sort(), ['paynl:bancontact', 'paynl:creditcard', 'paynl:ideal', 'paynl:paypal'], 'each method on its own (in the owner’s order); Apple Pay needs the provider page');
+  const ideal = (await checkoutCfg()).providers.find((p) => p.id === 'paynl:ideal');
+  assert.deepEqual(ideal.fee, { fixed_cents: 0, percent: 1 }, 'the page’s fees');
+  // one method switched off on its own stays off; the switch back gives one choice per provider again
+  await save({ methods: { 'paynl:paypal': { enabled: false } } });
+  assert.ok(!(await checkoutCfg()).providers.some((p) => p.id === 'paynl:paypal'));
+  await save({ methods_split: false });
+  assert.deepEqual((await checkoutCfg()).providers.map((p) => p.id).filter((id) => id.startsWith('paynl')), ['paynl']);
 });

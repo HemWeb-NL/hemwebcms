@@ -515,6 +515,43 @@ module.exports = {
       },
     },
 
+    // euros, dollars and every coin of the crypto checkout at live rates (public/shop/converter.js, /shop-api/coin-rates)
+    crypto_converter: {
+      label: 'Crypto converter', icon: 'coins', group: 'Shop', description: 'Visitors convert euros, dollars and every coin of the crypto checkout at live rates, picked from lists with logos and a search',
+      fields: [
+        { name: 'title', type: 'text', label: 'Heading' },
+        { name: 'lead', type: 'textarea', label: 'Intro' },
+        { name: 'from', type: 'text', label: 'From (a coin symbol, for example BTC)' },
+        { name: 'to', type: 'text', label: 'To (EUR, USD or a coin)' },
+        { name: 'amount', type: 'text', label: 'Amount to start with' },
+      ],
+      defaults: { title: 'Crypto converter', lead: 'Euros, dollars and every coin you can pay with here, at live rates.', from: 'BTC', to: 'EUR', amount: '1' },
+      render(d, { f, h, t, edit }) {
+        const s = settings();
+        if (!pay.enabled(s, 'kraken')) return edit ? `<section class="sec"><div class="wrap"><p class="cms-ph">${t('Switch on crypto payments under Shop → Payments → Kraken (crypto) first.')}</p></div></section>` : '';
+        const L = { search: t('Search a coin'), notFound: t('No coin found.'), none: t('The rates are not available right now.'), eur: t('Euro'), usd: t('US dollar'), rates: t('live rates of {time}') };
+        const sym = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+        return `<section class="sec b-converter"><div class="wrap">
+  ${d.title || f('title') ? `<h2 class="sec-title"${f('title')}>${h.esc(d.title)}</h2>` : ''}
+  ${d.lead || f('lead') ? `<p class="sec-lead"${f('lead', 'textarea')}>${h.esc(d.lead)}</p>` : ''}
+  <link rel="stylesheet" href="/shop-assets/converter.css">
+  <div class="hw-conv" data-converter data-from="${h.esc(sym(d.from))}" data-to="${h.esc(sym(d.to))}" data-labels="${h.esc(JSON.stringify(L))}">
+    <div class="conv-row">
+      <label class="conv-field"><span>${t('Amount')}</span><input type="text" inputmode="decimal" class="conv-amount" data-conv-amount value="${h.esc(String(d.amount || '1').slice(0, 20))}" autocomplete="off"></label>
+      <div class="conv-field"><span>${t('From')}</span><div class="conv-pick" data-conv-from data-label="${h.esc(t('From'))}"></div></div>
+    </div>
+    <button type="button" class="conv-swap" data-conv-swap aria-label="${h.esc(t('Swap'))}" title="${h.esc(t('Swap'))}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="conv-row">
+      <div class="conv-field"><span>${t('To')}</span><output class="conv-out" data-conv-out aria-live="polite">–</output></div>
+      <div class="conv-field"><span>&nbsp;</span><div class="conv-pick" data-conv-to data-label="${h.esc(t('To'))}"></div></div>
+    </div>
+    <p class="conv-note" data-conv-note></p>
+  </div>
+  <script type="module" src="/shop-assets/converter.js"></script>
+</div></section>`;
+      },
+    },
+
     delivery_check: {
       label: 'Delivery check', icon: 'pin', group: 'Shop', description: '“Do we deliver to you?”: visitors check their postal code against the delivery areas',
       fields: [
@@ -602,7 +639,7 @@ module.exports = {
         const cur = settings(), b = req.body || {};
         let next_ = { ...cur };
         if (b.mode !== undefined) next_.mode = b.mode === 'live' ? 'live' : 'test';
-        for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout']) if (b[k] !== undefined) next_[k] = !!b[k];
+        for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout', 'methods_split']) if (b[k] !== undefined) next_[k] = !!b[k];
         for (const k of ['shipping_cents', 'free_shipping_from_cents']) if (b[k] !== undefined) next_[k] = Math.max(0, Math.round(+b[k] || 0));
         for (const k of ['order_prefix', 'locale', 'description', 'terms_url', 'pickup_label']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 120);
         for (const k of ['pickup_address', 'pickup_note']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 500);
@@ -1196,9 +1233,16 @@ module.exports = {
         };
         const lang = String((db.getSetting('site', {}) || {}).language || 'en').slice(0, 2);
         let payment;
+        const createWith = (m) => provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit'), payment_fee_label: T('Payment costs') },
+          cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer, method: m, description: s.description.replace('{number}', number).slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
         try {
-          payment = await provider.create({ order: { ...order, description: s.description.replace('{number}', number) }, cart: { ...cart, shipping_label: delivery === 'pickup' ? 'Pick-up' : delivery === 'point' ? 'Delivery to a pick-up point' : 'Shipping', deposit_label: T('Deposit'), payment_fee_label: T('Payment costs') },
-            cfg: pay.cfgFor(s, provider.id, s.mode), mode: s.mode, urls, lang, customer, method, description: s.description.replace('{number}', number).slice(0, 255), site: (db.getSetting('site', {}) || {}).name || '' });
+          try { payment = await createWith(method); }
+          catch (e) {
+            // a method on its own that the provider account does not have switched on: its page with every method instead
+            if (!method || !method.param || provider.noSplit || e.status === 429) throw e;
+            event(orderId, 'payment', `${method.name} was refused (${String(e.message).slice(0, 120)}): the ${provider.name} page with every method instead`);
+            payment = await createWith(pay.methodsOf(provider)[0]);
+          }
         } catch (e) {
           d().prepare("UPDATE orders SET status = 'failed' WHERE id = ?").run(orderId);
           event(orderId, 'error', e.message);

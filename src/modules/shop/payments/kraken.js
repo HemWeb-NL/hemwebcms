@@ -797,7 +797,7 @@ function liveReady(cfg) {
 const slug = (id) => id.toLowerCase().replace(/_/g, '-');
 
 module.exports = {
-  id: 'kraken', name: 'Kraken (crypto)', publicName: 'Crypto', checkoutName: 'Crypto',
+  id: 'kraken', name: 'Kraken (crypto)', publicName: 'Crypto', checkoutName: 'Crypto', noSplit: true,
   about: 'Customers pay in crypto from any wallet, also a browser wallet like MetaMask. The order counts as paid as soon as the crypto is in at Kraken; then Kraken sells it for euros and pays them out to your bank account, or keeps the euros or the coins, as you choose below. A surcharge (2.5% by default) and every fee are added to the amount the customer sends. Customers never see the name Kraken.',
   get methods() { return coinsSetting().filter((c) => c.enabled !== false).map((c) => c.name).join(', '); },
   // the first method: the customer chooses the coin on the order page; then one per coin
@@ -812,7 +812,7 @@ module.exports = {
     { name: 'api_secret', label: 'Private key', secret: true, placeholder: 'Private key', check: (v) => (/^[A-Za-z0-9+/=]{40,200}$/.test(v) ? null : 'the private key is the long base64 text Kraken shows once') },
     { name: 'withdraw_key', label: 'Withdrawal key', placeholder: 'My bank account', hint: 'The name of your bank account in Kraken (Funding → Withdraw → EUR). The euros go there when they are paid out to your bank.', max: 64 },
     { name: 'surcharge', label: 'Surcharge (%)', default: '2.5', hint: 'On top of the order amount, besides the fees.', check: (v) => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 50 ? null : 'the surcharge is between 0 and 50%'; } },
-    { name: 'price_coin', label: 'Also show prices in', placeholder: 'PEP', max: 10, hint: 'A coin symbol, for example PEP or BTC: every price on the site also shows its worth in that coin at today’s rate, and visitors can switch to prices in the coin. Leave empty for euros only.', check: (v) => (v === '' || /^[A-Za-z0-9]{2,10}$/.test(v) ? null : 'a coin symbol such as PEP') },
+    { name: 'price_coin', label: 'Also show prices in', placeholder: 'PEP', max: 10, hint: 'A coin symbol, for example PEP or BTC: every price on the site also shows its worth in that coin at today’s rate, and visitors can switch to prices in the coin. Or * : visitors choose any currency (euros, dollars or any coin of the checkout) from a menu. Leave empty for euros only.', check: (v) => (v === '' || v === '*' || /^[A-Za-z0-9]{2,10}$/.test(v) ? null : 'a coin symbol such as PEP, or *') },
     { name: 'minutes', label: 'Time to pay (minutes)', default: '30', hint: 'The customer pays within this time; then the payment and the order expire. A payment that still arrives is processed when it covers the order.', check: (v) => { const n = Number(v); return Number.isInteger(n) && n >= 10 && n <= 180 ? null : 'between 10 and 180 minutes'; } },
   ],
   DEFAULT_COINS, ICONS, PAYOUTS, iconUrl, createCryptoPay, engineFor, clientFor, confFor, liveReady, store,

@@ -46,6 +46,10 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 
 **QR-code en netwerkkosten.** Bij live betalingen staat er een QR-code: de betaallink met het bedrag (of het adres) voor een wallet-app op een telefoon. Het vak zegt ook ongeveer hoeveel netwerkkosten de wallet van de klant erbij rekent bij het versturen; die kosten gaan naar het netwerk, niet naar jou, en horen niet bij het bedrag dat de klant stuurt. Ze worden geschat uit de actuele kosten van het netwerk (Bitcoin en Litecoin: het tarief voor het komende halfuur; Ethereum en zijn tokens: de gasprijs) of de gebruikelijke kosten voor andere netwerken.
 
+**Een valutamenu.** Vul in plaats daarvan `*` in: bezoekers krijgen rechtsonder een valutamenu met euro’s, dollars en elke munt van het afrekenen, met hun logo’s en zoeken, en elke prijs volgt hun keuze. Een site met een eigen valutamenu (zoals pepecoin.be) gebruikt dat.
+
+**Een omrekenaar.** Het blok **Crypto-omrekenaar** (Winkel) rekent euro’s, dollars en elke munt van het afrekenen om tegen live koersen, gekozen uit lijsten met logo’s en zoeken.
+
 **Prijzen in een munt.** Vul bij **Prijzen ook tonen in** een muntsymbool in, bijvoorbeeld `PEP`. Elke prijs op de site toont dan ook wat hij waard is in die munt (≈ 378.000 PEP), tegen de koers van Kraken van de laatste paar minuten; daarvoor is geen API-sleutel nodig. Met een klein schakelaartje linksonder kunnen bezoekers alle prijzen in de munt laten zien; de site onthoudt hun keuze. Bestellingen blijven in euro’s: bij het afrekenen ziet de klant het precieze bedrag in de munt waarmee hij betaalt.
 
 > **Waarschuwing:** Laat munten weg die een tag of memo bij een storting nodig hebben (zoals XRP): een storting zonder gaat verloren.
@@ -91,6 +95,8 @@ In **testmodus** heb je geen sleutel nodig: koersen, orderboeken en marktstatus 
 > **Let op:** Met de API-sleutel kan gehandeld en opgenomen worden. Hij wordt versleuteld bewaard en alleen voor de stappen hierboven gebruikt, en opnames gaan alleen naar wat je in Kraken hebt opgeslagen. Cryptobetalingen kun je niet vanuit de CMS terugbetalen: stuur de crypto terug vanuit Kraken, of maak euro’s over naar de klant en leg de terugbetaling met de hand vast.
 
 ## Betaalmethoden en kosten
+
+Bij het afrekenen is elke betaalmethode een eigen keuze: iDEAL, creditcard, Bancontact, PayPal, bankoverschrijving, crypto enzovoort, welke provider hem ook afhandelt. De methoden van een provider nemen de instellingen van zijn eigen pagina over (kosten en orderbedragen) tot je een methode apart instelt. Methoden die de pagina van de provider nodig hebben (Apple Pay, Klarna) worden daar aangeboden. Weigert het account van een provider een methode, dan gaat de klant naar de pagina van de provider met alle methoden. Liever één keuze per provider? Zet **Elke betaalmethode los tonen** bovenaan Betaalmethoden en kosten uit.
 
 Elke methode van elke provider zet je los aan of uit. Per methode stel je in:
 

@@ -33,7 +33,7 @@ module.exports = {
     { id: 'creditcard', name: 'Credit card', param: 706, desc: 'Visa, Mastercard' },
     { id: 'bancontact', name: 'Bancontact', param: 436 },
     { id: 'paypal', name: 'PayPal', param: 138 },
-    { id: 'applepay', name: 'Apple Pay', param: 2277 },
+    { id: 'applepay', name: 'Apple Pay', param: 2277, split: false },
   ],
   setup: 'ING Checkout / Pay. portal: Merchant → Company information for the AT-code and the API token; Settings → Sales locations for the SL-code. The status address is sent with every payment.',
   fields: [

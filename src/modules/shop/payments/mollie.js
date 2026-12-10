@@ -17,8 +17,8 @@ module.exports = {
   methodList: [
     { id: 'page', name: 'All methods on the Mollie page', desc: 'iDEAL, credit card, Bancontact, Apple Pay and more' },
     { id: 'ideal', name: 'iDEAL', param: 'ideal' }, { id: 'creditcard', name: 'Credit card', param: 'creditcard', desc: 'Visa, Mastercard, American Express' },
-    { id: 'bancontact', name: 'Bancontact', param: 'bancontact' }, { id: 'applepay', name: 'Apple Pay', param: 'applepay' },
-    { id: 'paypal', name: 'PayPal', param: 'paypal' }, { id: 'klarna', name: 'Klarna', param: 'klarna', desc: 'Pay later' },
+    { id: 'bancontact', name: 'Bancontact', param: 'bancontact' }, { id: 'applepay', name: 'Apple Pay', param: 'applepay', split: false },
+    { id: 'paypal', name: 'PayPal', param: 'paypal' }, { id: 'klarna', name: 'Klarna', param: 'klarna', desc: 'Pay later', split: false },
   ],
   fields: [],
   webhookPath: true,

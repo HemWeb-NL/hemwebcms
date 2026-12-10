@@ -46,6 +46,10 @@ These coins come after your own and customers can search them. For every payment
 
 **QR code and network fee.** Live payments show a QR code: the payment link with the amount (or the address) for a wallet app on a phone. The box also says about how much network fee the customer's wallet adds on top when sending; that fee goes to the network, not to you, and is not part of the amount to send. It is estimated from the network's current fees (Bitcoin and Litecoin: the fee rate of the next half hour; Ethereum and its tokens: the gas price) or a usual fee for other networks.
 
+**A currency menu.** Fill in `*` instead: visitors get a currency menu at the bottom right with euros, dollars and every coin of the checkout, with their logos and a search, and every price follows their choice. A site with its own currency menu (such as pepecoin.be) uses that one instead.
+
+**A converter.** The block **Crypto converter** (Shop) converts euros, dollars and every coin of the checkout at live rates, picked from lists with logos and a search.
+
 **Prices in a coin.** Fill in **Also show prices in** with a coin symbol, for example `PEP`. Every price on the site then also shows its worth in that coin (≈ 378,000 PEP), at Kraken’s rate of the last few minutes; no API key is needed for that. A small switch at the bottom left lets visitors list all prices in the coin instead; the site remembers their choice. Orders stay in euros: at checkout the customer sees the exact amount in the coin they pay with.
 
 > **Warning:** Leave out coins that need a tag or memo with a deposit (such as XRP): a deposit without one is lost.
@@ -91,6 +95,8 @@ In **test mode** you need no key: prices, order books and market status are Krak
 > **Note:** The API key can trade and withdraw. It is stored encrypted and used only for the steps above, and withdrawals only go to what you saved in Kraken. Crypto payments can't be refunded from the CMS: send the crypto back from Kraken, or transfer euros to the customer and record the refund by hand.
 
 ## Payment methods and costs
+
+At the checkout every payment method is its own choice: iDEAL, credit card, Bancontact, PayPal, bank transfer, crypto and so on, whichever provider handles it. A provider's methods take over the settings of its own page (fees and order amounts) until you set a method on its own. Methods that need the provider's page (Apple Pay, Klarna) are offered there. If a provider account refuses a method, the customer goes to the provider's page with every method instead. Prefer one choice per provider? Switch off **Show every payment method on its own** at the top of Payment methods and fees.
 
 Every method of every provider can be switched on or off on its own. Per method you set:
 

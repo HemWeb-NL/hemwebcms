@@ -81,9 +81,23 @@ function parseKey(key) {
 }
 const num = (v, lo, hi) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : 0; };
 const intOrNull = (v) => (v === null || v === undefined || v === '' ? null : Math.max(0, Math.round(Number(v)) || 0));
+// every method as its own choice at checkout (10 Dec 2026, like hemweb.nl): a provider with several methods (iDEAL,
+// credit card, Bancontact, …) shows each of them instead of its one "all methods" page, with that page's fees and
+// order amounts, unless the owner set a method on its own (Payment methods and fees). Methods marked split: false
+// (Apple Pay, Klarna: they need the provider's page) and providers marked noSplit (crypto: the coin is picked under
+// it) stay as they are. Shop setting methods_split = false switches it off (Payments → Payment methods and fees).
+const splits = (s, p) => !!p && s.methods_split !== false && !p.noSplit && methodsOf(p).length > 1;
 // a method's settings with the defaults filled in
 function rule(s, key, index) {
-  const r = ((s.payments && s.payments.methods) || {})[key] || {};
+  const all = (s.payments && s.payments.methods) || {};
+  let r = all[key] || {};
+  if (index > 0 && !all[key]) {
+    const k = parseKey(key);
+    if (k && splits(s, k.provider) && k.method.param && k.method.split !== false) {
+      const base = all[k.provider.id] || {};
+      if (base.enabled === undefined || base.enabled) r = { ...base, enabled: true, label: '' };
+    }
+  }
   return {
     enabled: r.enabled === undefined ? index === 0 : !!r.enabled, label: r.label || '',
     fee_fixed_cents: Math.max(0, Math.round(+r.fee_fixed_cents || 0)), fee_percent: num(r.fee_percent, 0, 50),
@@ -118,6 +132,8 @@ function available(s, base) {
     if (!ready(s, x.provider.id)) continue;
     const r = rule(s, x.key, x.index);
     if (!r.enabled) continue;
+    // split into its methods: the "all methods" page only when none of them is offered
+    if (x.index === 0 && splits(s, x.provider) && methodsOf(x.provider).some((m, i) => i > 0 && rule(s, keyOf(x.provider, m, i), i).enabled)) continue;
     if (x.provider.offers && !x.provider.offers(cfgFor(s, x.provider.id, s.mode), x.method)) continue;
     if (base !== undefined && ((r.min_cents !== null && base < r.min_cents) || (r.max_cents !== null && r.max_cents > 0 && base > r.max_cents))) continue;
     const raw = (s.payments && s.payments[x.provider.id]) || {};
@@ -148,6 +164,7 @@ function saveMethods(s, input, order) {
   for (const [key, v] of Object.entries(input || {})) {
     const k = parseKey(key);
     if (!k || k.key !== key) throw ERR(400, `Unknown payment method ${key}`);
+    if (v === null) { delete methods[key]; continue; }   // back to the default (a single method: as its provider's page)
     if (!v || typeof v !== 'object') continue;
     const cur = rule(next, key, k.index), out = { ...cur };
     if (v.enabled !== undefined) out.enabled = !!v.enabled;
@@ -261,4 +278,4 @@ function label(key, provider) {
 }
 
 module.exports = { PROVIDERS, get, cfgFor, enabled, ready, available, view, save, TO_ORDER,
-  methodsOf, parseKey, rule, fees, feeFor, choose, methodsView, saveMethods, label };
+  methodsOf, parseKey, rule, fees, feeFor, choose, methodsView, saveMethods, label, splits };

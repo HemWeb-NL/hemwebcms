@@ -51,6 +51,7 @@
       c.innerHTML = tabs('methods') +
         '<div class="pm-intro card"><p>' + esc(App.t('Switch payment methods on or off and enter what each one costs you. Per method you choose who pays: keep the costs in your prices, or charge them at checkout as payment costs (raised so that the percentage over the costs is covered too). Every order keeps the costs of that moment, so the finance overview shows your net revenue.')) + '</p>' +
         '<p class="small muted">' + I('alert') + ' <span>' + esc(App.t('In the EU you may not charge consumers extra for consumer debit and credit cards, SEPA transfers or direct debits (PSD2). For methods outside that ban, such as iDEAL and PayPal in the Netherlands, you may charge at most the actual costs, which is what the customer pays here. Check what applies to you before you let customers pay the costs.')) + '</span></p>' +
+        '<label class="switch field"><input type="checkbox" data-split' + (s.methods_split !== false ? ' checked' : '') + '>' + esc(App.t('Show every payment method on its own at checkout (iDEAL, credit card, Bancontact, …), not one choice per provider')) + '</label>' +
         '<p class="small"><b>' + esc(App.t('{} methods offered at checkout now', live)) + '</b> · <label class="pm-ex">' + esc(App.t('Example order of')) + ' € <input data-example inputmode="decimal" value="' + eur(example) + '"></label></p></div>' +
         groups.map(function (g) {
           var state = !g.on ? chip('Provider off') : g.ready ? chip('Connected', 'ok') : chip(s.mode === 'live' ? 'Live details missing' : 'Test details missing', 'warn');
@@ -98,6 +99,13 @@
       });
     };
     c.addEventListener('input', edited);
+    c.addEventListener('change', function (e) {
+      // every method on its own at checkout, or one choice per provider: saved at once
+      if (e.target.matches && e.target.matches('[data-split]')) {
+        e.stopImmediatePropagation();
+        App.api('PUT', '/shop/settings', { methods_split: e.target.checked }).then(function (x) { s = x.settings; list = s.payment_methods.slice(); draw(); App.toast('Saved'); }).catch(App.fail);
+      }
+    }, true);
     c.addEventListener('change', edited);
     c.addEventListener('click', function (e) {
       var mv = e.target.closest('[data-move]'); if (!mv) return;

@@ -1,0 +1,28 @@
+/* the crypto converter (shop block "Crypto converter", converter.js); the theme's colours where it has them */
+.hw-conv { display: grid; gap: 14px; max-width: 760px; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line, rgba(0,0,0,.12)); border-radius: var(--radius, 16px); background: var(--card, #fff); color: var(--ink, inherit); }
+.hw-conv .conv-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+.hw-conv .conv-field { display: grid; gap: 6px; min-width: 0; }
+.hw-conv .conv-field > span { font-size: .85rem; font-weight: 600; color: var(--muted, #666); }
+.hw-conv .conv-amount, .hw-conv .conv-out { display: flex; align-items: center; height: 54px; padding: 0 14px; border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 12px; background: transparent; color: inherit; font: 700 1.2rem/1 inherit; font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+.hw-conv .conv-out { color: var(--red, inherit); }
+.hw-conv .conv-pick { position: relative; }
+.hw-conv .conv-btn { display: flex; align-items: center; gap: 10px; width: 100%; height: 54px; padding: 0 12px; border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 12px; background: var(--card, #fff); color: inherit; font: 600 1rem inherit; cursor: pointer; text-align: left; }
+.hw-conv .conv-btn:hover, .hw-conv .conv-btn[aria-expanded="true"] { border-color: var(--red, #c00); }
+.hw-conv .conv-btn:focus-visible, .hw-conv .conv-amount:focus-visible { outline: 2px solid var(--red, #c00); outline-offset: 2px; }
+.hw-conv .conv-btn small, .hw-conv .conv-list small { color: var(--muted, #666); font-weight: 500; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.hw-conv .conv-list small { margin-left: auto; max-width: 55%; }
+.hw-conv .conv-chev { margin-left: auto; flex: none; opacity: .6; }
+.hw-conv img { flex: none; width: 24px; height: 24px; border-radius: 50%; }
+.hw-conv .conv-fiat { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--red, #c00); color: #fff; font-weight: 800; font-size: .8rem; }
+.hw-conv .conv-pop { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); padding: 8px; background: var(--card, #fff); border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.18); }
+.hw-conv .conv-search { width: 100%; height: 38px; padding: 0 12px; margin-bottom: 6px; border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.hw-conv .conv-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+.hw-conv .conv-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.hw-conv .conv-list li[hidden] { display: none; }
+.hw-conv .conv-list li:hover, .hw-conv .conv-list li:focus { background: var(--slab-2, rgba(0,0,0,.05)); outline: none; }
+.hw-conv .conv-list li[aria-selected="true"] b { color: var(--red, inherit); }
+.hw-conv .conv-none { margin: 6px 10px; color: var(--muted, #666); font-size: .85rem; }
+.hw-conv .conv-swap { justify-self: center; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line, rgba(0,0,0,.15)); background: var(--card, #fff); color: inherit; cursor: pointer; }
+.hw-conv .conv-swap:focus-visible { outline: 2px solid var(--red, #c00); outline-offset: 2px; }
+.hw-conv .conv-note { margin: 0; font-size: .85rem; color: var(--muted, #666); }
+@media (max-width: 560px) { .hw-conv .conv-row { grid-template-columns: 1fr; } }
