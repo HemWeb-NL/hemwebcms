@@ -122,6 +122,9 @@ function context(req, { page = null, title = '', description = '', noindex = fal
 }
 
 function send(res, ctx, status = 200) {
+  // a block that narrows the page (the shop's category or search, 10 Dec 2026) puts that before the page's title, so
+  // every such address has a title of its own
+  if (ctx.extra && ctx.extra.subtitle && !ctx.edit) ctx.title = `${ctx.extra.subtitle} · ${ctx.title}`;
   const html = ctx.theme.layout(ctx);
   res.status(status).set('Cache-Control', ctx.draft ? 'no-store' : 'no-cache').type('html').send(html);
 }

@@ -488,6 +488,8 @@ module.exports = {
         if (fq) { where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')"); const like = '%' + fq.replace(/[\\%_]/g, (m) => '\\' + m) + '%'; args.push(like, like, like, like); }
         if (fcat) { where.push('lower(category) = lower(?)'); args.push(fcat); }
         const order = CATALOG_SORTS[fsort || d.sort] || 'sort, id';
+        // the category or the search in the page's title (10 Dec 2026)
+        if (ctx.extra && !ctx.edit && (fcat || fq)) { const cat = fcat && cats.find((c) => c.category.toLowerCase() === fcat.toLowerCase()); ctx.extra.subtitle = fcat ? (cat ? cat.category : fcat) : t('Search: {}', fq); }
         const list = db.get().prepare(`SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY ${order} ${lim ? 'LIMIT ' + lim : ''}`).all(...args);
         const bar = d.filters ? (() => {
           const base = (ctx.path || '') + '';

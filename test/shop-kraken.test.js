@@ -90,19 +90,25 @@ test('test mode: choose a coin, underpaid, simulated payment, paid once the cryp
 
 test('Kraken or a market closed: not offered, and checkout says why', async () => {
   const shopper = client(srv.base);
+  // the status is checked in the background: waited for (a slow server takes longer than a fixed pause), and the
+  // stand-in exchange is put back afterwards whatever happens, so the next tests start from an open market
+  const cfgNow = async () => JSON.parse(/id="hw-checkout">([^<]+)</.exec((await shopper.get('/cart')).text)[1]);
   km.st.status = 'maintenance';
-  await shopper.get('/cart'); await sleep(300);
-  const cfg = JSON.parse(/id="hw-checkout">([^<]+)</.exec((await shopper.get('/cart')).text)[1]);
-  assert.ok(!cfg.providers.some((p) => p.id === 'kraken'), 'not offered while Kraken is in maintenance');
-  const co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
-  assert.equal(co.status, 400);
-  km.st.status = 'online';
+  try {
+    const cfg = await until(async () => { const c = await cfgNow(); return c.providers.some((p) => p.id === 'kraken') ? null : c; }, 'crypto no longer offered');
+    assert.ok(!cfg.providers.some((p) => p.id === 'kraken'), 'not offered while Kraken is in maintenance');
+    const co = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken' });
+    assert.equal(co.status, 400);
+  } finally { km.st.status = 'online'; }
+  await until(async () => (await cfgNow()).providers.some((p) => p.id === 'kraken'), 'crypto offered again');
   km.st.pairStatus.XETHZEUR = 'cancel_only';
-  await save({ methods: { 'kraken:eth': { enabled: true } } });
+  try {
+    await save({ methods: { 'kraken:eth': { enabled: true } } });
+    await shopper.get('/cart'); await sleep(600);
+    const co2 = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken:eth' });
+    assert.equal(co2.status, 400, 'no market orders on ETH/EUR now');
+  } finally { delete km.st.pairStatus.XETHZEUR; }
   await shopper.get('/cart'); await sleep(300);
-  const co2 = await shopper.post('/shop-api/checkout', { items: [{ id: mug.id, qty: 1 }], customer, method: 'kraken:eth' });
-  assert.equal(co2.status, 400, 'no market orders on ETH/EUR now');
-  delete km.st.pairStatus.XETHZEUR;
 });
 
 test('live: signed calls, a browser wallet on Ethereum, market sale, SEPA to the withdrawal key, then paid', async () => {

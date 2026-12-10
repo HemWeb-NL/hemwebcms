@@ -214,6 +214,7 @@ test('blocks: opening hours, delivery check with map, the catalog with search, c
   assert.match(t, /Rode wijn/); assert.doesNotMatch(t, /Pils krat<\/a>/); assert.match(t, /1 producten · voor ‘wijn’/);
   t = (await anon().get(path + '?cat=Kratten')).text;
   assert.match(t, /Pils krat/); assert.doesNotMatch(t, /Rode wijn<\/a>/);
+  assert.match(t, /<title>Kratten · Winkel/, 'a category has a title of its own');
   t = (await anon().get(path + '?sort=price_asc')).text;
   assert.ok(t.indexOf('Rode wijn</a>') < t.indexOf('Pils krat</a>'), 'cheapest first');
   t = (await anon().get(path + '?q=%25')).text;
