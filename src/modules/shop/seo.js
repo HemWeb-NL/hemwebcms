@@ -393,14 +393,15 @@ function catalog(ctx, { d, list, cats, fcat, fq, path = [] }) {
     ctx.extra.metaDescription = own || (list.length ? T(lang, '{}: {} products at {}, from {}.', cat.label || cat.category, list.length, st.name, money(min, currency)) : '');
   }
   if (s.structured_data && list.length) {
-    // one address per product (a product with variants once)
+    // one address per card, as the page lists them: a product with variants once, or with colour cards on
+    // (15 Dec 2026) once per colour, with that colour chosen (?colour=; the product page's canonical address stays)
     const seen = new Set(), items = [];
     for (const p of list) {
-      const key = (hasCol('group_key') && p.group_key) || 'id:' + p.id;
+      const key = ((hasCol('group_key') && p.group_key) || 'id:' + p.id) + (p.card_colour ? '\u001f' + String(p.card_colour).toLowerCase() : '');
       if (seen.has(key)) continue;
       seen.add(key);
-      const F = key.startsWith('id:') ? { canonical: p } : family(p);
-      items.push(base + productPath(F.canonical.slug, langRoutes() ? lang : null));
+      const F = !(hasCol('group_key') && p.group_key) ? { canonical: p } : family(p);
+      items.push(base + productPath(F.canonical.slug, langRoutes() ? lang : null) + (p.card_colour ? '?colour=' + encodeURIComponent(p.card_colour) : ''));
       if (items.length >= 50) break;
     }
     head.push(ldJson({ '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: items.map((u, i) => ({ '@type': 'ListItem', position: i + 1, url: u })) }));
@@ -442,13 +443,16 @@ function sitemapUrls(base) {
   const counts = new Map();
   const under = new Map();   // category → the categories it covers (itself and those under it)
   try { for (const n of require('./categories').tree(d).flat) { const names = require('./categories').namesUnder(n.category).map((x) => x.toLowerCase()); for (const x of names) { if (!under.has(x)) under.set(x, new Set()); under.get(x).add(n.category); } } } catch { /* a flat list */ }
+  // a category's products as the shop counts them: with colour cards on (15 Dec 2026) every colour of a product
+  const perColour = (() => { try { return require('./catalog').colourCards(); } catch { return false; } })();
+  const cardKey = (p) => { const g = (hasCol('group_key') && p.group_key) || 'id:' + p.id; const c = perColour && p.group_key ? String(optionsOf(p).Colour || '').trim().toLowerCase() : ''; return c ? g + '\u001f' + c : g; };
   for (const p of rows) {
     const c = String(p.category || '').trim();
     if (!c) continue;
     for (const name of under.get(c.toLowerCase()) || [c]) {
       const k = name.toLowerCase();
       const cur = counts.get(k) || { name, keys: new Set(), lastmod: '' };
-      cur.keys.add((hasCol('group_key') && p.group_key) || 'id:' + p.id);
+      cur.keys.add(cardKey(p));
       const lm = String(p.updated_at || '').slice(0, 10);
       if (lm > cur.lastmod) cur.lastmod = lm;
       counts.set(k, cur);

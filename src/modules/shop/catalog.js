@@ -2,7 +2,8 @@
 // The shop's product cards, the product page and the buy form (10 Dec 2026).
 //
 //   rows(d, { where, args, order, limit })  products for a list: one row per product (a product with variants once,
-//                                           its first variant for sale), with the family's lowest and highest price
+//                                           its first variant for sale), with the family's lowest and highest price;
+//                                           colours: true (15 Dec 2026, shop setting colour_cards) one row per colour
 //   categories(d, where, args)               the categories with the number of products (variants counted once)
 //   card(p, o)                               a product card: photo, name, price ("from" for variants), Buy button
 //   buyForm(fam, o)                          the options (size, colour …), quantity, total and "Add to cart": on the
@@ -18,14 +19,42 @@ const seo = require('./seo');   // photos with their alt text and size (webshop 
 const colours = require('./colours');   // a colour's swatch (15 Dec 2026)
 
 const FAM = "CASE WHEN group_key = '' OR group_key IS NULL THEN 'p' || id ELSE 'g' || group_key END";
-function rows(d, { where = ['active = 1'], args = [], order = 'sort, id', limit = 0, exclude = null } = {}) {
+// (15 Dec 2026) each colour as its own product (shop setting colour_cards): a product's colour (its Colour option, ''
+// for none) and the key of its card: a product with variants once per colour, one without a colour once
+const COLOUR = "(CASE WHEN json_valid(options) THEN trim(COALESCE(json_extract(options, '$.Colour'), '')) ELSE '' END)";
+const CARD = `CASE WHEN group_key = '' OR group_key IS NULL THEN 'p' || id WHEN ${COLOUR} != '' THEN 'g' || group_key || char(31) || lower(${COLOUR}) ELSE 'g' || group_key END`;
+const cardSql = (colours) => (colours ? CARD : FAM);
+// o.colours: one row per colour of a product with two or more colours (card_colour: that colour, its own prices, stock
+// and photo); off, one row per product as before
+function rows(d, { where = ['active = 1'], args = [], order = 'sort, id', limit = 0, exclude = null, colours = false } = {}) {
   const w = [...where]; const a = [...args];
   if (exclude) { w.push(`${FAM} != ?`); a.push(exclude); }
-  return d.prepare(`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY fam ORDER BY CASE WHEN stock = 0 THEN 1 ELSE 0 END, ${order}) fam_rn,
+  const list = d.prepare(`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY fam ORDER BY CASE WHEN stock = 0 THEN 1 ELSE 0 END, ${order}) fam_rn,
       MIN(price_cents) OVER (PARTITION BY fam) fam_min, MAX(price_cents) OVER (PARTITION BY fam) fam_max, COUNT(*) OVER (PARTITION BY fam) fam_n,
-      SUM(CASE WHEN stock IS NULL OR stock > 0 THEN 1 ELSE 0 END) OVER (PARTITION BY fam) fam_avail
-    FROM (SELECT *, ${FAM} fam FROM products WHERE ${w.join(' AND ')})) WHERE fam_rn = 1 ORDER BY ${order}${limit ? ' LIMIT ' + (+limit) : ''}`).all(...a);
+      SUM(CASE WHEN stock IS NULL OR stock > 0 THEN 1 ELSE 0 END) OVER (PARTITION BY fam) fam_avail,
+      FIRST_VALUE(image) OVER (PARTITION BY fam ORDER BY CASE WHEN image IS NULL OR image = '' THEN 1 ELSE 0 END, CASE WHEN stock = 0 THEN 1 ELSE 0 END, sort, id) fam_img
+    FROM (SELECT *, ${cardSql(colours)} fam, ${colours ? COLOUR : "''"} card_colour FROM products WHERE ${w.join(' AND ')})) WHERE fam_rn = 1 ORDER BY ${order}${limit ? ' LIMIT ' + (+limit) : ''}`).all(...a);
+  for (const r of list) { if (!r.image && r.fam_img) r.image = r.fam_img; delete r.fam_img; delete r.fam_rn; }
+  if (colours) {
+    // a product in one colour only is one product: no colour in its name or link
+    const many = manyColours(d, list.filter((r) => r.card_colour).map((r) => r.group_key));
+    for (const r of list) if (r.card_colour && !many.has(r.group_key)) r.card_colour = '';
+  }
+  return list;
 }
+// the products (group keys) of a list that come in two or more colours (counting the variants for sale)
+function manyColours(d, groups) {
+  const out = new Set(), list = [...new Set(groups.filter(Boolean))];
+  for (let i = 0; i < list.length; i += 400) {
+    const part = list.slice(i, i + 400);
+    for (const r of d.prepare(`SELECT group_key, COUNT(DISTINCT lower(${COLOUR})) n FROM products WHERE active = 1 AND ${COLOUR} != '' AND group_key IN (${part.map(() => '?').join(',')}) GROUP BY group_key`).all(...part)) if (r.n > 1) out.add(r.group_key);
+  }
+  return out;
+}
+// the shop setting "Show each colour as its own product" (colour_cards): on unless switched off
+const colourCards = () => { try { return (require('../../core/db').getSetting('shop', {}) || {}).colour_cards !== false; } catch { return true; } };
+// the key of a card: the product, or with colours on the product and its colour (rows() hands it as p.fam)
+const cardKey = (p) => p.fam || famKey(p);
 // the product page's address; on a site in several languages in the page's language (/fr/product/…)
 function productHref(slug, lang) {
   let pre = '';
@@ -33,9 +62,11 @@ function productHref(slug, lang) {
   return `${pre}/product/${slug}`;
 }
 const famKey = (p) => (p.group_key ? 'g' + p.group_key : 'p' + p.id);
-function categories(d, where = ['active = 1'], args = []) {
-  return d.prepare(`SELECT category, COUNT(DISTINCT ${FAM}) n FROM products WHERE ${where.join(' AND ')} AND category != '' GROUP BY lower(category) ORDER BY MIN(sort), category`).all(...args);
+function categories(d, where = ['active = 1'], args = [], { colours = false } = {}) {
+  return d.prepare(`SELECT category, COUNT(DISTINCT ${cardSql(colours)}) n FROM products WHERE ${where.join(' AND ')} AND category != '' GROUP BY lower(category) ORDER BY MIN(sort), category`).all(...args);
 }
+// the address of a card: the product page, with its colour chosen for a colour's card (?colour=Black)
+const cardHref = (p, lang) => productHref(p.slug, lang) + (p.card_colour ? '?colour=' + encodeURIComponent(p.card_colour) : '');
 
 // ------------------------------------------------------------------ the card
 function unitLine(p, h, t) {
@@ -89,26 +120,36 @@ function swatchRow(p, list, { h, t, url }) {
   const now = name ? cur[name] : list[0].value;
   const shown = list.slice(0, SWATCHES), more = list.length - shown.length;
   const sep = url.includes('?') ? '&' : '?';
+  // the colour itself is drawn by the dot inside the button, with its colour in the dot's own style attribute: a theme's
+  // rules for buttons (background, padding, a radius, a height) or a theme still holding a shop.css from before the
+  // swatches cannot turn it into a grey dash (pepecoin.be, 15 Dec 2026); the size and the round shape also in the
+  // button's own style, as the fallback (the shop's stylesheet sets them with !important)
+  const base = 'box-sizing:border-box;width:1.5rem;height:1.5rem;min-width:0;min-height:0;padding:3px;margin:0;border:0;border-radius:50%;background:transparent;line-height:0;vertical-align:middle';
   return `<div class="product__swatches" role="group" aria-label="${h.esc(t('Colours: {}', list.length))}" data-swatches>${shown.map((s) => {
     const label = s.out ? `${s.value} (${t('Sold out')})` : s.value;
-    return `<button type="button" class="swatch${s.hex ? '' : ' is-unknown'}${s.hex && colours.isLight(s.hex) ? ' is-light' : ''}${s.out ? ' is-out' : ''}" data-swatch="${s.id}" data-img="${h.esc(s.image)}" data-href="${h.esc(url + sep + 'colour=' + encodeURIComponent(s.value))}" aria-label="${h.esc(label)}" title="${h.esc(label)}" aria-pressed="${s.value === now}"${s.hex ? ` style="--sw:${s.hex}"` : ''}>${s.hex ? '' : `<span aria-hidden="true">${h.esc(String(s.value).trim().charAt(0).toUpperCase())}</span>`}</button>`;
+    const dot = s.hex ? `background-color:${s.hex}` : 'background-color:#eceef1';
+    return `<button type="button" class="swatch${s.hex ? '' : ' is-unknown'}${s.hex && colours.isLight(s.hex) ? ' is-light' : ''}${s.out ? ' is-out' : ''}" data-swatch="${s.id}" data-img="${h.esc(s.image)}" data-href="${h.esc(url + sep + 'colour=' + encodeURIComponent(s.value))}" aria-label="${h.esc(label)}" title="${h.esc(label)}" aria-pressed="${s.value === now}" style="${base}${s.hex ? `;--sw:${s.hex}` : ''}"><span class="swatch__dot" aria-hidden="true" style="display:grid;place-items:center;width:100%;height:100%;border-radius:50%;${dot}">${s.hex ? '' : `<span>${h.esc(String(s.value).trim().charAt(0).toUpperCase())}</span>`}</span></button>`;
   }).join('')}${more > 0 ? `<a class="swatch-more" href="${h.esc(url)}" aria-label="${h.esc(t('{} more colours', more))}">+${more}</a>` : ''}</div>`;
 }
 
 // o: { h, t, show: ['image', 'summary', 'price', 'button', 'badge', 'category'], buttonText, swatches (this product's,
 // from swatches()), catLabel (its category's name in the page's language) }
-function card(p, { h, t, show = ['image', 'summary', 'price', 'button', 'badge'], buttonText = '', lang = '', swatches: sw = null, catLabel = '' }) {
+// A colour's card (p.card_colour, rows() with colours on): that colour's photo, prices and stock, its name after the
+// product's ("Surfer hoodie – Black", o.colourName: the colour in the page's language), the product page and the Buy
+// button with that colour chosen, no swatches.
+function card(p, { h, t, show = ['image', 'summary', 'price', 'button', 'badge'], buttonText = '', lang = '', swatches: sw = null, catLabel = '', colourName = null }) {
   const on = (k) => show.includes(k);
-  const name = V.baseName(p), url = productHref(p.slug, lang);
+  const colour = p.card_colour || '';
+  const name = V.baseName(p) + (colour ? ' – ' + ((colourName && colourName(colour)) || colour) : ''), url = cardHref(p, lang);
   const out = p.fam_avail !== undefined ? !p.fam_avail : p.stock === 0;
   const from = p.fam_min !== undefined && p.fam_min !== p.fam_max;
   const cents = from ? p.fam_min : p.price_cents;
   const sale = !from && p.compare_cents > p.price_cents;
   const badge = on('badge') ? (out ? `<span class="product__badge is-out">${t('Sold out')}</span>` : sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : '') : '';
   const label = buttonText && buttonText !== 'Add to cart' ? h.esc(buttonText) : t('Buy');
-  return `<article class="card product" data-product="${p.id}">
-      ${on('image') ? `<a href="${h.esc(url)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? seo.img(p.image, seo.alt(p)) : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
-      ${swatchRow(p, sw, { h, t, url })}
+  return `<article class="card product${colour ? ' is-colour' : ''}" data-product="${p.id}"${colour ? ` data-colour="${h.esc(colour)}"` : ''}>
+      ${on('image') ? `<a href="${h.esc(url)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? seo.img(p.image, colour ? name : seo.alt(p)) : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
+      ${colour ? '' : swatchRow(p, sw, { h, t, url })}
       ${on('category') && p.category ? `<p class="product__cat">${h.esc(catLabel || p.category)}</p>` : ''}
       <h3><a href="${h.esc(url)}">${h.esc(name)}</a></h3>
       ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
@@ -177,7 +218,9 @@ function stockLine(v, fam, T) {
 // fam: variants.family(); o: { T, h, mode: 'page' | 'dialog', all: true to choose every option of fam.product
 // (the cart's link to a variant), shopHref, lang }
 let seq = 0;
-function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang = '' }) {
+// o.colourName(value): a colour in the page's language (the chip's text; its value stays)
+function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang = '', colourName = null }) {
+  const show = (o, val) => (o.kind === 'colour' && colourName ? colourName(val) || val : val);
   const uid = `buy${fam.product.id}-${(++seq).toString(36)}`;
   const cur = V.readOptions(fam.product);
   const sel = {};
@@ -199,7 +242,10 @@ function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang =
   const soldOut = (v && v.stock === 0) || (!v && !fam.variants.some((x) => x.stock !== 0));
   const data = {
     v: fam.variants.map((x) => ({ id: x.id, o: V.readOptions(x), p: x.price_cents, c: x.compare_cents > x.price_cents ? x.compare_cents : 0, s: x.stock, img: x.image || '', n: V.lineName(x) })),
-    opts: fam.options.map((o) => ({ name: o.name, kind: o.kind, choose: chooseText(o, T) })),
+    opts: fam.options.map((o) => {
+      const labels = o.kind === 'colour' && colourName ? Object.fromEntries(o.values.map((v) => [v, show(o, v)]).filter(([v, l]) => l !== v)) : {};
+      return { name: o.name, kind: o.kind, choose: chooseText(o, T), ...(Object.keys(labels).length ? { labels } : {}) };
+    }),
     min: fam.min, max: fam.max,
     t: { in: T('In stock'), low: T('Only {} left', '{}'), out: T('Sold out'), none: T('Not available in this combination'), added: T('{} added to your cart', '{}'), cart: T('View cart') },
   };
@@ -207,11 +253,11 @@ function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang =
   const fieldset = (o) => {
     const one = o.values.length === 1;
     return `<fieldset class="buy__opt is-${o.kind}${one ? ' is-one' : ''}" data-opt="${h.esc(o.name)}" data-kind="${o.kind}"${sel[o.name] == null ? ' data-missing' : ''}>
-      <legend>${h.esc(optLabel(o.name, T))}${o.kind === 'size' && !one ? ' <abbr class="buy__req" title="' + h.esc(T('required')) + '" aria-hidden="true">*</abbr>' : ''}<span class="buy__chosen" data-opt-chosen>${sel[o.name] != null ? ': ' + h.esc(sel[o.name]) : ''}</span></legend>
+      <legend>${h.esc(optLabel(o.name, T))}${o.kind === 'size' && !one ? ' <abbr class="buy__req" title="' + h.esc(T('required')) + '" aria-hidden="true">*</abbr>' : ''}<span class="buy__chosen" data-opt-chosen>${sel[o.name] != null ? ': ' + h.esc(show(o, sel[o.name])) : ''}</span></legend>
       <div class="buy__chips">${o.values.map((val) => {
         const a = avail(fam, { ...sel, [o.name]: null }, o.name, val);
         const id = `${uid}-${o.name.replace(/\W+/g, '')}-${o.values.indexOf(val)}`;
-        return `<label class="buy__chip${a !== 'ok' ? ' is-' + a : ''}" for="${id}"><input type="radio" id="${id}" name="${h.esc(uid + '-' + o.name)}" value="${h.esc(val)}" data-opt-input="${h.esc(o.name)}"${sel[o.name] === val ? ' checked' : ''}${a !== 'ok' ? ' disabled' : ''}${o.kind === 'size' && !one ? ' required' : ''}><span>${h.esc(val)}</span>${a === 'out' ? `<span class="sr"> (${T('Sold out')})</span>` : ''}</label>`;
+        return `<label class="buy__chip${a !== 'ok' ? ' is-' + a : ''}" for="${id}"><input type="radio" id="${id}" name="${h.esc(uid + '-' + o.name)}" value="${h.esc(val)}" data-opt-input="${h.esc(o.name)}"${sel[o.name] === val ? ' checked' : ''}${a !== 'ok' ? ' disabled' : ''}${o.kind === 'size' && !one ? ' required' : ''}><span>${h.esc(show(o, val))}</span>${a === 'out' ? `<span class="sr"> (${T('Sold out')})</span>` : ''}</label>`;
       }).join('')}</div>
     </fieldset>`;
   };
@@ -245,14 +291,14 @@ function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang =
 }
 
 // the buy dialog's content (shop.js puts it in its <dialog>): photo, name, the buy form
-function dialogBody(fam, { T, h, lang = '', catLabel = '' }) {
+function dialogBody(fam, { T, h, lang = '', catLabel = '', colourName = null }) {
   const img = fam.product.image || fam.images[0] || '';
   return `<div class="buy-dlg" data-buy-dlg>
   <div class="buy-dlg__img" data-buy-img>${img ? `<img src="${h.esc(img)}" alt="" width="480" height="480" decoding="async">` : '<span class="product__ph"></span>'}</div>
   <div class="buy-dlg__body">
     ${fam.product.category ? `<p class="buy-dlg__cat">${h.esc(catLabel || fam.product.category)}</p>` : ''}
     <h2 class="buy-dlg__title" id="buy-dlg-title">${h.esc(fam.base)}</h2>
-    ${buyForm(fam, { T, h, mode: 'dialog', lang })}
+    ${buyForm(fam, { T, h, mode: 'dialog', lang, colourName })}
   </div>
 </div>`;
 }
@@ -264,7 +310,7 @@ const mainImg = (src, altText) => seo.img(src, altText, { eager: true, attrs: (s
 // o: { p, fam, T, h, cats, related, shop: { href, filters }, all, lang, alt (the main photo's alt text, ./seo.js),
 // tree (categories.tree(): the menu with parents and children), path (the product's category from the top: Clothing ›
 // Hoodies), swatches (the related products' colours) }
-function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/', filters: false }, all = false, lang = '', alt = '', tree = null, path = null, swatches: sw = null }) {
+function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/', filters: false }, all = false, lang = '', alt = '', tree = null, path = null, swatches: sw = null, colourName = null }) {
   const catHref = (c) => (shop.filters ? `${shop.href}?cat=${encodeURIComponent(c)}#products` : shop.href);
   const curCat = String(p.category || '').toLowerCase();
   const imgs = fam.images.length ? fam.images : [];
@@ -297,16 +343,16 @@ function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/'
       ${p.brand ? `<p class="product__brand">${h.esc(p.brand)}</p>` : ''}
       ${p.summary ? `<p class="lead">${h.esc(p.summary)}</p>` : ''}
       ${sale ? `<p class="price-save">${T('You save {}', h.money(p.compare_cents - p.price_cents))}</p>` : ''}
-      ${buyForm(fam, { T, h, mode: 'page', all, shopHref: shop.href, lang })}
+      ${buyForm(fam, { T, h, mode: 'page', all, shopHref: shop.href, lang, colourName })}
       ${p.description ? `<div class="pd-desc"><h2 class="pd-h">${T('Description')}</h2><div class="prose">${p.description}</div></div>` : ''}
       <p class="pd-back"><a class="btn btn-ghost-dark btn-sm" href="${h.esc(shop.href)}">${icon('arrow-left')}<span>${T('Back to the shop')}</span></a></p>
     </div>
   </div>
   ${related.length ? `<section class="pd-related" aria-labelledby="pd-related-h">
     <div class="shop-group__head"><h2 id="pd-related-h">${relHead}</h2>${p.category && shop.filters ? `<a href="${h.esc(catHref(p.category))}">${T('View all')}${icon('arrow-right')}</a>` : ''}</div>
-    ${h.collection(related.map((r) => card(r, { h, t: T, show: ['image', 'price', 'button', 'badge'], lang, swatches: sw && sw.get(famKey(r)) })), { cols: 4, mobile: 'scroll', label: relHead, t: T })}
+    ${h.collection(related.map((r) => card(r, { h, t: T, show: ['image', 'price', 'button', 'badge'], lang, swatches: sw && sw.get(famKey(r)), colourName })), { cols: 4, mobile: 'scroll', label: relHead, t: T })}
   </section>` : ''}
 </div></section>`;
 }
 
-module.exports = { productHref, rows, categories, famKey, card, unitLine, buyForm, dialogBody, productPage, avail, match, FAM, swatches, swatchRow, catNav, catCrumbs, SWATCHES };
+module.exports = { colourCards, productHref, cardHref, cardKey, cardSql, COLOUR, CARD, manyColours, rows, categories, famKey, card, unitLine, buyForm, dialogBody, productPage, avail, match, FAM, swatches, swatchRow, catNav, catCrumbs, SWATCHES };

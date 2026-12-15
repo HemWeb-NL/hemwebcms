@@ -1,6 +1,7 @@
 'use strict';
 // In a real browser (Playwright, when it is installed; skipped otherwise), 15 Dec 2026: a seeded shop's category menu
-// with its children on a desktop and on a 390px phone, a card's colour swatches switching the photo and the card's
+// with its children on a desktop and on a 390px phone, a card per colour (colour cards, the Buy dialog on that colour),
+// with colour cards off a card's colour swatches (robust against a theme's button rules) switching the photo and the card's
 // link, a product translated into Dutch by (a stand-in for) Claude, and prices following the rate live: fetched again
 // (HWPrices.refresh) and pushed by the site with the 'hw:rate' event (preventDefault: the shop paints them).
 // Screenshots go to HEMWEB_SHOTS (default: <tmp>/hemweb-shop-catalog-shots).
@@ -94,7 +95,8 @@ test('the category menu with its children: desktop and a 390px phone', { skip: !
     await clothing.locator('summary').click();
     const panel = clothing.locator('.shop-cat__panel');
     assert.equal(await panel.isVisible(), true);
-    assert.deepEqual((await panel.locator('a').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['All Clothing 3', 'Hoodies 1', 'T-shirts 1', 'Hats & caps 1']);
+    // every colour of the hoodie counts as a product of its own (colour cards, on by default)
+    assert.deepEqual((await panel.locator('a').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()), ['All Clothing 6', 'Hoodies 4', 'T-shirts 1', 'Hats & caps 1']);
     const box = await panel.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= w + 1, `${name}: the panel fits the screen (${JSON.stringify(box)})`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${name}: no sideways scrolling`);
@@ -115,7 +117,34 @@ test('the category menu with its children: desktop and a 390px phone', { skip: !
   }
 });
 
+test('each colour its own product: a card per colour with its photo, name and link; Buy opens on that colour (desktop, 390px)', { skip: !pw && 'Playwright is not installed' }, async () => {
+  for (const [w, h, name] of [[1280, 900, 'desktop'], [390, 844, 'mobile']]) {
+    const page = await open(shopPath, { width: w, height: h });
+    const cards = page.locator('article.product.is-colour');
+    assert.equal(await cards.count(), 4, 'four colours, four cards');
+    const info = await cards.evaluateAll((as) => as.map((a) => ({ title: a.querySelector('h3').textContent.trim(), href: a.querySelector('h3 a').getAttribute('href'), img: a.querySelector('.product__img img').getAttribute('src'), swatches: a.querySelectorAll('[data-swatch]').length })));
+    assert.deepEqual(info.map((x) => x.title), ['Frog hoodie – Black', 'Frog hoodie – White', 'Frog hoodie – Navy', 'Frog hoodie – Green']);
+    assert.deepEqual(info.map((x) => x.img.replace(/^.*\//, '')), ['black.png', 'white.png', 'navy.png', 'green.png'], 'each its own photo');
+    assert.ok(info.every((x, i) => x.href.endsWith('?colour=' + ['Black', 'White', 'Navy', 'Green'][i])), 'each its own link');
+    assert.ok(info.every((x) => x.swatches === 0), 'no swatches on a colour’s card');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${name}: no sideways scrolling`);
+    await cards.nth(2).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOTS, `colour-cards-${name}.png`), fullPage: false });
+    // Buy on the navy card: the dialog with navy chosen and its photo, the size still to choose
+    await cards.nth(2).locator('.product__buy').click();
+    await page.locator('.buy-dialog [data-buy-form]').waitFor();
+    assert.equal(await page.locator('.buy-dialog input[data-opt-input="Colour"][value="Navy"]').isChecked(), true);
+    assert.equal(await page.locator('.buy-dialog input[data-opt-input="Size"]:checked').count(), 0, 'the size still to choose');
+    assert.equal(await page.locator('.buy-dialog [data-buy-add]').isDisabled(), true);
+    assert.match(await page.locator('.buy-dialog [data-buy-img] img').getAttribute('src'), /navy\.png$/);
+    await page.screenshot({ path: path.join(SHOTS, `colour-cards-buy-navy-${name}.png`), fullPage: false });
+    await page.context().close();
+  }
+});
+
 test('colour swatches on a card switch its photo (hover, focus) and choose the colour (click: links and Buy button)', { skip: !pw && 'Playwright is not installed' }, async () => {
+  // "Show each colour as its own product" off: one card per product with its colours as swatches
+  await admin.put('/admin/api/shop/settings', { colour_cards: false });
   const page = await open(shopPath);
   const card = page.locator('article.product', { hasText: 'Frog hoodie' });
   const img = card.locator('.product__img img');
@@ -143,6 +172,27 @@ test('colour swatches on a card switch its photo (hover, focus) and choose the c
   assert.equal(await page.locator('.buy-dialog input[data-opt-input="Colour"][value="Navy"]').isChecked(), true);
   await page.screenshot({ path: path.join(SHOTS, 'buy-dialog-navy.png') });
   await page.context().close();
+  await admin.put('/admin/api/shop/settings', { colour_cards: true });
+});
+
+test('swatches keep their colour under a theme’s own button rules and without the shop’s stylesheet', { skip: !pw && 'Playwright is not installed' }, async () => {
+  await admin.put('/admin/api/shop/settings', { colour_cards: false });
+  try {
+    const page = await open(shopPath);
+    const dots = async () => page.locator('article.product [data-swatch]').evaluateAll((bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), getComputedStyle(b.querySelector('.swatch__dot')).backgroundColor]; }));
+    const want = [[24, 24, 'rgb(17, 17, 17)'], [24, 24, 'rgb(255, 255, 255)'], [24, 24, 'rgb(28, 37, 65)'], [24, 24, 'rgb(46, 139, 87)']];
+    assert.deepEqual(await dots(), want);
+    // a theme's rules for buttons (pepecoin.be: the swatches came out as grey dashes)
+    await page.addStyleTag({ content: 'button { background: #9ca3af; height: 6px; padding: 8px 20px; border-radius: 0; min-width: 80px; border: 1px solid #666; } .card button, .product button { background: #888; height: 6px; }' });
+    assert.deepEqual(await dots(), want, 'round dots in their colours');
+    // a site still holding a shop.css from before the swatches: the button's and the dot's own style attributes
+    await page.evaluate(() => document.querySelectorAll('link[rel=stylesheet]').forEach((l) => { if (/\/shop\.css/.test(l.href)) l.remove(); }));
+    const bare = await dots();
+    assert.deepEqual(bare.map((x) => x[2]), want.map((x) => x[2]), 'still in their colours');
+    assert.ok(bare.every(([w2, h2]) => w2 === h2 && w2 >= 20), 'still round, not dashes: ' + JSON.stringify(bare));
+    await page.locator('article.product:has([data-swatch])').screenshot({ path: path.join(SHOTS, 'swatches-hostile-theme.png') });
+    await page.context().close();
+  } finally { await admin.put('/admin/api/shop/settings', { colour_cards: true }); }
 });
 
 test('a translated product in Dutch, the original in English', { skip: !pw && 'Playwright is not installed' }, async () => {

@@ -555,18 +555,27 @@ html.buy-open { overflow: hidden; }
   .shop-cat__panel a { padding: .7rem .8rem; }
 }
 
-/* ---------- colour swatches on product cards (15 Dec 2026) ---------- */
+/* ---------- colour swatches on product cards (15 Dec 2026) ----------
+   Only with "Show each colour as its own product" off. The colour is the dot inside the button, with its colour in the
+   dot's own style attribute; the button's size and round shape are in its style attribute too (the fallback while a
+   site still has an older copy of this file). The rules below start at .product__swatches (more specific than a theme's
+   `button`, `.card button` or `.product button`) and set what draws the swatch with !important, so a theme's rules for
+   buttons (background, padding, border, radius, height, min-width) cannot turn a swatch into a grey dash. */
 .product__swatches { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin: .55rem 0 .1rem; }
-.swatch { --sw: #d1d5db; position: relative; width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; border: 0; background: var(--sw); cursor: pointer;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 2px var(--card, #fff); transition: box-shadow .12s ease, transform .12s ease; display: inline-grid; place-items: center; }
-.swatch.is-light { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .28), 0 0 0 2px var(--card, #fff); }
-.swatch:hover { transform: scale(1.08); }
-.swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), 0 0 0 2px var(--card, #fff), 0 0 0 4px var(--ink, #111); }
-.swatch:focus-visible { outline: 2px solid var(--red); outline-offset: 4px; }
-.swatch.is-unknown { background: repeating-linear-gradient(45deg, #e5e7eb 0 4px, #f3f4f6 4px 8px); }
-.swatch span { font-size: .62rem; font-weight: 700; color: #374151; }
-.swatch.is-out::after { content: ''; position: absolute; left: 50%; top: 8%; bottom: 8%; width: 1.5px; background: rgba(0, 0, 0, .55); transform: rotate(45deg); }
-.swatch-more { font-size: .8rem; font-weight: 700; color: var(--muted); text-decoration: none; padding: 0 .2rem; }
-.swatch-more:hover { color: var(--ink); }
-@media (pointer: coarse) { .swatch { width: 1.75rem; height: 1.75rem; } .product__swatches { gap: .45rem; } }
+.product__swatches > .swatch { --sw-size: 1.5rem; position: relative; flex: none; display: inline-grid !important; place-items: center; box-sizing: border-box !important;
+  width: var(--sw-size) !important; height: var(--sw-size) !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; margin: 0 !important; padding: 3px !important;
+  border: 0 !important; border-radius: 50% !important; background: transparent !important; color: inherit; font: inherit; line-height: 0 !important; text-indent: 0; letter-spacing: 0;
+  cursor: pointer; box-shadow: none; transition: box-shadow .12s ease, transform .12s ease; -webkit-appearance: none; appearance: none; }
+.product__swatches > .swatch > .swatch__dot { display: grid !important; place-items: center; width: 100% !important; height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important;
+  border-radius: 50% !important; background-color: var(--sw, #d1d5db); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .16), 0 0 0 1px rgba(128, 128, 128, .4); pointer-events: none; }
+.product__swatches > .swatch.is-light > .swatch__dot { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .32), 0 0 0 1px rgba(128, 128, 128, .4); }
+.product__swatches > .swatch:hover { transform: scale(1.08); }
+.product__swatches > .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink, #111) !important; }
+.product__swatches > .swatch:focus-visible { outline: 2px solid var(--red, #c8102e); outline-offset: 2px; }
+.product__swatches > .swatch.is-unknown > .swatch__dot { background: repeating-linear-gradient(45deg, #e5e7eb 0 4px, #f3f4f6 4px 8px) !important; }
+.product__swatches > .swatch .swatch__dot > span { font-size: .62rem; font-weight: 700; line-height: 1; color: #374151; }
+.product__swatches > .swatch.is-out::after { content: ''; position: absolute; left: 50%; top: 12%; bottom: 12%; width: 1.5px; background: rgba(0, 0, 0, .6); transform: rotate(45deg); pointer-events: none; }
+.product__swatches > .swatch-more { font-size: .8rem; font-weight: 700; color: var(--muted); text-decoration: none; padding: 0 .2rem; }
+.product__swatches > .swatch-more:hover { color: var(--ink); }
+@media (pointer: coarse) { .product__swatches > .swatch { --sw-size: 1.75rem; } .product__swatches { gap: .45rem; } }
 .product__img img { transition: opacity .15s ease; }

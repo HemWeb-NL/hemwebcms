@@ -58,7 +58,17 @@ after(() => srv && srv.stop());
 const svgsHidden = (html) => (html.match(/<svg class="i"[^>]*>/g) || []).every((s) => /aria-hidden="true"/.test(s));
 
 test('a product with variants is one card with a Buy button (icon, dialog) and its lowest price', async () => {
+  // each colour as its own product (on by default, 15 Dec 2026): a card per colour, its Buy button on that colour
+  const on = (await client(srv.base).get(shopPath)).text;
+  const colourCards = (on.match(/<article class="card product is-colour"[\s\S]*?<\/article>/g) || []).filter((c) => /Pepe hoodie/.test(c));
+  assert.deepEqual(colourCards.map((c) => /<h3><a href="[^"]+">([^<]+)<\/a><\/h3>/.exec(c)[1]), ['Pepe hoodie – Black', 'Pepe hoodie – White']);
+  assert.match(colourCards[0], /<span class="price-from">from<\/span> <strong class="price" data-cents="3995">/);
+  assert.match(colourCards[1], new RegExp(`data-buy="${hoodie[6].id}"`), 'White / M: the first white one for sale');
+  assert.match(on, /cat=Hoodies#products">Hoodies <small>3<\/small>/, 'two colours and the other hoodie');
+  // off: one card per product, as before
+  await admin.put('/admin/api/shop/settings', { colour_cards: false });
   const html = (await client(srv.base).get(shopPath)).text;
+  await admin.put('/admin/api/shop/settings', { colour_cards: true });
   const cards = html.match(/<article class="card product"[\s\S]*?<\/article>/g) || [];
   const mine = cards.filter((c) => /Pepe hoodie/.test(c));
   assert.equal(mine.length, 1, 'the twelve variants are one card');
@@ -131,7 +141,7 @@ test('the product page: breadcrumb, categories, gallery, buy form, description, 
   const cats = /<nav class="shop-cats pd-cats" aria-label="Categories">([\s\S]*?)<\/nav>/.exec(html);
   assert.ok(cats, 'the categories');
   assert.match(cats[1], /<a href="\/store#products"><svg[\s\S]*?<span>All products<\/span> <small>\d+<\/small><\/a>/);
-  assert.match(cats[1], /<a href="\/store\?cat=Hoodies#products" aria-current="true">Hoodies <small>2<\/small><\/a>/);
+  assert.match(cats[1], /<a href="\/store\?cat=Hoodies#products" aria-current="true">Hoodies <small>3<\/small><\/a>/, 'as the shop counts: each colour');
   assert.match(cats[1], /<a href="\/store\?cat=Caps#products">Caps <small>1<\/small><\/a>/);
   // the photos of every variant, as buttons
   const thumbs = [...html.matchAll(/data-gallery-thumb="([^"]+)" aria-label="Photo (\d) of (\d)" aria-pressed="(true|false)"/g)];

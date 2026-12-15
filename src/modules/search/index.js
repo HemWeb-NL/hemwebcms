@@ -116,7 +116,8 @@ function search(q, { lang = i18n.defaultLang(), kinds = null, limit = 10, offset
 function item(r, res) {
   const d = r.doc;
   const sn = engine.snippet(d, res.tokens, res.terms);
-  return { url: d.url, title: d.title, tm: engine.marks(d.title, res.tokens, res.terms), s: sn.text, sm: sn.marks, kind: d.kind, image: d.image || '', meta: d.meta || '', ...(d.external ? { ext: 1 } : {}) };
+  const at = engine.alt(d, res.tokens);   // a product's colour named in the query: that colour (15 Dec 2026)
+  return { url: at.url, title: d.title, tm: engine.marks(d.title, res.tokens, res.terms), s: sn.text, sm: sn.marks, kind: d.kind, image: at.image, meta: d.meta || '', ...(d.external ? { ext: 1 } : {}) };
 }
 
 /** The public API: search.query(q, { lang, kinds, limit, offset }). */

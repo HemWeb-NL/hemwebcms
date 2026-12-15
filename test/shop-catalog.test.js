@@ -91,18 +91,19 @@ test('the tree: parents with their children in the menu, a parent shows its chil
   assert.equal((await admin.post('/admin/api/shop/categories', { name: 'hoodies' })).status, 409, 'names are unique in any case');
   const list = await cats();
   assert.deepEqual(list.filter((c) => c.parent === 'Clothing').map((c) => [c.name, c.depth]), [['Hoodies', 1], ['T-shirts', 1]]);
-  assert.equal(list.find((c) => c.name === 'Clothing').total, 2, 'the hoodie (its six variants once) and the tee');
+  assert.equal(list.find((c) => c.name === 'Clothing').total, 2, 'in the admin: the hoodie (its six variants once) and the tee');
 
+  // the shop counts as it shows: every colour of the hoodie is a product of its own (colour cards, on by default)
   let html = (await anon().get(shopPath)).text;
   const nav = /<nav class="shop-cats shop-cats--tree"[\s\S]*?<\/nav>/.exec(html)[0];
-  assert.match(nav, /<details class="shop-cat" data-shop-cat><summary><span>Clothing<\/span> <small>2<\/small>/);
-  assert.match(nav, /<div class="shop-cat__panel"><a href="[^"]*cat=Clothing#products">All Clothing <small>2<\/small><\/a><a href="[^"]*cat=Hoodies#products">Hoodies <small>1<\/small><\/a><a href="[^"]*cat=T-shirts#products">T-shirts <small>1<\/small><\/a><\/div><\/details>/);
+  assert.match(nav, /<details class="shop-cat" data-shop-cat><summary><span>Clothing<\/span> <small>4<\/small>/);
+  assert.match(nav, /<div class="shop-cat__panel"><a href="[^"]*cat=Clothing#products">All Clothing <small>4<\/small><\/a><a href="[^"]*cat=Hoodies#products">Hoodies <small>3<\/small><\/a><a href="[^"]*cat=T-shirts#products">T-shirts <small>1<\/small><\/a><\/div><\/details>/);
   assert.match(nav, /cat=Mugs#products">Mugs <small>1<\/small><\/a>/, 'a category without children stays a link');
 
   // the parent's page: the products of its children, its children as a row, the canonical address
   html = (await anon().get(shopPath + '?cat=Clothing')).text;
   const names = (html.match(/<h3><a href="[^"]+">([^<]+)<\/a><\/h3>/g) || []).map((x) => />([^<]+)<\/a>/.exec(x)[1]);
-  assert.deepEqual(names.sort(), ['Frog hoodie', 'Frog tee']);
+  assert.deepEqual(names.sort(), ['Frog hoodie – Black', 'Frog hoodie – Navy', 'Frog hoodie – White', 'Frog tee']);
   assert.match(html, /<nav class="shop-subcats" aria-label="Clothing"><a href="[^"]*cat=Clothing#products" aria-current="true">All Clothing/);
   assert.match(html, /<link rel="canonical" href="[^"]*\/store\?cat=Clothing"/);
   // a child: Shop › Clothing › Hoodies on the page and in the structured data
@@ -127,7 +128,7 @@ test('the tree: parents with their children in the menu, a parent shows its chil
   const p2d = (await admin.get('/admin/api/pages/' + p2.id)).json.page;
   await admin.put(`/admin/api/pages/${p2.id}/draft`, { rev: p2d.draft_rev, blocks: [{ type: 'products', data: { title: 'Clothes', source: 'category', category: 'Clothing' } }] });
   await admin.post(`/admin/api/pages/${p2.id}/publish`);
-  assert.equal(((await anon().get(p2.path)).text.match(/<article class="card product"/g) || []).length, 2);
+  assert.equal(((await anon().get(p2.path)).text.match(/<article class="card product/g) || []).length, 4, 'three colours of the hoodie and the tee');
 });
 
 test('the tree in the admin: rename (the products follow), order, remove (products go up), the menu in the site language', async () => {
@@ -179,6 +180,8 @@ test('sorting products into the tree: empty and old flat categories move, a cate
 });
 
 test('colour swatches on the cards: a photo and a link per colour, the supplier’s code, sold out marked; ?colour= on the page', async () => {
+  // with "Show each colour as its own product" off: one card per product, with its colours as swatches
+  assert.equal((await admin.put('/admin/api/shop/settings', { colour_cards: false })).json.settings.colour_cards, false);
   const html = (await anon().get(shopPath)).text;
   const card = (html.match(/<article class="card product"[\s\S]*?<\/article>/g) || []).find((x) => /Frog hoodie/.test(x));
   const row = /<div class="product__swatches" role="group" aria-label="Colours: 3" data-swatches>([\s\S]*?)<\/div>/.exec(card);
@@ -186,6 +189,10 @@ test('colour swatches on the cards: a photo and a link per colour, the supplier�
   const sw = row[1].match(/<button[^>]*>/g);
   assert.equal(sw.length, 3);
   assert.match(sw[0], /data-img="\/img\/hoodie-black.png"/); assert.match(sw[0], /aria-pressed="true"/); assert.match(sw[0], /--sw:#111111/); assert.match(sw[0], /aria-label="Black"/);
+  // the colour on the dot inside the button, in its own style attribute, and the button's size and shape in its own:
+  // a theme's button rules (or an old copy of shop.css) cannot flatten it into a grey dash (pepecoin.be, 15 Dec 2026)
+  assert.match(row[1], /<span class="swatch__dot" aria-hidden="true" style="[^"]*background-color:#111111">/);
+  assert.match(sw[0], /style="[^"]*width:1\.5rem;height:1\.5rem;[^"]*border-radius:50%/);
   assert.match(sw[0], /data-href="\/product\/[^"?]+\?colour=Black"/);
   assert.match(sw[1], /is-light/); assert.match(sw[1], /is-out/); assert.match(sw[1], /aria-label="White \(Sold out\)"/);
   assert.match(sw[2], /--sw:#20304f/, "Navy in the supplier's own colour");
@@ -201,6 +208,7 @@ test('colour swatches on the cards: a photo and a link per colour, the supplier�
   const rc = (h2.match(/<article class="card product"[\s\S]*?<\/article>/g) || []).find((x) => /Rainbow tee/.test(x));
   assert.equal((rc.match(/data-swatch="/g) || []).length, 8);
   assert.match(rc, /<a class="swatch-more" href="\/product\/[^"]+" aria-label="2 more colours">\+2<\/a>/);
+  assert.equal((await admin.put('/admin/api/shop/settings', { colour_cards: true })).json.settings.colour_cards, true);
 });
 
 test('translations: off and without a key nothing is sent; with a key Claude translates, HTML kept, the shop shows it in the language', async () => {

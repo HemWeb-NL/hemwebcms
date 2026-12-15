@@ -375,6 +375,19 @@ function localizeFamily(fam, lang) {
   return { ...fam, variants: vs, product, base: product && product._lang ? V().baseName(product) : fam.base };
 }
 
+// a colour (a Colour option's value, "Black") in `lang`: with "Translate colour names too" on, the shop's own words for
+// the common colours (i18n-shop-catalog.*.json, "Black (colour)"); else, and for a colour it has no word for, as it is
+// (15 Dec 2026: the colour cards and the buy form's colour chips)
+function colourName(value, lang) {
+  const v = String(value == null ? '' : value);
+  if (!v || !lang || !settings().colours) return v;
+  const key = `${v} (colour)`;
+  let x = key;
+  try { x = require('../../core/ui-i18n').t(lang, key); } catch { /* no texts */ }
+  if (x === key) { const k2 = `${v.charAt(0).toUpperCase()}${v.slice(1).toLowerCase()} (colour)`; try { x = require('../../core/ui-i18n').t(lang, k2); if (x === k2) x = key; } catch { /* no texts */ } }
+  return x === key ? v : x;
+}
+
 // ------------------------------------------------------------------ admin
 function productView(id) {
   const p = d().prepare('SELECT * FROM products WHERE id = ?').get(+id);
@@ -495,4 +508,4 @@ function extend(mod) {
 }
 
 module.exports = { extend, MIGRATION, FIELDS, DEFAULT_MODEL, settings, saveSettings, publicSettings, active, keyInfo, modelOf, targets, sourceLang, work, run, kick, status,
-  translateTexts, systemPrompt, parseAnswer, keepWords, localize, localizeFamily, one, productView, saveManual, setClient, hasTable, _state: state };
+  translateTexts, systemPrompt, parseAnswer, keepWords, localize, localizeFamily, one, colourName, productView, saveManual, setClient, hasTable, _state: state };

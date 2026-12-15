@@ -57,6 +57,9 @@ const DEFAULTS = {
   volume_discounts: [], discount_categories: '', discount_label: '',
   // prices in other currencies for visitors (./payments/fx-rates.js): off by default; display only, orders stay in `currency`
   display_currency: { enabled: false, fiat: fx.MAJORS.slice(), crypto: false },
+  // every colour of a product as a product of its own in the shop's lists (cards, counts, sorting; 15 Dec 2026): on;
+  // off, one card per product with colour swatches
+  colour_cards: true,
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
 // checks other modules add to the checkout before an order is made (dropshipping: can the supplier ship to this address?):
@@ -516,18 +519,23 @@ module.exports = {
         // search, category and sorting chosen by the visitor (?q=…&cat=…&sort=…), not while editing
         const q = d.filters && !ctx.edit && ctx.req && ctx.req.query ? ctx.req.query : {};
         const fq = String(q.q || '').trim().slice(0, 60), fcat = String(q.cat || '').trim().slice(0, 80), fsort = CATALOG_SORTS[q.sort] && q.sort !== 'manual' ? String(q.sort) : '';
-        // a product with variants counts once (10 Dec 2026)
-        const ct = d.filters ? CT.tree(db.get(), { where, args, lang: ctx.lang }) : null;
+        // a product with variants counts once (10 Dec 2026); with colour cards on (15 Dec 2026) once per colour
+        const perColour = settings().colour_cards !== false;
+        const ct = d.filters ? CT.tree(db.get(), { where, args, lang: ctx.lang, colours: perColour }) : null;
         const cats = ct ? ct.flat : [];
-        if (fq) { where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')"); const like = '%' + fq.replace(/[\\%_]/g, (m) => '\\' + m) + '%'; args.push(like, like, like, like); }
+        // every word somewhere in the name, summary, brand, category or options (15 Dec 2026: "black hoodie" finds the
+        // black hoodie's card, its colour being an option)
+        if (fq) for (const word of fq.split(/\s+/).filter(Boolean).slice(0, 6)) { where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR options LIKE ? ESCAPE '\\')"); const like = '%' + word.replace(/[\\%_]/g, (m) => '\\' + m) + '%'; args.push(like, like, like, like, like); }
         if (fcat) { const f = CT.filterSql(fcat); where.push(f.sql); args.push(...f.args); }
         const order = CATALOG_SORTS[fsort || d.sort] || 'sort, id';
         // the category or the search in the page's title (10 Dec 2026)
         if (ctx.extra && !ctx.edit && (fcat || fq)) { const cat = fcat && cats.find((c) => c.category.toLowerCase() === fcat.toLowerCase()); ctx.extra.subtitle = fcat ? (cat ? cat.label : fcat) : t('Search: {}', fq); }
         // one card per product: a product with variants once, with its lowest price (catalog.rows), its texts in the
-        // page's language (./translate.js) and its colours (swatches)
-        const list = TR.localize(catalog.rows(db.get(), { where, args, order, limit: lim }), ctx.lang);
-        const sw = catalog.swatches(db.get(), list);
+        // page's language (./translate.js) and its colours (swatches); with colour cards on one card per colour, each
+        // with that colour's photo and prices (no swatches)
+        const list = TR.localize(catalog.rows(db.get(), { where, args, order, limit: lim, colours: perColour }), ctx.lang);
+        const sw = perColour ? new Map() : catalog.swatches(db.get(), list);
+        const colourName = (v) => TR.colourName(v, ctx.lang);
         const catPath = fcat && ct && ct.find(fcat) ? CT.pathOf(ct.find(fcat).category, { lang: ctx.lang }) : [];
         seo.catalog(ctx, { d, list, cats, fcat, fq, path: catPath });   // the shop page: canonical per category, noindex for search, ItemList (./seo.js)
         const bar = d.filters ? (() => {
@@ -546,7 +554,7 @@ module.exports = {
         })() : '';
         const show = Array.isArray(d.show) ? d.show : ['image', 'summary', 'price', 'button', 'badge'];
         // the card with its Buy button, which opens the buy dialog (catalog.card, shop.js)
-        const card = (p) => catalog.card(p, { h, t, show, buttonText: d.button_text, lang: ctx.lang, swatches: sw.get(catalog.famKey(p)), catLabel: show.includes('category') && p.category ? CT.label(p.category, ctx.lang) : '' });
+        const card = (p) => catalog.card(p, { h, t, show, buttonText: d.button_text, lang: ctx.lang, swatches: sw.get(catalog.famKey(p)), catLabel: show.includes('category') && p.category ? CT.label(p.category, ctx.lang) : '', colourName });
         const cards = list.map(card);
         // (10 Dec 2026) every category under its own heading with its first products and a link to all of them, until the
         // visitor searches or chooses a category
@@ -742,7 +750,7 @@ module.exports = {
         const cur = settings(), b = req.body || {};
         let next_ = { ...cur };
         if (b.mode !== undefined) next_.mode = b.mode === 'live' ? 'live' : 'test';
-        for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout', 'methods_split', 'storefront']) if (b[k] !== undefined) next_[k] = !!b[k];
+        for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout', 'methods_split', 'storefront', 'colour_cards']) if (b[k] !== undefined) next_[k] = !!b[k];
         for (const k of ['shipping_cents', 'free_shipping_from_cents']) if (b[k] !== undefined) next_[k] = Math.max(0, Math.round(+b[k] || 0));
         for (const k of ['order_prefix', 'locale', 'description', 'terms_url', 'pickup_label']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 120);
         for (const k of ['pickup_address', 'pickup_note']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 500);
@@ -1693,23 +1701,28 @@ module.exports = {
       p = TR.one(p, lang);
       const fam = TR.localizeFamily(V.family(d(), p), lang);
       const shop = pages.shopPage(lang);
-      const tree = CT.tree(d(), { lang });
+      // with colour cards on (15 Dec 2026) the menu counts and the related products are per colour, as in the shop
+      const perColour = settings().colour_cards !== false;
+      const tree = CT.tree(d(), { lang, colours: perColour });
       const cats = tree.flat;
       const fk = catalog.famKey(p);
-      // more from its category, then from the categories beside it (the same parent), then the rest
+      // more from its category, then from the categories beside it (the same parent), then the rest; never this
+      // product itself (none of its colours)
       const near = p.category ? CT.filterSql(p.category) : null;
-      let related = near ? catalog.rows(d(), { where: ['active = 1', near.sql], args: near.args, limit: 8, exclude: fk }) : [];
+      const more = (o) => catalog.rows(d(), { ...o, exclude: fk, colours: perColour });
+      let related = near ? more({ where: ['active = 1', near.sql], args: near.args, limit: 8 }) : [];
       const path = p.category ? CT.pathOf(p.category, { lang }) : [];
       if (related.length < 4 && path.length > 1) {
-        const up = CT.filterSql(path[path.length - 2].category), seen = new Set(related.map(catalog.famKey));
-        related = related.concat(catalog.rows(d(), { where: ['active = 1', up.sql], args: up.args, limit: 8, exclude: fk }).filter((r) => !seen.has(catalog.famKey(r))).slice(0, 8 - related.length));
+        const up = CT.filterSql(path[path.length - 2].category), seen = new Set(related.map(catalog.cardKey));
+        related = related.concat(more({ where: ['active = 1', up.sql], args: up.args, limit: 8 }).filter((r) => !seen.has(catalog.cardKey(r))).slice(0, 8 - related.length));
       }
-      if (related.length < 4) { const seen = new Set(related.map(catalog.famKey)); related = related.concat(catalog.rows(d(), { where: ['active = 1'], order: 'featured DESC, sort, id', limit: 16, exclude: fk }).filter((r) => !seen.has(catalog.famKey(r))).slice(0, 8 - related.length)); }
+      if (related.length < 4) { const seen = new Set(related.map(catalog.cardKey)); related = related.concat(more({ where: ['active = 1'], order: 'featured DESC, sort, id', limit: 16 }).filter((r) => !seen.has(catalog.cardKey(r))).slice(0, 8 - related.length)); }
       related = TR.localize(related, lang);
+      const colourName = (v) => TR.colourName(v, lang);
       // title, description, canonical address (every variant's address and ?variant= point at the product), Open Graph /
       // X product tags, JSON-LD Product or ProductGroup with its variants, breadcrumb and hreflang (./seo.js)
       const S = seo.productPage(req, p, { lang, fam, path });
-      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt, tree, path, swatches: catalog.swatches(d(), related) });
+      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt, tree, path, swatches: perColour ? null : catalog.swatches(d(), related), colourName });
       render.custom(req, res, { title: S.title, description: S.description, noindex: S.noindex, html, extra: S.extra });
     });
     // the buy dialog's content for a product (shop.js opens it from a Buy button): its photo, name, options, quantity and
@@ -1722,7 +1735,7 @@ module.exports = {
       const lang = /^[a-z]{2}$/.test(raw) ? raw : siteLang();
       const Tl = (x, ...a) => ui.t(lang, x, ...a);
       const fam = TR.localizeFamily(V.family(d(), TR.one(p, lang)), lang);
-      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang, catLabel: p.category ? CT.label(p.category, lang) : '' }), close: Tl('Close') });
+      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang, catLabel: p.category ? CT.label(p.category, lang) : '', colourName: (v) => TR.colourName(v, lang) }), close: Tl('Close') });
     });
 
     // coin logos for the crypto payments (payments/coin-logos.js), also for other sites

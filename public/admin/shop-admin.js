@@ -125,6 +125,9 @@
       var fields = [
         { name: 'checkout_enabled', type: 'checkbox', label: 'Checkout is open' },
         { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']], hint: 'Applies to every payment method.' },
+        // every colour of a product as a product of its own in the shop (15 Dec 2026)
+        { type: 'html', html: '<h3 class="ss-h">' + esc(App.t('Products in the shop')) + '</h3>' },
+        { name: 'colour_cards', type: 'checkbox', label: 'Show each colour as its own product', hint: 'A product in several colours gets a card per colour in the shop, the categories, the Products blocks and related products: with that colour’s photo, name and price, and its Buy button and link open that colour. The product page stays one page with every colour. Off: one card per product, with its colours as dots.' },
         { type: 'html', html: '<h3 class="ss-h">Delivery</h3>' },
         { name: 'shipping', type: 'text', label: 'Shipping costs (€)' }, { name: 'free_from', type: 'text', label: 'Free shipping from (€, 0 = never)' },
         // the countries: a picker (country-picker.js) instead of typed codes (10 Dec 2026)
@@ -148,7 +151,7 @@
         { name: 'order_prefix', type: 'text', label: 'Order number prefix' }, { name: 'description', type: 'text', label: 'Payment description', hint: '{number} is replaced by the order number.' },
       ];
       var values = { checkout_enabled: s.checkout_enabled, mode: s.mode, public_url: s.public_url, shipping: eur(s.shipping_cents), free_from: eur(s.free_shipping_from_cents), order_prefix: s.order_prefix, description: s.description,
-        terms_url: s.terms_url, countries: s.countries, country_default: s.country_default || '', pickup: !!s.pickup, address_provider: s.address_provider || '', address_key: '', pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false };
+        terms_url: s.terms_url, countries: s.countries, country_default: s.country_default || '', pickup: !!s.pickup, address_provider: s.address_provider || '', address_key: '', pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false, colour_cards: s.colour_cards !== false };
       var cp = { value: s.countries, home: s.country_default || '' }, picker = null, form = null;
       var cpChanged = function (st) { if (form) { form.live.set(['countries'], st.value).catch(function () {}); form.live.set(['country_default'], st.home || '').catch(function () {}); } };
       var ready = App.liveFields('form:shop-settings', $('#ss-form', c), fields, values, { avatars: '#ss-people',
@@ -164,7 +167,7 @@
         $('[data-save]').addEventListener('click', function (e) {
           var v = f.data();
           App.busy(e.currentTarget, App.api('PUT', '/shop/settings', { checkout_enabled: v.checkout_enabled, mode: v.mode, public_url: v.public_url, shipping_cents: cents(v.shipping), free_shipping_from_cents: cents(v.free_from), order_prefix: v.order_prefix, description: v.description,
-            terms_url: v.terms_url, countries: cp.value, country_default: cp.home || '', pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
+            terms_url: v.terms_url, countries: cp.value, country_default: cp.home || '', pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout, colour_cards: v.colour_cards })
             .then(function (res) { f.saved(values = v); s = res.settings; drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
         });
       });

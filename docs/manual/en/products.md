@@ -42,7 +42,11 @@ On the site the category menu of a catalogue page shows the main categories; a m
 
 ## Colours on product cards
 
-A product with a colour option shows its colours as small round swatches on every product card (the catalogue, Products blocks, *You may also like*). Hovering or focusing a swatch shows that colour's photo; clicking or tapping it chooses it, so the card's links open the product page with that colour chosen and the **Buy** button opens on it. At most eight colours show, then *+3*. The colour comes from the supplier when it gives one (Printful's colour code, kept as `products.colour_hex`), else from its name (*Black*, *Navy Heather*, *Forest Green*, *Zwart* …).
+**Each colour as its own product** (on by default: Shop settings → *Products in the shop* → *Show each colour as its own product*). A product in two or more colours gets a card per colour in the shop, its categories, Products blocks and *You may also like*: that colour's photo, the name with the colour (*Surfer hoodie – Black*), the prices of that colour's sizes (*from* only when the sizes differ in price) and *Sold out* when every size of it is. The card's link opens the product page with that colour chosen (`?colour=Black`) and its **Buy** button opens on that colour, the size still to choose. The product page itself stays one page with every colour (its canonical address does not change). The category counts, the number of results, sorting (price, newest), a block's limit and the list for search engines (ItemList) count the colour cards; the search box above the shop finds a card by its colour too (*black hoodie*). A product in one colour, and one without colours, stays one card. With *Translate colour names too* on (Translations), the cards and the colour buttons show the common colours in the page's language (*Zwart*).
+
+With the setting off, a product is one card and its colours are small round swatches (below).
+
+The swatches: a product with a colour option shows its colours as small round swatches on every product card (the catalogue, Products blocks, *You may also like*). Hovering or focusing a swatch shows that colour's photo; clicking or tapping it chooses it, so the card's links open the product page with that colour chosen and the **Buy** button opens on it. At most eight colours show, then *+3*. The colour comes from the supplier when it gives one (Printful's colour code, kept as `products.colour_hex`), else from its name (*Black*, *Navy Heather*, *Forest Green*, *Zwart* …).
 
 ## Translations
 

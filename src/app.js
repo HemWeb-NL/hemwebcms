@@ -159,7 +159,12 @@ function createApp() {
   app.use('/theme/:id', (req, res, next) => {
     const t = themes.load(String(req.params.id).replace(/[^a-z0-9_-]/gi, ''));
     if (!t) return next();
-    express.static(t.assetDir, longCache)(req, res, next);
+    // a theme's stylesheet or script under an address without its fingerprint (another theme's stylesheet linked with
+    // only the CMS's version, pepecoin.be's /theme/hemweb/shop.css?v=1.16.0) is asked again every time (a 304 while it
+    // is the same): kept for a week, the shop's colour swatches came out as grey dashes after an update within one
+    // version (15 Dec 2026). Fonts and images keep the week.
+    const stale = /\.(css|m?js)$/i.test(req.path) && !/[?&]v=[^&#]*[0-9a-f]{8,}/i.test(req.originalUrl);
+    express.static(t.assetDir, stale ? { maxAge: 0, index: false } : longCache)(req, res, next);
   });
   // the theme's favicon.svg; a theme without one leaves /favicon.ico to the site (a module's own favicon.ico)
   app.get('/favicon.ico', (req, res, next) => {

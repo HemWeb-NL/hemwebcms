@@ -243,10 +243,12 @@ function forImport({ type = '', title = '', category = '', names = '' } = {}, d 
  * Products are counted once per product (variants together) among those `where` selects; without `empty` only
  * categories with products are in it. A category a product has without a row (made outside the shop) is at the top.
  */
-function tree(d = db.get(), { where = ['active = 1'], args = [], lang = '', empty = false } = {}) {
+// o.colours: count every colour of a product as a product of its own, as the shop shows them (shop setting colour_cards)
+function tree(d = db.get(), { where = ['active = 1'], args = [], lang = '', empty = false, colours = false } = {}) {
   const all = rows(d);
   const counts = new Map();
-  for (const r of d.prepare(`SELECT lower(trim(category)) k, MIN(trim(category)) name, COUNT(DISTINCT ${FAM}) n FROM products WHERE ${where.join(' AND ')} AND trim(category) != '' GROUP BY lower(trim(category))`).all(...args)) counts.set(r.k, r);
+  const key = colours ? require('./catalog').CARD : FAM;
+  for (const r of d.prepare(`SELECT lower(trim(category)) k, MIN(trim(category)) name, COUNT(DISTINCT ${key}) n FROM products WHERE ${where.join(' AND ')} AND trim(category) != '' GROUP BY lower(trim(category))`).all(...args)) counts.set(r.k, r);
   const nodes = new Map();
   for (const r of all) nodes.set(r.id, { id: r.id, key: r.key, category: r.name, label: labelOf(r, lang), parent_id: r.parent_id, sort: r.sort, own: (counts.get(lc(r.name)) || {}).n || 0, auto: !!r.auto, children: [] });
   let vid = 0;

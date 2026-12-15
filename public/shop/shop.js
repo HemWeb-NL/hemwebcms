@@ -171,7 +171,8 @@
       data.opts.forEach(function (o) {
         var fs = $('[data-opt="' + cssEsc(o.name) + '"]', form); if (!fs) return;
         if (sel[o.name] == null) fs.setAttribute('data-missing', ''); else fs.removeAttribute('data-missing');
-        var ch = $('[data-opt-chosen]', fs); if (ch) ch.textContent = sel[o.name] != null ? ': ' + sel[o.name] : '';
+        // a colour in the page's language where the shop has it (o.labels, 15 Dec 2026)
+        var ch = $('[data-opt-chosen]', fs); if (ch) ch.textContent = sel[o.name] != null ? ': ' + ((o.labels && o.labels[sel[o.name]]) || sel[o.name]) : '';
       });
       var v = cur = match();
       var from = !v && data.min !== data.max;

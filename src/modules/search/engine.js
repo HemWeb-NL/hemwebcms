@@ -35,6 +35,17 @@ function tokenize(text, out = []) {
   return out;
 }
 
+/** The address of a result for a query: the one of its alts whose words are all in the query (the most words), else
+ *  its own. → { url, image } */
+function alt(doc, tokens) {
+  const own = { url: doc.url, image: doc.image || '' };
+  if (!doc.alts || !doc.alts.length || !tokens || !tokens.length) return own;
+  const q = new Set(tokens);
+  let best = null;
+  for (const a of doc.alts) if (a.words.every((w) => q.has(w)) && (!best || a.words.length > best.words.length)) best = a;
+  return best ? { url: best.url, image: best.image || own.image } : own;
+}
+
 /** The words of a query, folded, each once, at most 8. */
 function queryTokens(q) {
   const out = [];
@@ -94,6 +105,9 @@ function createIndex() {
       keywords: String(input.keywords || '').slice(0, 2000), image: String(input.image || ''), meta: String(input.meta || '').slice(0, 120),
       boost: Number.isFinite(+input.boost) && +input.boost > 0 ? Math.min(+input.boost, 10) : 1, external: Boolean(input.external),
       source: String(input.source || ''), titleFold: '', terms: null,
+      // other addresses of the same result, each for its own words (a product's colours: "black" → ?colour=Black),
+      // chosen when the query has all of an address's words (alt()); not searched themselves
+      alts: Array.isArray(input.alts) ? input.alts.filter((a) => a && a.url && a.words).slice(0, 60).map((a) => ({ words: tokenize(a.words), url: String(a.url), image: String(a.image || '') })).filter((a) => a.words.length) : null,
     };
     doc.titleFold = fold(doc.title).replace(/\s+/g, ' ').trim();
     doc.titleTerms = new Set(tokenize(doc.title));
@@ -346,4 +360,4 @@ function snippet(doc, tokens, terms, n = 170) {
   return { text: cut, marks: [] };
 }
 
-module.exports = { createIndex, tokenize, queryTokens, fold, distance, marks, snippet, STOP };
+module.exports = { createIndex, tokenize, queryTokens, fold, distance, marks, snippet, alt, STOP };
