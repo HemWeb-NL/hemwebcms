@@ -62,9 +62,23 @@ function context(req, { page = null, title = '', description = '', noindex = fal
   if (i18n.multi()) {
     const map = pagesMod.paths();
     const tr = page ? pagesMod.translations(page.id) : [];
+    // what stays when switching language: the query (a shop category, a search), without tracking parameters
+    const qs = (() => {
+      const q = new URLSearchParams(String(req.originalUrl || req.url || '').split('?')[1] || '');
+      for (const k of [...q.keys()]) if (/^(utm_|fbclid$|gclid$|msclkid$|mc_)/.test(k)) q.delete(k);
+      const s = q.toString();
+      return s ? '?' + s : '';
+    })();
+    // a module page (no CMS page: a product, the search, …) under /<lang>/…: the same address in the other language,
+    // unless the module named its translations (extra.alternates: { nl: '/nl/…' }) (15 Dec 2026)
+    const alt = extra && extra.alternates && typeof extra.alternates === 'object' && !Array.isArray(extra.alternates) ? extra.alternates : null;
+    const rest = !page && i18n.fromPath(req.path) ? req.path.replace(/^\/[a-z]{2}(?=\/|$)/, '') : null;
     for (const code of i18n.languages()) {
       const t = tr.find(x => x.lang === code && (draft || x.status === 'published'));
-      languages.push({ code, name: i18n.NAMES[code], current: code === lang, translated: Boolean(t), href: (t && map.get(t.id)) || i18n.homeHref(code) });
+      let href = t && map.get(t.id) ? map.get(t.id) + qs : null;
+      if (!href && alt && typeof alt[code] === 'string' && alt[code].startsWith('/')) href = alt[code];
+      if (!href && rest) href = '/' + code + rest + qs;
+      languages.push({ code, name: i18n.NAMES[code], current: code === lang, translated: Boolean(href), href: href || i18n.homeHref(code) });
     }
   }
   const ctx = {

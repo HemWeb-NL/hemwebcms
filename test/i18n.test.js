@@ -164,3 +164,16 @@ test('back to one language: plain paths again, Dutch pages hidden but kept', asy
   await settings({ languages_extra: 'nl' });
   assert.equal((await anon().get('/nl/about')).status, 200, 'and come back with the language');
 });
+
+test('switching language on a module page keeps the page and its query (a product, the search), not the home page', async () => {
+  await settings({ languages_extra: 'nl' });
+  const links = (html) => Object.fromEntries([...html.matchAll(/<a href="([^"]*)" hreflang="([a-z]{2})"/g)].map((m) => [m[2], m[1].replace(/&amp;/g, '&')]));
+  const r = await anon().get('/en/search?q=hello&utm_source=x');
+  assert.equal(r.status, 200);
+  const l = links(r.text);
+  assert.equal(l.nl, '/nl/search?q=hello', 'the same module page in Dutch, the query kept, tracking dropped');
+  assert.equal(l.en, '/en/search?q=hello');
+  // a CMS page with a translation keeps its query (a shop category) too
+  const about = (await anon().get('/en/about?cat=Hoodies')).text;
+  assert.match(links(about).nl || '', /^\/nl\/[^?]*\?cat=Hoodies$/);
+});
