@@ -114,6 +114,31 @@ const shopCall = async (method, path, body) => {
   return r.json;
 };
 
+// a supplier photo in the media library: the one imported from the same address before (media.source_url), else
+// imported now; null when it cannot be fetched
+async function supplierPhoto(url, { name = '', credit = '', userId = null } = {}) {
+  try { return await require('../media/remote').importOnce(url, { name, alt: name, credit, license: 'Supplier product photo', source: url, userId }); }
+  catch { return null; }
+}
+// the photo of a variant (a colour's own mockup), by its address (10 Dec 2026: a colour whose mockup was in the gallery
+// as well got the gallery's first photo, the black one, so every colour showed black): the gallery's photo from that
+// address when the gallery has it, else that photo on its own (from the library when imported before, else imported now:
+// at most `max` downloads per product), else null (the caller uses the gallery's first). seen: address → media row (or
+// null: it could not be fetched) of what is known already.
+function variantPhotos(seen = new Map(), meta = () => ({}), max = 30) {
+  const known = new Map(seen);
+  let fetched = 0;
+  return async (v) => {
+    const src = v && v.image;
+    if (!src) return null;
+    if (known.has(src)) return known.get(src);
+    let m = require('../media/remote').bySource(src);
+    if (!m && fetched < max) { fetched++; m = await supplierPhoto(src, meta(v)); }
+    known.set(src, m || null);
+    return m || null;
+  };
+}
+
 async function importProduct(b, userId = null) {
   const { p, c } = ready(String(b.provider || ''));
   const s = settings(), ctx = ctxFor(s);
@@ -125,11 +150,16 @@ async function importProduct(b, userId = null) {
   const skipped = vars.length > max ? vars.length - max : 0;
   vars = vars.slice(0, max);
   if (!vars.length) throw err(400, `${p.name}: this product has no variant with a price to import`);
-  // photos: the product's (shared by its variants) and a variant's own when it has one
+  // photos: the product's (shared by its variants) and a variant's own when it has one; each remembers the address it
+  // came from, so a variant's own photo that is in the gallery too (Printful: every colour's mockup) is that photo
   const nImg = b.images === false ? 0 : Math.max(0, Math.min(+(b.images_per_product ?? s.images_per_product), 10));
-  const gallery = [];
-  for (const u of prod.images.slice(0, nImg)) { try { gallery.push(await require('../media/remote').importImage(u, { name: prod.title, alt: prod.title, credit: p.name, license: 'Supplier product photo', source: u, userId })); } catch { /* a missing photo: skip */ } }
-  const varImg = new Map();
+  const gallery = [], seen = new Map();
+  for (const u of prod.images.slice(0, nImg)) {
+    const m = await supplierPhoto(u, { name: prod.title, credit: p.name, userId });
+    seen.set(u, m);
+    if (m) gallery.push({ src: u, media: m });   // a missing photo: skipped (the others keep their address)
+  }
+  const photoOf = variantPhotos(seen, (v) => ({ name: `${prod.title} ${v.name || ''}`.trim(), credit: p.name, userId }));
   const markup = b.markup_pct !== undefined && b.markup_pct !== '' ? Math.max(0, Math.min(+b.markup_pct, 1000)) : s.markup_pct;
   // the variants of one supplier product are one product in the shop (10 Dec 2026): one group, and what makes each
   // different as options (Colour, Size), from the supplier's own option names or from the names ("Black / M")
@@ -137,18 +167,16 @@ async function importProduct(b, userId = null) {
   const group = `ds:${p.id}:${prod.id}`.slice(0, 120);
   const out = [];
   for (const v of vars) {
-    if (nImg && v.image && !prod.images.slice(0, nImg).includes(v.image) && !varImg.has(v.image) && varImg.size < 30) {
-      try { varImg.set(v.image, await require('../media/remote').importImage(v.image, { name: `${prod.title} ${v.name}`, alt: `${prod.title} ${v.name}`.trim(), credit: p.name, license: 'Supplier product photo', source: v.image, userId })); } catch { varImg.set(v.image, null); }
-    }
+    const own = nImg && v.image ? await photoOf(v) : null;
     const cost = v.cost_cents === null ? null : await toShop(v.cost_cents, prod.currency || p.currency, s);
     const manual = b.price_cents !== undefined && b.price_cents !== '' && b.price_cents !== null;
     const price = manual ? Math.round(+b.price_cents) : priceFor(cost, s, markup);
     if (!price) continue;
     const name = vars.length > 1 && v.name ? `${prod.title} – ${v.name}` : prod.title;
-    const img = (varImg.get(v.image) || gallery[0] || {}).url || '';
+    const img = (own || (gallery[0] && gallery[0].media) || {}).url || '';
     const body = { name: name.slice(0, 150), summary: b.summary !== undefined ? String(b.summary).slice(0, 300) : '', description: b.description !== undefined ? String(b.description) : prod.description, price_cents: price, vat_rate: [0, 9, 21].includes(+s.vat_rate) ? +s.vat_rate : 21,
       stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(b.category || prod.category || '').slice(0, 80), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null,
-      group_key: group, options: opts.get(v.id) || {}, images: gallery.map((g) => g.url).filter(Boolean) };
+      group_key: group, options: opts.get(v.id) || {}, images: gallery.map((g) => g.media.url).filter(Boolean) };
     const existing = linkOf(p.id, prod.id, v.id);
     let product;
     if (existing && d().prepare('SELECT 1 FROM products WHERE id = ?').get(existing.product_id)) product = (await shopCall('PUT', `/shop/products/${existing.product_id}`, body)).product;
@@ -157,7 +185,7 @@ async function importProduct(b, userId = null) {
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
       ON CONFLICT(product_id) DO UPDATE SET provider=excluded.provider, supplier_product_id=excluded.supplier_product_id, supplier_variant_id=excluded.supplier_variant_id, sku=excluded.sku, title=excluded.title,
         cost_cents=excluded.cost_cents, currency=excluded.currency, stock=excluded.stock, auto_price=excluded.auto_price, markup_pct=excluded.markup_pct, images=excluded.images, synced_at=excluded.synced_at`)
-      .run(product.id, p.id, prod.id, v.id, v.sku || '', prod.title.slice(0, 150), cost, s.currency, body.stock, manual ? 0 : 1, markup, JSON.stringify(gallery.map((g) => g.url)));
+      .run(product.id, p.id, prod.id, v.id, v.sku || '', prod.title.slice(0, 150), cost, s.currency, body.stock, manual ? 0 : 1, markup, JSON.stringify(gallery.map((g) => g.media.url)));
     out.push({ product_id: product.id, name: product.name, url: product.url, price_cents: price, cost_cents: cost, stock: body.stock, variant: v.name || null });
   }
   return { ok: true, supplier: p.name, title: prod.title, imported: out, images: gallery.length, skipped_variants: skipped, note: skipped ? `Only the first ${max} variants were imported (max_variants).` : undefined };
@@ -239,6 +267,51 @@ async function autoImport(s = settings(), { max = 50 } = {}) {
     }
   }
   return { added, hidden, shown, errors };
+}
+
+// ------------------------------------------------------------------ the photos of imported variants, put right once
+// Products imported before 10 Dec 2026 could show the gallery's first photo for every colour (see variantPhotos). Once
+// per site, shortly after the start: for every imported supplier product whose supplier is on, the supplier's product is
+// fetched and each variant's photo set to its own. Only products.image changes, and only of a variant whose photo is one
+// of its gallery's (what an import set): a photo chosen by hand stays, prices, names and stock are not touched. A supplier
+// that cannot be reached is asked again later (the sync tick, at most once an hour); then it is done (PHOTO_FIX).
+const PHOTO_FIX = 'dropship_variant_photos';
+let fixing = false, fixTried = 0;
+async function fixPhotos({ force = false } = {}) {
+  if (fixing) return { ok: false, busy: true };
+  if (!force && db.getSetting(PHOTO_FIX, null)) return { ok: true, done: true };
+  fixing = true; fixTried = Date.now();
+  const s = settings(), ctx = ctxFor(s), errors = [];
+  let products = 0, fixed = 0;
+  try {
+    const rows = d().prepare('SELECT l.id, l.product_id, l.provider, l.supplier_product_id, l.supplier_variant_id, l.sku, l.title, l.images, p.image cur, p.images pimages FROM dropship_links l JOIN products p ON p.id = l.product_id ORDER BY l.id').all();
+    const groups = new Map();
+    for (const r of rows) { const k = r.provider + '\u0000' + r.supplier_product_id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    const list = (j) => { try { const a = JSON.parse(j || '[]'); return Array.isArray(a) ? a.filter((x) => typeof x === 'string') : []; } catch { return []; } };
+    for (const ls of groups.values()) {
+      const p = byId(ls[0].provider), c = p && cfgFor(p.id, s);
+      if (!p || !c.enabled || !p.ready(c)) continue;
+      const gallery = new Set(ls.flatMap((l) => [...list(l.images), ...list(l.pimages)]));
+      const todo = ls.filter((l) => l.cur && gallery.has(l.cur));
+      if (!todo.length) continue;
+      let prod;
+      try { prod = await p.product(c, ls[0].supplier_product_id, ctx); }
+      catch (e) { if (e.status !== 404) errors.push(`${p.name} ${ls[0].supplier_product_id}: ${e.message}`); continue; }   // gone at the supplier: nothing to put right
+      const photoOf = variantPhotos(new Map(), (v) => ({ name: `${prod.title || ls[0].title} ${v.name || ''}`.trim(), credit: p.name }));
+      let n = 0;
+      for (const l of todo) {
+        const v = (prod.variants || []).find((x) => x.id === l.supplier_variant_id || (l.sku && x.sku === l.sku));
+        const m = v && v.image ? await photoOf(v) : null;
+        if (!m || !m.url || m.url === l.cur) continue;
+        d().prepare("UPDATE products SET image = ?, updated_at = datetime('now') WHERE id = ?").run(m.url, l.product_id);
+        n++;
+      }
+      if (n) { products++; fixed += n; }
+    }
+    if (!errors.length) db.setSetting(PHOTO_FIX, { at: new Date().toISOString(), fixed });
+    if (fixed || errors.length) console.log(`[dropship] variant photos: ${fixed} variant${fixed === 1 ? '' : 's'} of ${products} product${products === 1 ? '' : 's'} given their own photo${errors.length ? `; ${errors.length} supplier product${errors.length === 1 ? '' : 's'} not reached, tried again later (${errors[0]})` : ''}`);
+  } finally { fixing = false; }
+  return { ok: true, products, fixed, errors };
 }
 
 // ------------------------------------------------------------------ shipping: can the supplier deliver to this address?
@@ -762,8 +835,17 @@ module.exports = {
     crawl.unref();
 
     // stock and prices every few hours
-    const tick = setInterval(() => { const h = settings().sync_hours; const last = +db.getSetting('dropship_last_sync', 0) || 0; if (h > 0 && Date.now() - last > h * 3600e3) { db.setSetting('dropship_last_sync', Date.now()); sync().catch((e) => console.error('[dropship] sync', e.message)); } }, 10 * 60e3);
+    // and the photos of variants imported before 10 Dec 2026, once (fixPhotos): a minute after the start, then with the
+    // tick (at most once an hour) until every supplier answered
+    const photos = () => fixPhotos().catch((e) => console.error('[dropship] variant photos:', e.message));
+    const tick = setInterval(() => {
+      const h = settings().sync_hours; const last = +db.getSetting('dropship_last_sync', 0) || 0;
+      if (h > 0 && Date.now() - last > h * 3600e3) { db.setSetting('dropship_last_sync', Date.now()); sync().catch((e) => console.error('[dropship] sync', e.message)); }
+      if (Date.now() - fixTried > 3600e3 && !db.getSetting(PHOTO_FIX, null)) photos();
+    }, 10 * 60e3);
     tick.unref();
+    const first = setTimeout(photos, process.env.NODE_ENV === 'test' ? 300 : 60e3);
+    first.unref();
 
     if (!screens) return;
     screens.use((req, res, next) => (rbac.can(req.user, PERM) ? next() : res.screen('<div class="card"><p>No access</p></div>', { status: 403 })));
@@ -840,5 +922,5 @@ module.exports = {
     const c = cfgFor(p.id), ready = Boolean(c && c.enabled && p.ready(c));
     return { id: p.id, name: p.name, ready, canShipList: typeof p.shipList === 'function', shipList: async () => (ready && p.shipList ? p.shipList(cfgFor(p.id)) : null) };
   },
-  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, variantOptions, sync, autoImport, checkShipping, forward, confirm, store, PROVIDERS },
+  _test: { priceFor, settings, saveSettings, cfgFor, publicSettings, importProduct, variantOptions, variantPhotos, fixPhotos, sync, autoImport, checkShipping, forward, confirm, store, PROVIDERS },
 };

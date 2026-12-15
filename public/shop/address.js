@@ -174,7 +174,14 @@
     });
     sel.addEventListener('change', function () { var v = values(); draw(sel.value, { city: v.city, postal_code: v.postal_code, line2: v.line2 }); });
     box.addEventListener('input', function (e) { if (e.target.setCustomValidity) e.target.setCustomValidity(''); });
-    form.addEventListener('submit', function (e) { if (!check()) { e.preventDefault(); e.stopImmediatePropagation(); return; } hidden(); }, true);
+    // a button with formnovalidate ("Continue with Google" in a form that is only half filled in) is sent without the
+    // address check, like the browser's own checks (15 Dec 2026)
+    form.addEventListener('submit', function (e) {
+      var by = e.submitter;
+      if (by && (by.formNoValidate || by.hasAttribute('formnovalidate'))) { box.querySelectorAll('input,select,textarea').forEach(function (i) { if (i.setCustomValidity) i.setCustomValidity(''); }); hidden(); return; }
+      if (!check()) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      hidden();
+    }, true);
     return { country: function () { return sel.value; }, value: value, check: check, problem: problem, fill: hidden, set: set, draw: function (cc) { sel.value = cc; return draw(cc); }, ready: ready };
   }
 

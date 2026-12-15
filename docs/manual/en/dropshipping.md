@@ -11,7 +11,7 @@ Under **Dropshipping → Settings**, fill in the supplier’s API key (stored en
 Search a supplier’s catalogue, by word or category, and open a product to see its variants, cost and photos. **Import** puts it in your shop:
 
 - each variant becomes a product of your shop;
-- the photos go into your media library;
+- the photos go into your media library (a photo imported before is used again, not copied); each colour shows its own photo, in the buy dialog and on the product page as soon as a customer picks the colour, before the size;
 - the price comes from the cost with your markup, minimum profit, VAT and rounding, or a price you set yourself;
 - prices in another currency are converted with the exchange rates of the European Central Bank.
 

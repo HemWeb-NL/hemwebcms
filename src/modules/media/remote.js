@@ -4,6 +4,7 @@
 // crawler's check), only real images (checked by their bytes, not the name), at most 25 MB, redirects followed by hand
 // so every hop is checked. The image goes through the library like an upload (WebP, resized) and keeps its credit,
 // licence and source when the media table has those columns (module "stock").
+const fs = require('fs');
 const path = require('path');
 const db = require('../../core/db');
 const config = require('../../core/config');
@@ -57,4 +58,17 @@ async function importFirst(urls, opts) {
   return null;
 }
 
-module.exports = { fetchImage, importImage, importFirst };
+// an image imported from this address before (media.source_url, when the table has it) whose file is still there: its
+// media row, so importing a supplier's product again does not fill the library with copies (10 Dec 2026); else null
+function bySource(url) {
+  const u = String(url || '').slice(0, 500);
+  if (!u || !hasCol('source_url')) return null;
+  for (const m of db.get().prepare('SELECT * FROM media WHERE source_url = ? ORDER BY id DESC LIMIT 5').all(u)) {
+    if (m.filename && fs.existsSync(path.join(config.UPLOAD_DIR, path.basename(m.filename)))) return images.row(m);
+  }
+  return null;
+}
+// the image from the library when it came from this address before, else imported now
+async function importOnce(url, opts = {}) { return bySource(opts.source || url) || importImage(url, opts); }
+
+module.exports = { fetchImage, importImage, importFirst, bySource, importOnce, hasCol };

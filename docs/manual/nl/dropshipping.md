@@ -11,7 +11,7 @@ Vul onder **Dropshipping → Instellingen** de API-sleutel van de leverancier in
 Zoek in de catalogus van een leverancier, op woord of categorie, en open een product om de varianten, inkoopprijs en foto’s te zien. **Importeren** zet het in je winkel:
 
 - elke variant wordt een product van je winkel;
-- de foto’s gaan naar je mediabibliotheek;
+- de foto’s gaan naar je mediabibliotheek (een foto die al eerder is geïmporteerd, wordt opnieuw gebruikt, niet gekopieerd); elke kleur toont zijn eigen foto, in het koopvenster en op de productpagina zodra een klant de kleur kiest, nog voor de maat;
 - de prijs komt uit de inkoopprijs met je opslag, minimale winst, btw en afronding, of een prijs die je zelf instelt;
 - prijzen in een andere munt worden omgerekend met de wisselkoersen van de Europese Centrale Bank.
 

@@ -114,6 +114,18 @@
     return n;
   }
 
+  // the photo for the options chosen so far (10 Dec 2026): that of the first variant that goes with every option chosen
+  // and has a photo, so a colour picked before its size already shows that colour; null when nothing is chosen yet
+  function variantPhoto(data, sel) {
+    var chosen = data.opts.filter(function (o) { return sel[o.name] != null; });
+    if (!chosen.length) return null;
+    for (var i = 0; i < data.v.length; i++) {
+      var v = data.v[i];
+      if (v.img && chosen.every(function (o) { return v.o[o.name] === sel[o.name]; })) return v.img;
+    }
+    return null;
+  }
+
   // ---------- the buy form: options (size, colour …), quantity, total, "Add to cart" (catalog.buyForm) ----------
   function initBuy(form) {
     if (!form || form._buy) return;
@@ -140,7 +152,7 @@
       }
       return seen ? 'out' : 'none';
     }
-    var cur = null;
+    var cur = null, photo = null;
     function update(changed) {
       // an option that cannot go with the new choice (no such variant, or sold out) is cleared, then every chip shows
       // whether it can be chosen with the others
@@ -184,8 +196,10 @@
       if (hint) { hint.hidden = !missing; var hs = $('span', hint); if (hs) hs.textContent = missing ? missing.choose : ''; }
       var off = !v || v.s === 0;
       add.disabled = off; if (off) add.setAttribute('aria-disabled', 'true'); else add.removeAttribute('aria-disabled');
-      // the variant's own photo (a colour) in the dialog or the gallery of the product page
-      if (v && v.img && changed) form.dispatchEvent(new CustomEvent('hw:variant-image', { bubbles: true, detail: { src: v.img } }));
+      // the photo of what is chosen (a colour, with or without its size) in the dialog or the gallery of the product page,
+      // when it changes; at the start too, for a colour chosen already
+      var ph = variantPhoto(data, sel);
+      if (ph && ph !== photo) { photo = ph; form.dispatchEvent(new CustomEvent('hw:variant-image', { bubbles: true, detail: { src: ph } })); }
     }
     form.addEventListener('change', function (e) {
       var n = e.target.getAttribute && e.target.getAttribute('data-opt-input');
@@ -286,8 +300,10 @@
 
   document.addEventListener('click', function (e) {
     if (document.body.classList.contains('is-editing')) return;
+    // the shop's Buy buttons carry their product's id (data-buy="12"); a site's own [data-buy] without one (hemweb.nl's
+    // "Check out") is left to the site (15 Dec 2026)
     var buy = e.target.closest('[data-buy]');
-    if (buy) { e.preventDefault(); openBuy(buy); return; }
+    if (buy && /^[1-9]\d*$/.test(buy.getAttribute('data-buy') || '')) { e.preventDefault(); openBuy(buy); return; }
     var b = e.target.closest('[data-add-to-cart]');
     if (!b) return;
     e.preventDefault();
@@ -295,8 +311,8 @@
     toast(esc(b.getAttribute('data-name')) + ' ' + L('added to your cart') + ' <a href="/cart">' + L('View cart') + '</a>');
   });
 
-  // the product page's own buy form, and its photo gallery: thumbnails (buttons), previous / next, arrow keys
-  $$('[data-buy-form]').forEach(initBuy);
+  // the product page's photo gallery: thumbnails (buttons), previous / next, arrow keys; and its own buy form, after the
+  // gallery, so the gallery hears the photo of a colour chosen already
   $$('[data-gallery]').forEach(function (g) {
     var main = $('[data-gallery-main]', g), thumbs = $$('[data-gallery-thumb]', g);
     if (!main || !thumbs.length) return;
@@ -322,6 +338,7 @@
       if (k >= 0) show(k); else main.src = e.detail.src;
     });
   });
+  $$('[data-buy-form]').forEach(initBuy);
 
   // ======================= checkout =======================
   var app = $('[data-checkout-app]');
