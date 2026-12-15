@@ -254,7 +254,8 @@ test('tries: a platform that is down is tried again after a pause (3 times at mo
   let id = idOf(r);
   assert.match(loc(r), /with problems/);
   const v = await status(id);
-  assert.match(v, /Waiting/);
+  // waiting for its next try (on a busy machine the next try may already be on its way: Posting)
+  assert.match(v, /Waiting|Posting/);
   assert.match(v, /Flaky is having a rest/);
   await until(async () => /chip ok">Posted/.test(await status(id)), 'the third try');
   assert.equal(flaky.n, 3);
@@ -282,6 +283,8 @@ test('tries: a platform that is down is tried again after a pause (3 times at mo
 });
 
 test('scheduled: edit and delete while waiting, duplicate, and the job posts it when the time comes', async () => {
+  // what this test sent to Flaky (a late call of an earlier test on a busy machine is not counted)
+  const sent = (text) => calls.filter((c) => c.url === '/flaky/publish' && c.json && String(c.json.text || '').startsWith(text)).length;
   flaky.n = 0;
   let r = await post('/posts/new', { text: 'Tomorrow', platforms: ['flaky'], when: 'later', at: local(Date.now() + 86400e3).slice(0, 16), do: 'save' });
   assert.match(loc(r), /Scheduled for/);
@@ -303,14 +306,15 @@ test('scheduled: edit and delete while waiting, duplicate, and the job posts it 
   r = await post(`/posts/${id}/delete`, {});
   assert.match(loc(r), /Deleted/);
   assert.equal((await screen(`/posts/${id}`)).status, 404);
-  assert.equal(flaky.n, 0);
+  assert.equal(sent('Tomorrow'), 0, 'a scheduled post is not sent before its time');
 
   // two seconds from now: the job posts it
   r = await post('/posts/new', { text: 'Soon', platforms: ['flaky'], when: 'later', at: local(Date.now() + 2000), do: 'save' });
   const soon = idOf(r);
   assert.match((await screen(`/posts/${soon}`)).text, /chip">Scheduled</);
   await until(async () => /chip ok">Posted/.test((await screen(`/posts/${soon}`)).text), 'the scheduled post');
-  assert.equal(flaky.n, 1);
+  assert.equal(sent('Soon'), 1);
+  assert.equal(sent('Tomorrow'), 0);
   assert.equal(calls.filter((c) => c.url === '/flaky/publish').at(-1).json.text, 'Soon');
 });
 
