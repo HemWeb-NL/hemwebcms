@@ -20,7 +20,7 @@ before(async () => {
   const I = (n) => `${dm.base}/img/${n}.png`;
   // the catalogue products the designs are printed on, and the store's products
   dm.printful.catalog = {
-    146: { product: { id: 146, type: 'HOODIE', type_name: 'Hoodie', title: 'Unisex Heavy Blend Hoodie | Gildan 18500', main_category_id: 7, currency: 'EUR', description: 'A soft hoodie for cold days.\n\n• 50% cotton, 50% polyester\n• Double-lined hood\n• Pouch pocket' }, variants: [{ id: 5001, price: '21.50' }, { id: 5002, price: '22.00' }] },
+    146: { product: { id: 146, type: 'HOODIE', type_name: 'Hoodie', title: 'Unisex Heavy Blend Hoodie | Gildan 18500', main_category_id: 7, currency: 'EUR', description: 'A soft hoodie for cold days.\n\n• 50% cotton, 50% polyester\n• Double-lined hood\n• Pouch pocket' }, variants: [{ id: 5001, price: '21.50', color_code: '#0B0B0B' }, { id: 5002, price: '22.00', color_code: '20304f' }] },
     19: { product: { id: 19, type: 'MUG', type_name: 'Mug', title: 'White Glossy Mug', main_category_id: 112, currency: 'EUR', description: 'A sturdy ceramic mug.' }, variants: [{ id: 1320, price: '6.95' }] },
     358: { product: { id: 358, type: 'STICKER', type_name: 'Kiss Cut Sticker', title: 'Kiss-Cut Stickers', main_category_id: 202, currency: 'EUR', description: '' }, variants: [{ id: 10163, price: '2.29' }] },
     1001: { product: { id: 1001, type: 'BUTTON', type_name: 'Pin Buttons', title: 'Pin Buttons', main_category_id: 230, currency: 'EUR', description: 'Round pins.' }, variants: [{ id: 16000, price: '3.10' }] },
@@ -68,17 +68,24 @@ test('Printful: the whole store comes in by itself, page by page, with a shop ca
   const ls = await links(), ps = await prods();
   const catOf = (spid) => [...new Set(ls.filter((l) => l.supplier_product_id === spid).map((l) => ps.find((p) => p.id === l.product_id).category))];
   assert.deepEqual(catOf('555'), ['T-shirts'], 'no catalogue product: from its name');
-  assert.deepEqual(catOf('600'), ['Hoodies & sweatshirts']);
+  // the shop's category tree (15 Dec 2026): a leaf from the catalogue product's type, under its parent
+  assert.deepEqual(catOf('600'), ['Hoodies']);
   assert.deepEqual(catOf('601'), ['Mugs']);
   assert.deepEqual(catOf('602'), ['Stickers']);
   assert.deepEqual(catOf('603'), ['Pins & badges']);
   assert.deepEqual(catOf('604'), ['Kids']);
+  const tree = (await admin.get('/admin/api/shop/categories')).json.categories;
+  const parentOf = (n) => (tree.find((c) => c.name === n) || {}).parent;
+  assert.deepEqual(['T-shirts', 'Hoodies', 'Kids', 'Mugs', 'Stickers', 'Pins & badges'].map(parentOf), ['Clothing', 'Clothing', 'Clothing', 'Accessories', 'Accessories', 'Accessories']);
 
   // the hoodie: both colours, the cost from the catalogue, the catalogue's description as paragraphs and a list
   const hood = ls.filter((l) => l.supplier_product_id === '600').sort((a, b) => a.id - b.id);
   assert.deepEqual(hood.map((l) => [l.supplier_variant_id, l.cost_cents]), [['9101', 2150], ['9102', 2200]]);
   const hp = ps.find((p) => p.id === hood[0].product_id);
   assert.equal(hp.name, 'Pepe hoodie – Black / M');
+  // each colour's own code from Printful, for the swatches on the shop's cards (15 Dec 2026)
+  assert.deepEqual(hood.map((l) => ps.find((p) => p.id === l.product_id).colour_hex), ['#0b0b0b', '#20304f']);
+  assert.ok(hood.every((l) => ps.find((p) => p.id === l.product_id).category_manual === 0), 'sorted by the import, not by hand');
   const desc = hp.description;
   assert.match(desc, /<p>A soft hoodie for cold days\.<\/p>/); assert.match(desc, /<li>Double-lined hood<\/li>/);
   assert.match(hp.image, /^\/uploads\//, 'the mockup is in the media library');
@@ -232,4 +239,22 @@ test('a cart with a Shopify product and a Printful product: the countries both s
   assert.equal(sent.external_id, `${o.number.replace(/[^A-Za-z0-9_-]/g, '')}-${o.id}`);
   assert.match(sh.message, /shop\.example\.com\/cart\/101:1\?/);
   dm.printful.refuse = {};
+});
+
+test('sorting supplier products into the category tree: an old flat category moves, the owner’s own choice stays (15 Dec 2026)', async () => {
+  const ls = await links(), ps = await prods();
+  const mugId = ls.find((l) => l.supplier_product_id === '601').product_id;
+  const hood = ls.filter((l) => l.supplier_product_id === '600').map((l) => l.product_id);
+  // as an older import left them: the hoodie in Printful's old flat category; the mug moved by the owner
+  for (const id of hood) assert.equal((await admin.put('/admin/api/shop/products/' + id, { category: 'Hoodies & sweatshirts', category_source: 'auto' })).status, 200);
+  await admin.put('/admin/api/shop/products/' + mugId, { category: 'Gifts' });
+  let r = await admin.post('/admin/api/shop/categories/sort-products', {});
+  assert.equal(r.status, 200, r.text);
+  const now = await prods();
+  assert.deepEqual([...new Set(hood.map((id) => now.find((p) => p.id === id).category))], ['Hoodies']);
+  assert.equal(now.find((p) => p.id === mugId).category, 'Gifts', 'chosen by hand: never moved');
+  assert.ok(!r.json.categories.some((c) => c.name === 'Hoodies & sweatshirts'), 'the empty old category is gone');
+  r = await admin.post('/admin/api/shop/categories/sort-products', {});
+  assert.equal(r.json.result.moved, 0, 'idempotent');
+  assert.ok(ps.length);
 });

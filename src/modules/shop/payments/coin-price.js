@@ -29,7 +29,8 @@ const pending = new Map();
 async function rate(sym = symbol()) {
   if (!sym) return null;
   const info = coinInfo(sym), hit = cache.get(info.pair);
-  if (hit && Date.now() - hit.at < 5 * 60e3 * SCALE()) return { ...info, eur: hit.eur, at: hit.at };
+  // a minute (15 Dec 2026: the shop's prices follow the rate live, see public/shop/coin-price.js; it was five minutes)
+  if (hit && Date.now() - hit.at < 60e3 * SCALE()) return { ...info, eur: hit.eur, at: hit.at };
   if (!pending.has(info.pair)) {
     pending.set(info.pair, (async () => {
       try {
@@ -49,10 +50,10 @@ async function rate(sym = symbol()) {
 
 // every coin of the crypto checkout with its euro price, and the dollar: for a site's currency menu and converter
 // (/shop-api/coin-rates). Kraken's public mid prices, fetched together (a coin without a euro market through its second
-// market), kept for two minutes.
+// market), kept for a minute (the shop's prices follow them live).
 let all = null, allBusy = null;
-async function allRates() {
-  if (all && Date.now() - all.at < 120e3 * SCALE()) return all;
+async function allRates({ force = false } = {}) {
+  if (!force && all && Date.now() - all.at < 60e3 * SCALE()) return all;
   if (allBusy) return allBusy;
   allBusy = (async () => {
     const shop = db.getSetting('shop', {}) || {};
@@ -78,34 +79,34 @@ async function allRates() {
   return allBusy;
 }
 
-// the ECB's euro reference rates (about 30 currencies: every major and the crosses between them) for a site whose
-// visitors pick any currency (10 Dec 2026); fetched at most every 6 hours, not in tests
-let ecbFx = null, ecbAt = 0, ecbBusy = null;
-function ecb() {
-  if (process.env.NODE_ENV === 'test') return Promise.resolve(null);
-  if (ecbFx && Date.now() - ecbAt < 6 * 3600e3) return Promise.resolve(ecbFx);
-  ecbBusy = ecbBusy || (async () => {
-    try {
-      const r = await fetch('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', { signal: AbortSignal.timeout(10000) });
-      const xml = r.ok ? await r.text() : '';
-      const got = {};
-      for (const m of xml.matchAll(/currency=['"]([A-Z]{3})['"]\s+rate=['"]([\d.]+)['"]/g)) if (+m[2] > 0) got[m[1]] = +m[2];
-      if (Object.keys(got).length >= 10) { ecbFx = got; ecbAt = Date.now(); }
-      else ecbAt = Date.now() - 5 * 3600e3;   // again in an hour
-    } catch { ecbAt = Date.now() - 5 * 3600e3; }
-    return ecbFx;
-  })().finally(() => { ecbBusy = null; });
-  return ecbBusy;
-}
+// the ECB's euro reference rates (fx-rates.js): every major and the crosses between them, plus a wider list; fetched
+// only while something that shows them is switched on, at most every 6 hours, kept in the database
+const fx = require('./fx-rates');
+// when the crypto prices were last fetched (for the admin)
+const cryptoAt = () => (all ? all.at : null);
 
-// the script on every public page (shop/index.js pageFoot)
+// the script on every public page (shop/index.js pageFoot): with "Prices in other currencies" switched on (fx-rates.js),
+// the currency picker; else, with a coin under "Also show prices in", the coin's switch or menu (as before)
 function foot(ctx) {
   const sym = symbol();
-  if (!sym || !ctx || !ctx.shopEnabled || ctx.edit) return '';
+  if (!ctx || !ctx.shopEnabled || ctx.edit) return '';
+  const s = db.getSetting('shop', {}) || {};
+  const display = fx.displayOn(s);
+  if (!sym && !display) return '';
   const t = ctx.t || ((x) => x), esc = ctx.esc || ((x) => String(x));
   // versioned addresses: a new version reaches every visitor at once (core/asset-version.js)
   const av = require('../../../core/asset-version');
   const src = esc(av.url('/shop-assets/coin-price.js', 'shop/coin-price.js')), css = esc(av.url('/shop-assets/coin-price.css', 'shop/coin-price.css'));
+  if (display) {
+    // nothing is fetched here: the page's script asks for the rates (/shop-api/coin-rates), so the first fetch is on the
+    // first visitor's need
+    const c = fx.config(s), base = fx.baseOf(s), info = sym && sym !== '*' ? coinInfo(sym) : null;
+    const cfg = { base, fiat: [base, ...c.fiat.filter((x) => x !== base)], crypto: (c.crypto && fx.cryptoCheckout(s)) || sym === '*',
+      coin: info ? { symbol: info.symbol, name: info.name, icon: info.icon } : null,
+      L: { menu: t('Currency'), search: t('Search a currency'), fiat: t('Currencies'), crypto: t('Crypto'), none: t('No currency found.'),
+        approx: t('At today’s rate. You pay {}.'), note: t('Prices in other currencies are approximate, at today’s rate. You pay in {}.', base), current: t('Prices in {}') } };
+    return `<script src="${src}" defer data-css="${css}" data-coin="${esc(sym)}" data-display="${esc(JSON.stringify(cfg))}"${info ? ` data-icon="${esc(info.icon)}"` : ''} data-note="${esc(t('Worth at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.'))}"></script>`;
+  }
   if (sym === '*') {
     allRates().catch(() => {});
     return `<script src="${src}" defer data-css="${css}" data-coin="*" data-label-menu="${esc(t('Currency'))}" data-label-search="${esc(t('Search a coin'))}" data-note="${esc(t('Worth at today’s rate. You pay the order amount; the checkout shows the exact amount in the coin you choose.'))}"></script>`;
@@ -116,12 +117,20 @@ function foot(ctx) {
 }
 
 function routes(app) {
+  // the rates for prices in other currencies, a site's currency menu and the converter. Only what is switched on is
+  // fetched: the crypto prices (Kraken's public prices) for the shop's coin, the converter or "also in crypto"; the ECB's
+  // rates for "Prices in other currencies" (and the coin and converter, as before). Nothing switched on: nothing is
+  // fetched, 404 (15 Dec 2026).
   app.get('/shop-api/coin-rates', async (_req, res) => {
+    const s = db.getSetting('shop', {}) || {};
+    const wantCrypto = fx.needsCrypto(s), wantFiat = fx.needsFiat(s);
+    if (!wantCrypto && !wantFiat) return res.status(404).json({ error: 'prices in other currencies are not switched on' });
     res.set('Cache-Control', 'public, max-age=60');
-    const [r, fiat] = await Promise.all([allRates().catch(() => null), ecb().catch(() => null)]);
-    if (!r) return res.status(503).json({ error: 'no rates right now' });
-    // fiat: units of each currency for one euro (the ECB's), for prices in pounds, yen, francs … (10 Dec 2026)
-    res.json({ at: new Date(r.at).toISOString(), eur_usd: r.eur_usd, coins: r.coins, ...(fiat ? { fiat } : {}) });
+    const [r, f] = await Promise.all([wantCrypto ? allRates().catch(() => null) : null, wantFiat ? fx.fiatRates().catch(() => null) : null]);
+    if (!r && !f) return res.status(503).json({ error: 'no rates right now' });
+    // fiat: units of each currency for one euro (the ECB's), for prices in pounds, yen, francs …; base: the shop's currency
+    res.json({ at: new Date((r && r.at) || (f && f.at) || Date.now()).toISOString(), base: fx.baseOf(s), eur_usd: (r && r.eur_usd) || (f && f.rates.USD) || null,
+      coins: r ? r.coins : [], ...(f ? { fiat: f.rates, fiat_date: f.date, fiat_at: new Date(f.at).toISOString() } : {}) });
   });
   // what paying in crypto costs (10 Dec 2026): for an amount in euros and a coin, the amount in the coin and what it is
   // worth with the crypto surcharge and the fees on the way; the checkout shows it before the order is placed. Kept a
@@ -154,4 +163,4 @@ function routes(app) {
   });
 }
 
-module.exports = { symbol, rate, allRates, foot, routes, _cache: cache };
+module.exports = { symbol, rate, allRates, cryptoAt, foot, routes, _cache: cache };

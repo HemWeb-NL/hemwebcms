@@ -147,7 +147,7 @@ module.exports = {
       if (!p) throw new SupplierError(`${NAME}: product ${id} not found`, 404);
       const variants = list(p.variants).map((v) => ({ id: String(v.id), sku: text(v.sku, 80), name: variantName(v), cost_cents: v.price !== undefined && v.price !== null ? Math.round(parseFloat(v.price) * 100) : null,
         stock: v.available ? null : 0, image: httpsUrl(v.image), options: variantOpts(p, v) }));
-      return { id: String(p.handle), title: text(p.title, 150), description: String(p.body_html || ''), images: [...new Set(list(p.images).map((i) => httpsUrl(i.src)).filter(Boolean))].slice(0, 10), currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(p.handle)}`, variants };
+      return { id: String(p.handle), title: text(p.title, 150), type: text(p.product_type, 80), description: String(p.body_html || ''), images: [...new Set(list(p.images).map((i) => httpsUrl(i.src)).filter(Boolean))].slice(0, 10), currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(p.handle)}`, variants };
     }
     let r;
     try { r = await pub(`${base(cfg)}/products/${encodeURIComponent(handle)}.js`); }
@@ -157,7 +157,7 @@ module.exports = {
     const variants = list(r.variants).map((v) => ({ id: String(v.id), sku: text(v.sku, 80), name: variantName(v), cost_cents: Number.isFinite(+v.price) ? Math.round(+v.price) : null,
       stock: v.available === false ? 0 : null, image: httpsUrl(v.featured_image && v.featured_image.src), options: variantOpts(r, v) }));
     const images = [...new Set(list(r.images).map(httpsUrl).filter(Boolean))].slice(0, 10);
-    return { id: String(r.handle || handle), title: text(r.title, 150), description: String(r.description || ''), images, currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(r.handle || handle)}`, variants };
+    return { id: String(r.handle || handle), title: text(r.title, 150), type: text(r.type || r.product_type, 80), description: String(r.description || ''), images, currency: cur(cfg), url: `${base(cfg)}/products/${encodeURIComponent(r.handle || handle)}`, variants };
   },
 
   // which countries the store ships to at all (meta.json's ships_to_countries); null when it ships anywhere ("*")

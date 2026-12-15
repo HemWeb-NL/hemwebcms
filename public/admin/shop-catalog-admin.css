@@ -1,0 +1,14 @@
+/* HemWeb CMS: the shop's category tree and product translations in the admin (shop-catalog-admin.js, 15 Dec 2026) */
+.cat-tree td { vertical-align: middle; }
+.cat-tree__name { display: inline-flex; align-items: center; gap: .3rem; }
+.cat-tree .cat-name { min-width: 12rem; max-width: 22rem; }
+.cat-tree select { max-width: 16rem; }
+.cat-tree .actions { white-space: nowrap; }
+.shop-tr { margin-top: 1rem; }
+.shop-tr summary { cursor: pointer; }
+.shop-tr__lang { border: 1px solid var(--line, #e5e7eb); border-radius: 10px; padding: .8rem 1rem; margin: .8rem 0 0; }
+.shop-tr__lang legend { font-weight: 700; padding: 0 .3rem; }
+.shop-tr__lang textarea.mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.tr-progress { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: .2rem 0 .7rem; }
+.tr-progress progress { width: min(22rem, 100%); height: .8rem; }
+@media (max-width: 720px) { .cat-tree .cat-name { min-width: 8rem; } .cat-tree th:nth-child(3), .cat-tree td:nth-child(3) select { max-width: 9rem; } }

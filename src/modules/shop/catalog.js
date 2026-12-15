@@ -8,11 +8,14 @@
 //   buyForm(fam, o)                          the options (size, colour …), quantity, total and "Add to cart": on the
 //                                           product page and in the buy dialog (/shop-api/product/:id/buy)
 //   productPage(o)                           breadcrumb, categories, photo gallery, buy form, description, related
+//   swatches(d, list)                        (15 Dec 2026) the colours of each product of a list, for the cards
+//   catNav(tree, o)                          (15 Dec 2026) the category menu: parents with their children
 // The behaviour is in /shop-assets/shop.js ([data-buy], [data-buy-form], [data-gallery]). Texts through T (the
 // page's language), icons from ./icons.js.
 const V = require('./variants');
 const { icon } = require('./icons');
 const seo = require('./seo');   // photos with their alt text and size (webshop SEO, 10 Dec 2026)
+const colours = require('./colours');   // a colour's swatch (15 Dec 2026)
 
 const FAM = "CASE WHEN group_key = '' OR group_key IS NULL THEN 'p' || id ELSE 'g' || group_key END";
 function rows(d, { where = ['active = 1'], args = [], order = 'sort, id', limit = 0, exclude = null } = {}) {
@@ -41,8 +44,60 @@ function unitLine(p, h, t) {
   if (p.deposit_cents > 0) bits.push(t('+ {} deposit', h.money(p.deposit_cents)));
   return bits.length ? `<small class="price-unit">${bits.join(' · ')}</small>` : '';
 }
-// o: { h, t, show: ['image', 'summary', 'price', 'button', 'badge', 'category'], buttonText }
-function card(p, { h, t, show = ['image', 'summary', 'price', 'button', 'badge'], buttonText = '', lang = '' }) {
+// ------------------------------------------------------------------ colour swatches (15 Dec 2026)
+// the colours of the products of a list (families with a Colour option of two or more values) → Map(famKey → [{ value,
+// hex, id, image, out }]): per colour its first variant for sale with a photo (each colour has its own photo since the
+// variant photos were put right), in the order of the variants
+const SWATCHES = 8;
+function swatches(d, list) {
+  const out = new Map();
+  const groups = [...new Set((list || []).filter((p) => p && p.group_key).map((p) => p.group_key))];
+  if (!groups.length) return out;
+  const cols = (() => { try { return new Set(d.prepare('PRAGMA table_info(products)').all().map((r) => r.name)); } catch { return new Set(); } })();
+  const rowsOf = new Map();
+  for (let i = 0; i < groups.length; i += 400) {
+    const part = groups.slice(i, i + 400);
+    for (const r of d.prepare(`SELECT id, group_key, image, options, stock, ${cols.has('colour_hex') ? 'colour_hex' : "'' colour_hex"} FROM products WHERE active = 1 AND group_key IN (${part.map(() => '?').join(',')}) ORDER BY sort, id`).all(...part)) {
+      if (!rowsOf.has(r.group_key)) rowsOf.set(r.group_key, []);
+      rowsOf.get(r.group_key).push(r);
+    }
+  }
+  for (const [g, rs] of rowsOf) {
+    const by = new Map();
+    for (const r of rs) {
+      const o = V.readOptions(r), name = Object.keys(o).find((k) => V.kindOf(k) === 'colour');
+      if (!name || !o[name]) continue;
+      const v = o[name];
+      if (!by.has(v)) by.set(v, []);
+      by.get(v).push(r);
+    }
+    if (by.size < 2) continue;
+    const list2 = [];
+    for (const [value, vs] of by) {
+      const pick = vs.find((x) => x.stock !== 0 && x.image) || vs.find((x) => x.image) || vs.find((x) => x.stock !== 0) || vs[0];
+      list2.push({ value, hex: colours.hexOf(value, (vs.find((x) => x.colour_hex) || {}).colour_hex), id: pick.id, image: pick.image || '', out: vs.every((x) => x.stock === 0) });
+    }
+    out.set('g' + g, list2);
+  }
+  return out;
+}
+// the swatches on a card: buttons (hover or focus shows that colour's photo, a click or tap chooses it: the card's links
+// and Buy button go to that colour), at most SWATCHES, then "+N" (to the product page)
+function swatchRow(p, list, { h, t, url }) {
+  if (!list || list.length < 2) return '';
+  const cur = V.readOptions(p), name = Object.keys(cur).find((k) => V.kindOf(k) === 'colour');
+  const now = name ? cur[name] : list[0].value;
+  const shown = list.slice(0, SWATCHES), more = list.length - shown.length;
+  const sep = url.includes('?') ? '&' : '?';
+  return `<div class="product__swatches" role="group" aria-label="${h.esc(t('Colours: {}', list.length))}" data-swatches>${shown.map((s) => {
+    const label = s.out ? `${s.value} (${t('Sold out')})` : s.value;
+    return `<button type="button" class="swatch${s.hex ? '' : ' is-unknown'}${s.hex && colours.isLight(s.hex) ? ' is-light' : ''}${s.out ? ' is-out' : ''}" data-swatch="${s.id}" data-img="${h.esc(s.image)}" data-href="${h.esc(url + sep + 'colour=' + encodeURIComponent(s.value))}" aria-label="${h.esc(label)}" title="${h.esc(label)}" aria-pressed="${s.value === now}"${s.hex ? ` style="--sw:${s.hex}"` : ''}>${s.hex ? '' : `<span aria-hidden="true">${h.esc(String(s.value).trim().charAt(0).toUpperCase())}</span>`}</button>`;
+  }).join('')}${more > 0 ? `<a class="swatch-more" href="${h.esc(url)}" aria-label="${h.esc(t('{} more colours', more))}">+${more}</a>` : ''}</div>`;
+}
+
+// o: { h, t, show: ['image', 'summary', 'price', 'button', 'badge', 'category'], buttonText, swatches (this product's,
+// from swatches()), catLabel (its category's name in the page's language) }
+function card(p, { h, t, show = ['image', 'summary', 'price', 'button', 'badge'], buttonText = '', lang = '', swatches: sw = null, catLabel = '' }) {
   const on = (k) => show.includes(k);
   const name = V.baseName(p), url = productHref(p.slug, lang);
   const out = p.fam_avail !== undefined ? !p.fam_avail : p.stock === 0;
@@ -53,12 +108,41 @@ function card(p, { h, t, show = ['image', 'summary', 'price', 'button', 'badge']
   const label = buttonText && buttonText !== 'Add to cart' ? h.esc(buttonText) : t('Buy');
   return `<article class="card product" data-product="${p.id}">
       ${on('image') ? `<a href="${h.esc(url)}" class="product__img" tabindex="-1" aria-hidden="true">${p.image ? seo.img(p.image, seo.alt(p)) : '<span class="product__ph"></span>'}${badge}</a>` : badge ? `<div class="product__badges">${badge}</div>` : ''}
-      ${on('category') && p.category ? `<p class="product__cat">${h.esc(p.category)}</p>` : ''}
+      ${swatchRow(p, sw, { h, t, url })}
+      ${on('category') && p.category ? `<p class="product__cat">${h.esc(catLabel || p.category)}</p>` : ''}
       <h3><a href="${h.esc(url)}">${h.esc(name)}</a></h3>
       ${on('summary') && p.summary ? `<p>${h.esc(p.summary)}</p>` : ''}
       ${on('price') || on('button') ? `<div class="product__foot">${on('price') ? `<span class="price-wrap">${from ? `<span class="price-from">${tk(t, 'from (price)')}</span> ` : ''}<strong class="price" data-cents="${cents}">${h.money(cents)}</strong>${sale ? ` <s class="price-was">${h.money(p.compare_cents)}</s>` : ''}${unitLine(p, h, t)}</span>` : '<span></span>'}
       ${on('button') ? (out ? (on('badge') ? '' : `<span class="badge">${t('Sold out')}</span>`) : `<button type="button" class="btn btn-red btn-sm product__buy" data-buy="${p.id}" data-add-to-cart="${p.id}" data-name="${h.esc(name)}" data-url="${h.esc(url)}" aria-haspopup="dialog">${icon('bag')}<span>${label}</span></button>`) : ''}</div>` : ''}
     </article>`;
+}
+
+// ------------------------------------------------------------------ the category menu (15 Dec 2026)
+// tree: categories.tree(); o: { h, t, href(category) → address, allHref, current (the chosen category), allLabel,
+// cls }. A category without children is a link, as before; a parent opens a panel with "All <parent>" and its
+// children (a <details>: works without script, on phones the panel spans the menu's width). Below the menu, while a
+// parent or one of its children is chosen, that parent's children as a row of their own.
+function catNav(tree, { h, t, href, allHref, current = '', allLabel = '', allCount = null, cls = '' }) {
+  if (!tree || !tree.flat || tree.flat.length < 2) return '';
+  const lc = (x) => String(x || '').toLowerCase();
+  const cur = lc(current);
+  const within = (n) => lc(n.category) === cur || (n.children || []).some(within);
+  const link = (n, text) => `<a href="${h.esc(href(n.category))}"${lc(n.category) === cur ? ' aria-current="true"' : ''}>${text} <small>${n.n}</small></a>`;
+  const items = tree.roots.map((n) => {
+    if (!n.children.length) return link(n, h.esc(n.label));
+    const open = within(n);
+    return `<details class="shop-cat${open ? ' is-current' : ''}" data-shop-cat><summary${open ? ' aria-current="true"' : ''}><span>${h.esc(n.label)}</span> <small>${n.n}</small>${icon('chevron-down', 'shop-cat__chev')}</summary>
+      <div class="shop-cat__panel">${link(n, h.esc(t('All {}', n.label)))}${n.children.map((c) => link(c, h.esc(c.label))).join('')}</div></details>`;
+  });
+  const top = tree.roots.find((n) => n.children.length && within(n));
+  const sub = top ? `<nav class="shop-subcats" aria-label="${h.esc(top.label)}">${link(top, h.esc(t('All {}', top.label)))}${top.children.map((c) => link(c, h.esc(c.label))).join('')}</nav>` : '';
+  const count = allCount == null ? '' : ` <small>${allCount}</small>`;
+  return `<nav class="shop-cats${tree.roots.some((n) => n.children.length) ? ' shop-cats--tree' : ''}${cls ? ' ' + cls : ''}" aria-label="${t('Categories')}"><a href="${h.esc(allHref)}"${!cur ? ' aria-current="true"' : ''}>${icon('grid')}<span>${allLabel || t('All')}</span>${count}</a>${items.join('')}</nav>${sub}`;
+}
+// the breadcrumb of a category on the shop page: Shop › Clothing › Hoodies
+function catCrumbs(path, { h, t, href, shopHref, shopLabel }) {
+  if (!path || !path.length) return '';
+  return `<nav class="crumbs shop-crumbs" aria-label="${t('Breadcrumb')}"><ol><li><a href="${h.esc(shopHref)}">${icon('bag')}<span>${h.esc(shopLabel || t('Shop'))}</span></a></li>${path.map((c, i) => `<li>${i === path.length - 1 ? `<span aria-current="page">${h.esc(c.label)}</span>` : `<a href="${h.esc(href(c.category))}">${h.esc(c.label)}</a>`}</li>`).join('')}</ol></nav>`;
 }
 
 // ------------------------------------------------------------------ the buy form
@@ -139,7 +223,7 @@ function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang =
   </div>`;
   return `<form class="buy is-${mode}" data-buy-form data-product-id="${fam.product.id}" novalidate>
   <script type="application/json" data-buy-json>${json}</script>
-  <div class="buy__price"><span class="price price-lg"><span class="price-from" data-buy-from${from ? '' : ' hidden'}>${tk(T, 'from (price)')}</span> <span data-cents="${cents}" data-buy-price>${h.money(cents)}</span></span><s class="price-was" data-buy-was${was ? '' : ' hidden'}>${was ? h.money(was) : ''}</s><small class="buy__vat">${T('incl. {}% VAT', shown.vat_rate)}</small></div>
+  <div class="buy__price"><span class="price price-lg"><span class="price-from" data-buy-from${from ? '' : ' hidden'}>${tk(T, 'from (price)')}</span> <span data-cents="${cents}" data-buy-price>${h.money(cents)}</span></span><s class="price-was" data-buy-was${was ? '' : ' hidden'}>${was ? h.money(was) : ''}</s><small class="buy__vat">${T('incl. {}% VAT', shown.vat_rate)}</small>${mode === 'page' ? require('./payments/fx-rates').slot(T, 'in-buy') : ''}</div>
   ${unitLine(shown, h, T) ? `<p class="price-unit-lg">${unitLine(shown, h, T)}</p>` : ''}
   <p class="buy__stock is-${sk}" data-buy-stock>${icon(sk === 'out' ? 'x' : 'check')}<span>${h.esc(st)}</span></p>
   ${fam.options.map(fieldset).join('\n  ')}
@@ -161,12 +245,12 @@ function buyForm(fam, { T, h, mode = 'page', all = false, shopHref = '/', lang =
 }
 
 // the buy dialog's content (shop.js puts it in its <dialog>): photo, name, the buy form
-function dialogBody(fam, { T, h, lang = '' }) {
+function dialogBody(fam, { T, h, lang = '', catLabel = '' }) {
   const img = fam.product.image || fam.images[0] || '';
   return `<div class="buy-dlg" data-buy-dlg>
   <div class="buy-dlg__img" data-buy-img>${img ? `<img src="${h.esc(img)}" alt="" width="480" height="480" decoding="async">` : '<span class="product__ph"></span>'}</div>
   <div class="buy-dlg__body">
-    ${fam.product.category ? `<p class="buy-dlg__cat">${h.esc(fam.product.category)}</p>` : ''}
+    ${fam.product.category ? `<p class="buy-dlg__cat">${h.esc(catLabel || fam.product.category)}</p>` : ''}
     <h2 class="buy-dlg__title" id="buy-dlg-title">${h.esc(fam.base)}</h2>
     ${buyForm(fam, { T, h, mode: 'dialog', lang })}
   </div>
@@ -177,20 +261,25 @@ function dialogBody(fam, { T, h, lang = '' }) {
 // the gallery's main photo: loaded first, with its alt text and its real size (the media library's) or a square
 // (the gallery shows every variant's photos in it, so a product with variants has its own name as alt text)
 const mainImg = (src, altText) => seo.img(src, altText, { eager: true, attrs: (seo.imageInfo(src) ? '' : 'width="900" height="900" ') + 'data-gallery-main' });
-// o: { p, fam, T, h, cats, related, shop: { href, filters }, all, lang, alt (the main photo's alt text, ./seo.js) }
-function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/', filters: false }, all = false, lang = '', alt = '' }) {
+// o: { p, fam, T, h, cats, related, shop: { href, filters }, all, lang, alt (the main photo's alt text, ./seo.js),
+// tree (categories.tree(): the menu with parents and children), path (the product's category from the top: Clothing ›
+// Hoodies), swatches (the related products' colours) }
+function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/', filters: false }, all = false, lang = '', alt = '', tree = null, path = null, swatches: sw = null }) {
   const catHref = (c) => (shop.filters ? `${shop.href}?cat=${encodeURIComponent(c)}#products` : shop.href);
   const curCat = String(p.category || '').toLowerCase();
   const imgs = fam.images.length ? fam.images : [];
-  const total = cats.reduce((a, c) => a + c.n, 0);
+  const total = tree ? tree.roots.reduce((a, c) => a + c.n, 0) : cats.reduce((a, c) => a + c.n, 0);
+  const trail = path && path.length ? path : p.category ? [{ category: p.category, label: p.category }] : [];
   const crumbs = `<nav class="crumbs" aria-label="${T('Breadcrumb')}"><ol>
     <li><a href="${h.esc(shop.href)}">${icon('bag')}<span>${T('Shop')}</span></a></li>
-    ${p.category ? `<li>${shop.filters ? `<a href="${h.esc(catHref(p.category))}">${h.esc(p.category)}</a>` : `<span>${h.esc(p.category)}</span>`}</li>` : ''}
+    ${trail.map((c) => `<li>${shop.filters ? `<a href="${h.esc(catHref(c.category))}">${h.esc(c.label)}</a>` : `<span>${h.esc(c.label)}</span>`}</li>`).join('')}
     <li><span aria-current="page">${h.esc(fam.base)}</span></li>
   </ol></nav>`;
-  const catNav = shop.filters && cats.length > 1 ? `<nav class="shop-cats pd-cats" aria-label="${T('Categories')}">
+  const catNav_ = !shop.filters ? '' : tree ? catNav(tree, { h, t: T, href: catHref, allHref: `${shop.href}#products`, current: p.category || '', allLabel: T('All products'), allCount: total, cls: 'pd-cats' })
+    : cats.length > 1 ? `<nav class="shop-cats pd-cats" aria-label="${T('Categories')}">
     <a href="${h.esc(shop.href)}#products">${icon('grid')}<span>${T('All products')}</span> <small>${total}</small></a>${cats.map((c) => `<a href="${h.esc(catHref(c.category))}"${c.category.toLowerCase() === curCat ? ' aria-current="true"' : ''}>${h.esc(c.category)} <small>${c.n}</small></a>`).join('')}
   </nav>` : '';
+  const catLabel = trail.length ? trail[trail.length - 1].label : p.category;
   const sale = fam.min === fam.max && p.compare_cents > p.price_cents;
   const gallery = `<div class="pd-gallery" data-gallery>
     <figure class="product-detail__img pd-main">${imgs.length ? mainImg(imgs[0], fam.variants.length > 1 || !alt ? fam.base : alt) : '<span class="product__ph"></span>'}${sale ? `<span class="product__badge">−${Math.round((1 - p.price_cents / p.compare_cents) * 100)}%</span>` : ''}
@@ -198,10 +287,10 @@ function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/'
     </figure>
     ${imgs.length > 1 ? `<ul class="pd-thumbs" aria-label="${T('Photos')}">${imgs.map((u, i) => `<li><button type="button" data-gallery-thumb="${h.esc(u)}" aria-label="${h.esc(T('Photo {} of {}', i + 1, imgs.length))}" aria-pressed="${i === 0}"><img src="${h.esc(u)}" alt="" loading="lazy" decoding="async" width="96" height="96"></button></li>`).join('')}</ul>` : ''}
   </div>`;
-  const relHead = p.category && related.some((r) => String(r.category || '').toLowerCase() === curCat) ? T('More from {}', h.esc(p.category)) : T('You may also like');
+  const relHead = p.category && related.some((r) => String(r.category || '').toLowerCase() === curCat) ? T('More from {}', h.esc(catLabel)) : T('You may also like');
   return `<section class="page-head pd-head"><div class="wrap">${crumbs}<h1>${h.esc(fam.base)}</h1></div></section>
 <section class="sec pd" data-product-page><div class="wrap">
-  ${catNav}
+  ${catNav_}
   <div class="product-detail">
     ${gallery}
     <div class="product-detail__info">
@@ -215,9 +304,9 @@ function productPage({ p, fam, T, h, cats = [], related = [], shop = { href: '/'
   </div>
   ${related.length ? `<section class="pd-related" aria-labelledby="pd-related-h">
     <div class="shop-group__head"><h2 id="pd-related-h">${relHead}</h2>${p.category && shop.filters ? `<a href="${h.esc(catHref(p.category))}">${T('View all')}${icon('arrow-right')}</a>` : ''}</div>
-    ${h.collection(related.map((r) => card(r, { h, t: T, show: ['image', 'price', 'button', 'badge'], lang })), { cols: 4, mobile: 'scroll', label: relHead, t: T })}
+    ${h.collection(related.map((r) => card(r, { h, t: T, show: ['image', 'price', 'button', 'badge'], lang, swatches: sw && sw.get(famKey(r)) })), { cols: 4, mobile: 'scroll', label: relHead, t: T })}
   </section>` : ''}
 </div></section>`;
 }
 
-module.exports = { productHref, rows, categories, famKey, card, unitLine, buyForm, dialogBody, productPage, avail, match, FAM };
+module.exports = { productHref, rows, categories, famKey, card, unitLine, buyForm, dialogBody, productPage, avail, match, FAM, swatches, swatchRow, catNav, catCrumbs, SWATCHES };

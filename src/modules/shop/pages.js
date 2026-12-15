@@ -11,6 +11,9 @@ const ICON = {
   apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.7c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.8 1.2 1.8 2.6 3.1 2.5 1.3 0 1.7-.8 3.3-.8 1.5 0 1.9.8 3.3.8 1.4 0 2.2-1.2 3-2.4.9-1.4 1.3-2.7 1.3-2.8 0 0-2.5-1-2.5-4.2zM13.9 5.2c.7-.8 1.2-2 1-3.2-1 0-2.2.7-3 1.5-.6.7-1.2 1.9-1 3.1 1.1.1 2.3-.6 3-1.4z"/></svg>',
 };
 const json = (o) => JSON.stringify(o).replace(/</g, '\\u003c');
+const fx = require('./payments/fx-rates');   // prices in other currencies (15 Dec 2026)
+// every way to pay at checkout is the crypto checkout
+const onlyCrypto = (providers) => Array.isArray(providers) && providers.length > 0 && providers.every((p) => p && (p.id === 'kraken' || p.provider === 'kraken'));
 
 // the country select: names in the site's language, sorted, the shop's own country (the first code) on top (10 Dec 2026)
 function countryOptions(codes, lang, current) {
@@ -76,6 +79,8 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
     providers, accounts: s.accounts !== false, guest: s.guest_checkout !== false,
     customer: customer ? { name: customer.name, email: customer.email, phone: customer.phone || '', addresses: db.json.parse(customer.addresses, []) } : null,
     countries, points: points || null,
+    // prices in other currencies (./payments/fx-rates.js): what the summary says the customer pays, in the shop's currency
+    pay_base: fx.displayOn(s) ? (onlyCrypto(providers) ? T('You pay {} (in crypto at checkout)') : T('You pay {}')) : '',
     // local selling (./local.js)
     ordering, ahead, min_age: s.min_age || 0, phone_required: !!s.phone_required, lookup: !!s.address_lookup, areas_only: !!s.areas_only,
     // the address form per country (./address-formats.js) and the address suggestions (./address-lookup.js)
@@ -88,7 +93,7 @@ function checkout({ s, T, h, customer, providers, social, lang, points, ordering
   const maxBirth = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - (cfg.min_age || 0)); return d.toISOString().slice(0, 10); })();
   const field = (name, label, attrs = '', cls = '') => `<label class="ck-field${cls ? ' ' + cls : ''}"><span>${label}</span><input name="${name}" ${attrs}><small class="ck-err" data-err="${name}"></small></label>`;
   const steps = STEPS.map(([id, label], i) => `<li data-step-tab="${id}"><button type="button" data-goto="${id}" disabled><span class="ck-num">${i + 1}</span><span class="ck-label">${T(label)}</span></button></li>`).join('');
-  return `<section class="page-head ck-head"><div class="wrap"><h1>${T('Checkout')}</h1></div></section>
+  return `<section class="page-head ck-head"><div class="wrap"><h1>${T('Checkout')}</h1>${fx.slot(T, 'in-checkout')}</div></section>
 <section class="sec ck"><div class="wrap ck-grid" data-checkout-app>
   <nav class="ck-progress" aria-label="${T('Steps')}"><ol class="ck-steps">${steps}</ol></nav>
   <script type="application/json" id="hw-checkout">${json(cfg)}</script>

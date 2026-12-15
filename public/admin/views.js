@@ -551,7 +551,7 @@
       { name: 'price', type: 'text', label: 'Price in euros (incl. VAT)', input: 'text' }, { name: 'vat_rate', type: 'select', label: 'VAT', options: [['21', '21%'], ['9', '9%'], ['0', '0%']] },
       { name: 'stock', type: 'text', label: 'Stock', hint: 'Leave empty for unlimited.' }, { name: 'image', type: 'image', label: 'Image' },
       { name: 'compare', type: 'text', label: 'Was price in euros (optional)', hint: 'Shown crossed out next to the price, with a sale label.' },
-      { name: 'category', type: 'text', label: 'Category', hint: 'Products blocks can show one category.' },
+      { name: 'category', type: 'text', label: 'Category', hint: 'Choose one of Shop → Categories, or type a new one. Products blocks can show one category (with the categories under it).' },
       { name: 'weight', type: 'text', label: 'Weight in grams (optional)', hint: 'Used for shipping labels. Empty: the default weight from the shop settings.' },
       { name: 'brand', type: 'text', label: 'Brand (optional)', hint: 'Shown above the name and given to search engines.' },
       { name: 'deposit', type: 'text', label: 'Deposit in euros (optional)', hint: 'Charged on top of the price, for example on bottles and crates.' },
@@ -572,6 +572,7 @@
         : { name: '', slug: '', summary: '', description: '', price: '0.00', vat_rate: '21', stock: '', image: '', active: true, sort: 0, compare: '', category: '', featured: false, weight: '', brand: '', deposit: '', units: '', unit_label: '', group_key: '', options: '', images: '' };
       App.liveFields('form:product:' + (p ? p.id : 'new-' + App.user.id + '-' + Date.now()), box, fields, values, { modal: m, avatars: '#pr-people' }).then(function (f) {
         if (window.HWShopSeo) HWShopSeo.product(box, p, f);   // the product's SEO section (shop-seo-admin.js)
+        if (window.HWShopCatalog) HWShopCatalog.product(box, p, f);   // its category from the tree and its translations (shop-catalog-admin.js)
         $('[data-save]', m.el).addEventListener('click', function (e) {
           var v = f.data();
           var body = { name: v.name, slug: v.slug, summary: v.summary, description: v.description, price_cents: cents(v.price), vat_rate: +v.vat_rate, stock: v.stock === '' ? null : +v.stock, image: v.image, active: v.active, sort: v.sort, compare_cents: v.compare ? cents(v.compare) : null, category: v.category, featured: v.featured, weight_grams: v.weight ? +String(v.weight).replace(/\D/g, '') || null : null, brand: v.brand, deposit_cents: v.deposit ? cents(v.deposit) : null, units: v.units ? +String(v.units).replace(/\D/g, '') || null : null, unit_label: v.unit_label, group_key: v.group_key || '', options: v.options || '', images: String(v.images || '').split(/\s+/).filter(Boolean) };

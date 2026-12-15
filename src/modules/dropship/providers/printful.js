@@ -288,6 +288,8 @@ module.exports = {
       const preview = list(v.files).find((f) => f.type === 'preview') || list(v.files)[0];
       variants.push({ id: String(v.id), sku: text(v.sku, 80), name: text(v.name, 150).replace(new RegExp('^' + String(sp.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[-/]\\s*'), ''), cost_cents: c, retail_cents: cents(v.retail_price),
         stock: v.availability_status && v.availability_status !== 'active' ? 0 : null, image: httpsUrl(preview && preview.preview_url) || httpsUrl(v.product && v.product.image),
+        // its colour's own code for the swatch on the shop's cards ('#1c2541', 15 Dec 2026)
+        color_code: /^#?[0-9a-f]{6}$/i.test(String((cv && cv.color_code) || v.color_code || '')) ? '#' + String((cv && cv.color_code) || v.color_code).replace('#', '').toLowerCase() : '',
         // its colour and size as Printful names them (10 Dec 2026), when it does
         options: Object.fromEntries([['Colour', v.color || (cv && cv.color)], ['Size', v.size || (cv && cv.size)]].filter(([, x]) => x).map(([k, x]) => [k, text(x, 60)])) });
     }
@@ -297,7 +299,9 @@ module.exports = {
     const titles = first ? await categoryTitles(cfg).catch(() => new Map()) : new Map();
     const category = categoryOf(first && first.product, first && titles.get(+first.product.main_category_id), `${sp.name || ''} ${(svs[0] && svs[0].product && svs[0].product.name) || ''}`);
     spCats.set(String(sp.id), { at: Date.now(), v: category });
-    return { id: String(sp.id), title: text(sp.name, 150), description: describe(first && first.product.description), images, category, currency: currency || 'USD', url: '', variants };
+    // type: what the catalogue product is ("Hoodie · Unisex Heavy Blend Hoodie", "HOODIE"), for the shop's category tree
+    const type = first ? [[first.product.type_name, String(first.product.title || '').split('|')[0].trim()].filter(Boolean).join(' · '), String(first.product.type || '')].filter(Boolean) : [];
+    return { id: String(sp.id), title: text(sp.name, 150), type, description: describe(first && first.product.description), images, category, currency: currency || 'USD', url: '', variants };
   },
 
   // the countries Printful ships to (null: unknown)

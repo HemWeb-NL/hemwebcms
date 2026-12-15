@@ -114,11 +114,14 @@
       App.setTitle('Shop settings', '<div class="presence" id="ss-people"></div><button class="btn btn-red" data-save>Save</button>');
       c.innerHTML = '<div class="shop-set"><div class="stack"><div class="card ss-pay-link"><h2>Payment methods</h2><p class="small muted">Providers, the payment methods customers can choose, their fees and who pays them are under Payments; revenue and commission under Finance.</p>' +
         '<div class="row"><a class="btn btn-red btn-sm" href="#/payments">' + I('euro') + 'Payment methods and fees</a><a class="btn btn-sm" href="#/payments/providers">Providers</a><a class="btn btn-sm" href="#/finance">' + I('chart') + 'Finance</a></div></div>' +
+        '<div class="card form ss-fx" id="ss-fx"></div>' +
         '<div class="shop-set-head ss-ship-head"><h2>Shipping</h2><p class="small muted">Make labels from an order, send customers a track &amp; trace link and let them choose a pick-up point. Sendcloud and MyParcel cover several carriers with one account; PostNL and DHL need your own contract with them.</p></div>' +
         '<div class="card form" id="ss-ship-general"></div><div id="ss-ship" class="stack"></div></div>' +
         '<div class="card" id="ss-form"><h2>Shop</h2></div></div>';
       drawShipping(s);
       if (window.HWShopSeo) HWShopSeo.settings($('.shop-set > .stack', c));   // search engines and Google Shopping (shop-seo-admin.js)
+      if (window.HWShopCatalog) HWShopCatalog.settings($('.shop-set > .stack', c));   // product translations with Claude (shop-catalog-admin.js)
+      drawFx(s);
       var fields = [
         { name: 'checkout_enabled', type: 'checkbox', label: 'Checkout is open' },
         { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']], hint: 'Applies to every payment method.' },
@@ -164,6 +167,51 @@
             terms_url: v.terms_url, countries: cp.value, country_default: cp.home || '', pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout })
             .then(function (res) { f.saved(values = v); s = res.settings; drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
         });
+      });
+
+      // ---------- prices in other currencies (payments/fx-rates.js, 15 Dec 2026) ----------
+      function drawFx(st) {
+        var d = st.display_currency || { enabled: false, fiat: [], crypto: false }, L = st.display_lists || { majors: [], wider: [] }, r = st.display_rates || {};
+        var base = st.currency || 'EUR';
+        var names = null; try { names = new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'currency' }); } catch (e) { names = null; }
+        var nm = function (c) { try { return (names && names.of(c)) || c; } catch (e) { return c; } };
+        var box = function (c) {
+          var isBase = c === base;
+          return '<label class="check fx-cur"><input type="checkbox" data-fx-cur="' + c + '"' + (isBase || d.fiat.indexOf(c) >= 0 ? ' checked' : '') + (isBase ? ' disabled' : '') + '> <b translate="no">' + c + '</b> <span class="small muted">' + esc(nm(c)) + '</span></label>';
+        };
+        var when = function (iso) { return iso ? new Date(iso).toLocaleString(document.documentElement.lang || undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''; };
+        var rateLine = r.fiat_at ? esc(App.t('Exchange rates of {} (European Central Bank), fetched {}.', r.fiat_date || '–', when(r.fiat_at))) : esc(App.t('No exchange rates yet: they are fetched when a visitor first needs them.'));
+        var cryptoLine = d.crypto ? (r.crypto_at ? esc(App.t('Crypto prices fetched {}.', when(r.crypto_at))) : esc(App.t('No crypto prices yet: they are fetched when a visitor first needs them.'))) : '';
+        var widerOn = L.wider.some(function (c) { return d.fiat.indexOf(c) >= 0; });
+        $('#ss-fx', c).innerHTML = '<h2>' + esc(App.t('Prices in other currencies')) + '</h2>' +
+          '<p class="small muted">' + esc(App.t('Visitors can switch the prices they see to another currency: the majors and every cross between them, more currencies and crypto. Only for showing: orders, totals, VAT and the checkout stay in {}. The exchange rates are only fetched while this is on.', base)) + '</p>' +
+          '<label class="switch field"><input type="checkbox" data-fx="enabled"' + (d.enabled ? ' checked' : '') + '>' + esc(App.t('Visitors can switch prices to another currency')) + '</label>' +
+          '<div data-fx-opts' + (d.enabled ? '' : ' hidden') + '>' +
+          '<fieldset class="fx-set"><legend>' + esc(App.t('Major currencies')) + '</legend><div class="fx-grid">' + L.majors.map(box).join('') + '</div></fieldset>' +
+          '<details class="fx-more"' + (widerOn ? ' open' : '') + '><summary>' + esc(App.t('More currencies')) + '</summary><div class="fx-grid">' + L.wider.map(box).join('') + '</div></details>' +
+          '<label class="switch field"><input type="checkbox" data-fx="crypto"' + (d.crypto ? ' checked' : '') + (st.crypto_checkout ? '' : ' disabled') + '>' + esc(App.t('Also in crypto (the coins of the crypto checkout)')) + '</label>' +
+          (st.crypto_checkout ? '' : '<p class="small muted">' + esc(App.t('Switch on crypto payments under Payments first.')) + '</p>') +
+          '<p class="small" data-fx-status>' + rateLine + (cryptoLine ? ' ' + cryptoLine : '') + '</p></div>' +
+          '<div class="row"><button type="button" class="btn btn-red btn-sm" data-fx-save>' + esc(App.t('Save')) + '</button><button type="button" class="btn btn-sm" data-fx-refresh' + (d.enabled ? '' : ' disabled') + '>' + esc(App.t('Refresh rates now')) + '</button><span class="small" data-fx-result></span></div>';
+      }
+      $('#ss-fx', c).addEventListener('change', function (e) {
+        if (e.target.getAttribute('data-fx') !== 'enabled') return;
+        $('[data-fx-opts]', c).hidden = !e.target.checked;
+        // switched on with nothing chosen: the majors
+        if (e.target.checked && !$$('[data-fx-cur]:checked:not(:disabled)', c).length) $$('[data-fx-cur]', c).forEach(function (b) { if ((s.display_lists.majors || []).indexOf(b.getAttribute('data-fx-cur')) >= 0) b.checked = true; });
+      });
+      $('#ss-fx', c).addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        var out = $('[data-fx-result]', c);
+        if (b.hasAttribute('data-fx-save')) {
+          var body = { enabled: $('[data-fx="enabled"]', c).checked, crypto: $('[data-fx="crypto"]', c).checked,
+            fiat: $$('[data-fx-cur]', c).filter(function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-fx-cur'); }) };
+          App.busy(b, App.api('PUT', '/shop/settings', { display_currency: body }).then(function (x) { s = x.settings; drawFx(s); App.toast('Saved'); }).catch(App.fail));
+        }
+        if (b.hasAttribute('data-fx-refresh')) {
+          App.busy(b, App.api('POST', '/shop/currency-rates/refresh', {}).then(function (x) { s.display_rates = x.rates; drawFx(s); $('[data-fx-result]', c).innerHTML = chip('Updated', 'ok'); })
+            .catch(function (err) { out.innerHTML = chip('Failed', 'red') + ' <span>' + esc(err.message) + '</span>'; }));
+        }
       });
 
       // ---------- shipping ----------

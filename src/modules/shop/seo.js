@@ -289,17 +289,21 @@ function offer(x, { url, currency, own, s, seller }) {
  *   render.custom(req, res, { title: S.title, description: S.description, noindex: S.noindex, html, extra: S.extra })
  * fam: the product's family from ./variants.js (optional; worked out here otherwise).
  */
-function productPage(req, p, { lang, fam } = {}) {
+function productPage(req, p, { lang, fam, path: catTrail = null } = {}) {
   const s = settings(), st = site(), shopS = shopSettings();
   lang = lang || i18n.fromPath(req.path) || i18n.defaultLang();
   const base = origin(req);
   const F = family(p);
+  // a product in the page's language (./translate.js): its variants' names too
+  if (p._lang) { try { F.variants = require('./translate').localize(F.variants, p._lang); } catch { /* as they are */ } }
   if (fam && Array.isArray(fam.images) && fam.images.length) F.images = [...new Set([...fam.images, ...F.images])].slice(0, 24);
   const currency = shopS.currency || 'EUR';
   const canonLang = langRoutes() ? lang : null;
   const path = productPath(F.canonical.slug, canonLang);
   const url = base + path;
   const own = (() => { const a = seoOf(p.id); if (a.title || a.description || a.noindex || a.gtin || a.mpn || a.condition || F.canonical.id === p.id) return a; return seoOf(F.canonical.id); })();
+  // the search title and description in the page's language, where they were translated
+  if (p._seo) { if (p._seo.title) own.title = p._seo.title; if (p._seo.description) own.description = p._seo.description; }
   const many = F.variants.length > 1;
   const priceText = many && F.min !== F.max ? T(lang, 'from {}', money(F.min, currency)) : money(F.min, currency);
   const soldOut = F.variants.every((v) => v.stock === 0);
@@ -354,7 +358,9 @@ function productPage(req, p, { lang, fam } = {}) {
     const crumbs = [];
     if (sp) crumbs.push({ name: sp.title, item: base + sp.href });
     else crumbs.push({ name: st.name, item: base + i18n.homeHref(lang) });
-    if (p.category && catPath(sp, p.category)) crumbs.push({ name: p.category, item: base + catPath(sp, p.category) });
+    // Shop › Clothing › Hoodies › Product (the category tree, 15 Dec 2026)
+    const trail = Array.isArray(catTrail) && catTrail.length ? catTrail : p.category ? [{ category: p.category, label: p.category }] : [];
+    for (const c of trail) if (catPath(sp, c.category)) crumbs.push({ name: c.label || c.category, item: base + catPath(sp, c.category) });
     crumbs.push({ name, item: url });
     head.push(ldJson({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: c.item })) }));
   }
@@ -368,7 +374,7 @@ function productPage(req, p, { lang, fam } = {}) {
  * page's canonical address (its category, without sorting or tracking parameters), noindex for search results and
  * thin or unknown categories, a description per category, ItemList and BreadcrumbList. Once per page.
  */
-function catalog(ctx, { d, list, cats, fcat, fq }) {
+function catalog(ctx, { d, list, cats, fcat, fq, path = [] }) {
   if (!ctx || ctx.edit || !ctx.extra || !d || !d.filters || ctx.extra.shopCatalog) return;
   ctx.extra.shopCatalog = true;
   const s = settings(), lang = ctx.lang || i18n.defaultLang(), st = site();
@@ -384,7 +390,7 @@ function catalog(ctx, { d, list, cats, fcat, fq }) {
   if (cat) {
     const own = lines(s.category_texts, ':').get(String(cat.category).toLowerCase());
     const min = list.length ? Math.min(...list.map((p) => p.price_cents)) : 0;
-    ctx.extra.metaDescription = own || (list.length ? T(lang, '{}: {} products at {}, from {}.', cat.category, list.length, st.name, money(min, currency)) : '');
+    ctx.extra.metaDescription = own || (list.length ? T(lang, '{}: {} products at {}, from {}.', cat.label || cat.category, list.length, st.name, money(min, currency)) : '');
   }
   if (s.structured_data && list.length) {
     // one address per product (a product with variants once)
@@ -402,7 +408,11 @@ function catalog(ctx, { d, list, cats, fcat, fq }) {
     const home = ctx.page && st.home_page_id && +ctx.page.id === +st.home_page_id;
     crumbs.push({ name: st.name, item: base + i18n.homeHref(lang) });
     if (ctx.page && !home) crumbs.push({ name: ctx.page.meta_title || ctx.page.title, item: base + pagePath });
-    if (cat) crumbs.push({ name: cat.category, item: url });
+    // a category under a parent: Shop › Clothing › Hoodies
+    if (cat) {
+      for (const c of (Array.isArray(path) ? path : []).slice(0, -1)) crumbs.push({ name: c.label || c.category, item: base + pagePath + `?cat=${encodeURIComponent(c.category)}` });
+      crumbs.push({ name: cat.label || cat.category, item: url });
+    }
     if (crumbs.length > 1) head.push(ldJson({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: c.item })) }));
   }
   ctx.extra.head = (ctx.extra.head || '') + head.join('\n');
@@ -428,17 +438,21 @@ function sitemapUrls(base) {
     const alts = langs.length > 1 ? langs.map((l) => `<xhtml:link rel="alternate" hreflang="${l}" href="${xml(base + productPath(first.slug, l))}"/>`).join('') + `<xhtml:link rel="alternate" hreflang="x-default" href="${xml(base + productPath(first.slug, i18n.defaultLang()))}"/>` : '';
     for (const l of langs) urls.push(`<url><loc>${xml(base + productPath(first.slug, l))}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}${alts}${imgs}</url>`);
   }
-  // categories on the shop page of every language
+  // categories on the shop page of every language; a parent with the products of the categories under it (15 Dec 2026)
   const counts = new Map();
+  const under = new Map();   // category → the categories it covers (itself and those under it)
+  try { for (const n of require('./categories').tree(d).flat) { const names = require('./categories').namesUnder(n.category).map((x) => x.toLowerCase()); for (const x of names) { if (!under.has(x)) under.set(x, new Set()); under.get(x).add(n.category); } } } catch { /* a flat list */ }
   for (const p of rows) {
     const c = String(p.category || '').trim();
     if (!c) continue;
-    const k = c.toLowerCase();
-    const cur = counts.get(k) || { name: c, keys: new Set(), lastmod: '' };
-    cur.keys.add((hasCol('group_key') && p.group_key) || 'id:' + p.id);
-    const lm = String(p.updated_at || '').slice(0, 10);
-    if (lm > cur.lastmod) cur.lastmod = lm;
-    counts.set(k, cur);
+    for (const name of under.get(c.toLowerCase()) || [c]) {
+      const k = name.toLowerCase();
+      const cur = counts.get(k) || { name, keys: new Set(), lastmod: '' };
+      cur.keys.add((hasCol('group_key') && p.group_key) || 'id:' + p.id);
+      const lm = String(p.updated_at || '').slice(0, 10);
+      if (lm > cur.lastmod) cur.lastmod = lm;
+      counts.set(k, cur);
+    }
   }
   const pagesBy = new Map();
   for (const l of i18n.multi() ? i18n.languages() : [i18n.defaultLang()]) { const sp = shopPage(l); if (sp && sp.filters) pagesBy.set(l, sp); }

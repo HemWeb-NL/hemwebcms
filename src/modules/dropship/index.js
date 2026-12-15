@@ -29,6 +29,8 @@ const PERM = 'dropship.manage';
 const PROVIDERS = [require('./providers/cj'), require('./providers/bigbuy'), require('./providers/printful'), require('./providers/printify'), require('./providers/aliexpress'), require('./providers/shopify'), require('./providers/contrado'), require('./providers/trepstar')];
 // designs on supplier products, products added by their supplier id, new Printify products (custom.js)
 const custom = require('./custom');
+// the shop's category tree (15 Dec 2026): where an imported product goes
+const shopCategories = () => { try { return require('../shop/categories'); } catch { return { forImport: ({ category }) => String(category || '') }; } };
 const byId = (id) => PROVIDERS.find((p) => p.id === id);
 const d = () => db.get();
 const err = (status, message) => Object.assign(new Error(message), { status });
@@ -165,6 +167,10 @@ async function importProduct(b, userId = null) {
   // different as options (Colour, Size), from the supplier's own option names or from the names ("Black / M")
   const opts = variantOptions(prod.variants);
   const group = `ds:${p.id}:${prod.id}`.slice(0, 120);
+  // the category (15 Dec 2026): one chosen for this import stays as it is (the owner's); else a category of the shop's
+  // tree from the supplier's type and name (Clothing › Hoodies, made when missing), or the supplier's own when nothing fits
+  const chosen = String(b.category || '').trim().slice(0, 80);
+  const category = chosen || shopCategories().forImport({ type: prod.type, title: prod.title, category: b.supplier_category || prod.category || '' });
   const out = [];
   for (const v of vars) {
     const own = nImg && v.image ? await photoOf(v) : null;
@@ -175,8 +181,8 @@ async function importProduct(b, userId = null) {
     const name = vars.length > 1 && v.name ? `${prod.title} – ${v.name}` : prod.title;
     const img = (own || (gallery[0] && gallery[0].media) || {}).url || '';
     const body = { name: name.slice(0, 150), summary: b.summary !== undefined ? String(b.summary).slice(0, 300) : '', description: b.description !== undefined ? String(b.description) : prod.description, price_cents: price, vat_rate: [0, 9, 21].includes(+s.vat_rate) ? +s.vat_rate : 21,
-      stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(b.category || prod.category || '').slice(0, 80), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null,
-      group_key: group, options: opts.get(v.id) || {}, images: gallery.map((g) => g.media.url).filter(Boolean) };
+      stock: v.stock === null || v.stock === undefined ? null : Math.max(0, v.stock), image: img, category: String(category || '').slice(0, 80), ...(chosen ? {} : { category_source: 'auto' }), active: b.active === undefined ? true : !!b.active, weight_grams: prod.weight_grams || null,
+      group_key: group, options: opts.get(v.id) || {}, images: gallery.map((g) => g.media.url).filter(Boolean), ...(v.color_code ? { colour_hex: v.color_code } : {}) };
     const existing = linkOf(p.id, prod.id, v.id);
     let product;
     if (existing && d().prepare('SELECT 1 FROM products WHERE id = ?').get(existing.product_id)) product = (await shopCall('PUT', `/shop/products/${existing.product_id}`, body)).product;
@@ -262,7 +268,7 @@ async function autoImport(s = settings(), { max = 50 } = {}) {
     }
     for (const item of cat) {
       if (have.has(String(item.id)) || added >= max) continue;
-      try { const r = await importProduct({ provider: p.id, id: item.id, category: item.category || '' }); if (r.imported.length) added++; }
+      try { const r = await importProduct({ provider: p.id, id: item.id, supplier_category: item.category || '' }); if (r.imported.length) added++; }
       catch (e) { errors.push(`${p.name} ${item.id}: ${e.message}`); }
     }
   }

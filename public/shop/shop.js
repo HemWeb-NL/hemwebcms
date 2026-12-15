@@ -340,6 +340,64 @@
   });
   $$('[data-buy-form]').forEach(initBuy);
 
+  // ---------- colour swatches on product cards (15 Dec 2026) ----------
+  // hovering or focusing a swatch shows that colour's photo; a click or tap chooses it: the card's photo, its links (to
+  // the product page with that colour chosen) and its Buy button (the dialog opens on that colour) follow. Leaving the
+  // swatches shows the chosen colour again.
+  function cardOf(sw) { return sw.closest('.product'); }
+  function cardImg(card) { return $('.product__img img', card); }
+  function showSwatch(sw) {
+    var card = cardOf(sw), img = card && cardImg(card), src = sw.getAttribute('data-img');
+    if (!img || !src) return;
+    if (!img.hasAttribute('data-src0')) img.setAttribute('data-src0', img.getAttribute('src') || '');
+    if (img.getAttribute('src') !== src) { img.setAttribute('src', src); img.removeAttribute('srcset'); }
+  }
+  function restoreSwatch(row) {
+    var on = $('[data-swatch][aria-pressed="true"]', row), card = cardOf(row), img = card && cardImg(card);
+    if (on && on.getAttribute('data-img')) showSwatch(on);
+    else if (img && img.hasAttribute('data-src0')) img.setAttribute('src', img.getAttribute('data-src0'));
+  }
+  function chooseSwatch(sw) {
+    var row = sw.closest('[data-swatches]'), card = cardOf(sw);
+    if (!row || !card) return;
+    $$('[data-swatch]', row).forEach(function (b) { b.setAttribute('aria-pressed', String(b === sw)); });
+    showSwatch(sw);
+    var href = sw.getAttribute('data-href');
+    $$('a[href]', card).forEach(function (a) {
+      if (a.classList.contains('swatch-more')) return;
+      if (!a.hasAttribute('data-href0')) a.setAttribute('data-href0', a.getAttribute('href'));
+      if (href) a.setAttribute('href', href);
+    });
+    var buy = $('[data-buy]', card);
+    if (buy && /^[1-9]\d*$/.test(buy.getAttribute('data-buy') || '')) { buy.setAttribute('data-buy', sw.getAttribute('data-swatch')); if (href) buy.setAttribute('data-url', href); }
+  }
+  document.addEventListener('mouseover', function (e) { var sw = e.target.closest && e.target.closest('[data-swatch]'); if (sw) showSwatch(sw); });
+  document.addEventListener('mouseout', function (e) {
+    var row = e.target.closest && e.target.closest('[data-swatches]');
+    if (row && !(e.relatedTarget && row.contains(e.relatedTarget))) restoreSwatch(row);
+  });
+  document.addEventListener('focusin', function (e) { var sw = e.target.closest && e.target.closest('[data-swatch]'); if (sw) showSwatch(sw); });
+  document.addEventListener('focusout', function (e) {
+    var row = e.target.closest && e.target.closest('[data-swatches]');
+    if (row && !(e.relatedTarget && row.contains(e.relatedTarget))) restoreSwatch(row);
+  });
+  document.addEventListener('click', function (e) { var sw = e.target.closest && e.target.closest('[data-swatch]'); if (sw) { e.preventDefault(); chooseSwatch(sw); } });
+  // the photos of the colours are loaded once the card is near, so hovering shows them at once
+  if ('IntersectionObserver' in window) {
+    var warm = new IntersectionObserver(function (list) {
+      list.forEach(function (en) { if (!en.isIntersecting) return; warm.unobserve(en.target); $$('[data-swatch]', en.target).forEach(function (b) { var u = b.getAttribute('data-img'); if (u) { var i = new Image(); i.decoding = 'async'; i.src = u; } }); });
+    }, { rootMargin: '200px' });
+    $$('[data-swatches]').forEach(function (r) { warm.observe(r); });
+  }
+
+  // ---------- the category menu: one parent's panel open at a time, closed by Esc or a click elsewhere ----------
+  var cats = $$('[data-shop-cat]');
+  if (cats.length) {
+    cats.forEach(function (dt) { dt.addEventListener('toggle', function () { if (dt.open) cats.forEach(function (o) { if (o !== dt) o.open = false; }); }); });
+    document.addEventListener('click', function (e) { cats.forEach(function (dt) { if (dt.open && !dt.contains(e.target)) dt.open = false; }); });
+    document.addEventListener('keydown', function (e) { if (e.key !== 'Escape') return; cats.forEach(function (dt) { if (dt.open) { dt.open = false; var s = $('summary', dt); if (s && dt.contains(document.activeElement)) s.focus(); } }); });
+  }
+
   // ======================= checkout =======================
   var app = $('[data-checkout-app]');
   if (app) (function () {
@@ -397,7 +455,9 @@
         (c.deposit_cents ? '<div class="line"><span>' + T('Deposit') + '</span><span>' + priceTag(c.deposit_cents) + '</span></div>' : '') +
         '<div class="line"><span>' + (c.delivery === 'pickup' ? T('Pick-up') : c.delivery === 'point' ? T('Pick-up point') : T('Shipping')) + '</span><span>' + (c.shipping_cents ? priceTag(c.shipping_cents) : T('Free')) + '</span></div>' +
         (c.payment_fee_cents ? '<div class="line"><span>' + T('Payment costs') + '</span><span>' + priceTag(c.payment_fee_cents) + '</span></div>' : '') +
-        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', priceTag(c.vat_cents, true)) + '</p>';
+        '<div class="line total"><span>' + T('Total') + '</span><span><span data-cents="' + c.total_cents + '">' + money(c.total_cents) + '</span></span></div><p class="note">' + T('Including {} VAT', priceTag(c.vat_cents, true)) + '</p>' +
+        // prices shown in another currency (coin-price.js shows it then): what is paid, in the shop's own currency (15 Dec 2026)
+        (cfg.pay_base ? '<p class="note ck-pay-base" data-pay-base hidden>' + esc(cfg.pay_base).replace('{}', '<b>' + money(c.total_cents) + '</b>') + '</p>' : '');
     }
     // the payment step: the costs of each method for this cart, and methods that are not offered for this amount
     function paymentOptions(c) {

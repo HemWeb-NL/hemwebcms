@@ -93,7 +93,7 @@ module.exports = {
     if (!p) throw new SupplierError(`${NAME}: product ${id} not found`, 404);
     const images = [...new Set([p.bigImage, ...list(p.productImageSet), ...list(p.productImage)].map(httpsUrl).filter(Boolean))];
     return {
-      id: String(p.pid), title: text(p.productNameEn, 150), description: String(p.description || ''), images, currency: 'USD',
+      id: String(p.pid), title: text(p.productNameEn, 150), type: text(p.categoryName, 120), description: String(p.description || ''), images, currency: 'USD',
       url: `https://cjdropshipping.com/product/-p-${encodeURIComponent(p.pid)}.html`, weight_grams: Math.round(+p.productWeight || 0) || null,
       // a customisable (print on demand) product: attach your design before selling it (customizationVersion 5: POD 3.0)
       pod: +p.customization === 1 || String(p.productType) === '7' || +p.customizationVersion > 0, pod3: +p.customizationVersion === 5,

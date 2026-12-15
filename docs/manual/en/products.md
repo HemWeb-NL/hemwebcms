@@ -30,6 +30,33 @@ Two colleagues can work on the same product at the same time; you see each other
 - The **Products** block shows products on any page: all of them, the featured ones, one category or the ones on sale, in the order you choose, as a grid, carousel or list. Switch on *Visitors can search, filter by category and sort* for a catalogue page; it works without JavaScript and can be linked to (`?q=…&cat=…&sort=…`).
 - Products also show up in your site’s search and in the sitemap.
 
+## Categories
+
+A category can have categories under it: **Clothing** with *Hoodies*, *T-shirts*, *Hats & caps* …, **Accessories** with *Mugs*, *Stickers*, *Phone cases* …, **Home & living** with *Pillows*, *Posters & prints* …. Manage them under **Shop → Categories**: add a category, rename it (its products follow), put it under another one, change the order with the arrows, or remove it (its products and categories go to the category above it). A product is in one category; type or pick it in the product's **Category** field.
+
+On the site the category menu of a catalogue page shows the main categories; a main category with categories under it opens a panel with *All Clothing* and its categories (on a phone the panel spans the width of the menu). A main category's page shows the products of every category under it, with those categories as a row above the products and a breadcrumb *Shop › Clothing › Hoodies*. Product pages, the structured data for Google, the sitemap and the site search follow the same tree. A Products block that shows one category shows the categories under it too.
+
+**Imported products sort themselves.** A product imported from a supplier (dropshipping) goes into the category its type says (Printful's *HOODIE*, *T-SHIRT*, *MUG*, *STICKER*, a Shopify store's product type …), in the standard tree; a missing category is added. **Sort products into categories** does the same for products that are still in an old flat category or have none, once by itself after the update for supplier products. A product whose category you chose yourself is never moved. Switch it off with *Put imported supplier products in a category by themselves*.
+
+**In code.** The tree is the table `shop_categories` (`name`, `parent_id`, `sort`, `key` of the standard tree, `names` per language); a product's category stays its name in `products.category`, and `products.category_manual` is 1 when it was chosen by hand. `require('…/shop/categories')` gives `tree()`, `namesUnder(name)`, `pathOf(name)`, `ensureKey('hoodies')`, `classify([type, title])` and `sortProducts()`; the setting `shop_categories` is `{ auto: true }`. A site module that imports products itself sends `category_source: 'auto'` with a product so the owner's own choice is kept.
+
+## Colours on product cards
+
+A product with a colour option shows its colours as small round swatches on every product card (the catalogue, Products blocks, *You may also like*). Hovering or focusing a swatch shows that colour's photo; clicking or tapping it chooses it, so the card's links open the product page with that colour chosen and the **Buy** button opens on it. At most eight colours show, then *+3*. The colour comes from the supplier when it gives one (Printful's colour code, kept as `products.colour_hex`), else from its name (*Black*, *Navy Heather*, *Forest Green*, *Zwart* …).
+
+## Translations
+
+On a site in more than one language, or with products written in another language than the site (supplier products are usually in English), Claude can translate the products: their name, short description, description and search title and description. Set it up under **Shop settings → Translations**:
+
+1. Paste your Anthropic API key (console.anthropic.com → API keys). A key already saved for the live chat is used when you paste none. The key is stored encrypted and never shown again.
+2. Tick **Translate products with Claude** (it switches on when you save a key) and press **Translate all products**. The bar shows how far it is.
+
+New and changed products are then translated by themselves in the background, supplier products as soon as they are imported; it never holds up an import, and a product Claude could not do is tried again later. The description keeps its HTML; brand names, the site's name, the shop's coin (for example Pepecoin, PEP), sizes and colour names stay as they are (add more words under *Words that stay as they are*). The model is Claude Sonnet unless you fill in another one.
+
+The product editor has a **Translations** section with the texts per language. What you change there is yours: Claude never overwrites it (marked *written by hand*); empty a field to let Claude translate it again. Visitors see the product in the language of the page, and the original where there is no translation yet. Switched off, nothing is sent to Claude.
+
+**In code.** The texts are in `shop_product_i18n` (`product_id`, `lang`, `name`, `summary`, `description`, `seo_title`, `seo_description`, `manual`). The setting `shop_translate` is `{ enabled, auto, model, languages, keep, colours, source_lang }` (the key only through the admin). `require('…/shop/translate').localize(rows, lang)` gives product rows in a language.
+
 ## The cart and the checkout
 
 The cart is at `/cart`. The checkout has five steps on one page: cart, details, delivery, payment, and check and pay. It shows how much more is needed for free shipping, offers delivery to the door, to a pick-up point or pick-up at your shop, and can require customers to accept your terms. After paying, the customer sees their order at `/order/<code>` and gets an email.

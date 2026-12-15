@@ -108,6 +108,9 @@ function context(req, { page = null, title = '', description = '', noindex = fal
       return edit ? `<div class="cms-fixed" data-cms-fixed="${esc(f.key)}" data-cms-fixed-name="${esc(f.name)}">${html}</div>` : html;
     },
   };
+  // the shop's currency picker for the theme's header (prices in other currencies, Shop settings): '' when it is off;
+  // public/shop/coin-price.js fills it (15 Dec 2026)
+  ctx.currencyPicker = ctx.shopEnabled && !edit ? require('../modules/shop/payments/fx-rates').slot(ctx.t, 'in-head') : '';
   ctx.head = edit ? '<link rel="stylesheet" href="/admin/assets/frame.css">' : '';
   // hreflang: translations of this page (absolute when the public address is known)
   if (page && !draft && languages.some(l => l.translated && !l.current)) {

@@ -23,3 +23,41 @@
 .coin-menu .conv-list small { margin-left: auto; opacity: .65; font-size: 12px; }
 .coin-menu .conv-fiat { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--red, #c00); color: #fff; font-weight: 800; font-size: 11px; }
 @media print { .coin-menu { display: none; } }
+/* prices in other currencies (Shop settings): the currency picker in the header, on the product page and at checkout,
+   or at the bottom right (.cur-float) on a page without a place for it */
+.cur-pick[hidden] { display: none; }
+.cur-pick { position: relative; display: inline-flex; vertical-align: middle; }
+.cur-pick .cur-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line, rgba(0,0,0,.15));
+  background: var(--card, #fff); color: var(--ink, #1d1d1b); font: 600 13px/1 system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.cur-pick .cur-btn:hover { border-color: currentColor; }
+.cur-pick .cur-btn:focus-visible, .cur-pick .conv-list li:focus-visible { outline: 2px solid var(--accent, #2e7d32); outline-offset: 2px; }
+.cur-pick .cur-btn img { width: 16px; height: 16px; border-radius: 50%; }
+.cur-pick .cur-btn .conv-fiat { width: 18px; height: 18px; font-size: 10px; }
+.cur-pick .cur-chev { opacity: .6; transition: transform .15s; }
+.cur-pick.is-open .cur-chev { transform: rotate(180deg); }
+.cur-pick .cur-pop { position: absolute; right: 0; top: calc(100% + 8px); z-index: 70; width: 280px; max-width: calc(100vw - 32px); padding: 8px; text-align: left;
+  background: var(--card, #fff); color: var(--ink, #1d1d1b); border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 12px; box-shadow: 0 16px 40px rgba(0,0,0,.2); }
+.cur-pick.cur-float { position: fixed; right: 16px; bottom: 16px; z-index: 60; }
+.cur-pick.cur-float > .cur-btn { box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+.cur-pick.cur-float .cur-pop { top: auto; bottom: calc(100% + 8px); }
+.cur-pick .conv-search { width: 100%; height: 36px; padding: 0 10px; margin-bottom: 6px; border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 10px; background: transparent; color: inherit; font: inherit; }
+.cur-pick .conv-list { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+.cur-pick .conv-list li { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 9px; cursor: pointer; font: 500 14px system-ui, sans-serif; }
+.cur-pick .conv-list li[hidden] { display: none; }
+.cur-pick .conv-list li[data-code]:hover, .cur-pick .conv-list li[data-code]:focus { background: var(--slab-2, rgba(0,0,0,.06)); outline: none; }
+.cur-pick .conv-list li[aria-selected="true"] { font-weight: 700; }
+.cur-pick .conv-list li[aria-selected="true"]::after { content: "✓"; margin-left: 4px; }
+.cur-pick .conv-list li.cur-group { cursor: default; padding: 8px 9px 4px; font: 700 11px/1 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; opacity: .6; }
+.cur-pick .conv-list img { width: 20px; height: 20px; border-radius: 50%; }
+.cur-pick .conv-list small { margin-left: auto; opacity: .65; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.cur-pick .conv-fiat { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--red, #c00); color: #fff; font-weight: 800; font-size: 10px; letter-spacing: -.02em; }
+.cur-pick .cur-none, .cur-pick .cur-note { margin: 6px 4px 2px; font: 400 12px/1.4 system-ui, sans-serif; opacity: .7; }
+.cur-pick.in-buy { margin-left: auto; }
+.cur-pick.in-checkout { margin-left: auto; }
+.ck-head .wrap:has(.cur-pick.is-ready) { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ck-pay-base { font-weight: 500; }
+@media print { .cur-pick { display: none; } }
+/* a price that changed with a new rate flashes once (15 Dec 2026) */
+@keyframes hw-price-tick { 0% { background: rgba(250, 204, 21, .45); } 100% { background: transparent; } }
+.price-tick { animation: hw-price-tick .9s ease-out; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { .price-tick { animation: none; } }

@@ -42,7 +42,7 @@ These coins come after your own and customers can search them. For every payment
 
 **Picking the coin at checkout.** Under the crypto method the customer can pick the coin and its network right away, with a search; the order page then opens on that coin. They can also choose it after ordering.
 
-**Currencies for a site.** `/shop-api/coin-rates` gives every coin of the checkout with its euro price and the dollar rate (Kraken's public prices, two minutes old at most). A site with its own currency menu (for example pepecoin.be) uses it: when the visitor picks a currency or a coin there, the shop's prices follow.
+**Currencies for a site.** `/shop-api/coin-rates` gives every coin of the checkout with its euro price and the dollar rate (Kraken's public prices, a minute old at most). A site with its own currency menu (for example pepecoin.be) uses it: when the visitor picks a currency or a coin there, the shop's prices follow. It answers only while something that needs it is switched on (a coin under *Also show prices in*, the converter or prices in other currencies); otherwise nothing is fetched.
 
 **QR code and network fee.** Live payments show a QR code: the payment link with the amount (or the address) for a wallet app on a phone. The box also says about how much network fee the customer's wallet adds on top when sending; that fee goes to the network, not to you, and is not part of the amount to send. It is estimated from the network's current fees (Bitcoin and Litecoin: the fee rate of the next half hour; Ethereum and its tokens: the gas price) or a usual fee for other networks.
 
@@ -95,6 +95,46 @@ The amount is raised where needed to every minimum on the way: deposit, order si
 In **test mode** you need no key: prices, order books and market status are Kraken's real ones, but deposits, sales and withdrawals are simulated. The order page has a *Simulate the payment* button.
 
 > **Note:** The API key can trade and withdraw. It is stored encrypted and used only for the steps above, and withdrawals only go to what you saved in Kraken. Crypto payments can't be refunded from the CMS: send the crypto back from Kraken, or transfer euros to the customer and record the refund by hand.
+
+## Prices in other currencies
+
+Under **Shop settings → Prices in other currencies** visitors can switch the prices they see to another currency. It is off by default; while it is off, the shop fetches no exchange rates or crypto prices at all.
+
+- **Major currencies:** US dollar, euro, pound, yen, Swiss franc and the Canadian, Australian and New Zealand dollar are ticked when you switch it on. Any pair between them is a cross: prices are converted from the shop's currency through the euro.
+- **More currencies:** tick any of SEK, NOK, DKK, PLN, CZK, HUF, CNY, HKD, SGD, INR, KRW, MXN, BRL, ZAR, TRY and ILS.
+- **Also in crypto:** the coins of the crypto checkout, with their logos (needs crypto payments switched on).
+
+Visitors pick the currency from a small menu in the site's header, beside the price on a product page and at checkout (or at the bottom right on a page without a place for it). Their choice is kept in their browser. Every price then shows in that currency, marked as approximate (≈ £ 19.51); the checkout also says what they pay in the shop's own currency, for example *You pay € 22,95 (in crypto at checkout)*. Orders, totals, VAT and the payment stay in the shop's currency: the other currencies are only for showing.
+
+**Rates.** Currencies use the European Central Bank's daily reference rates (public, no key), coins the exchange's public prices. They are fetched the first time a visitor needs them after you switch the feature on, then at most every 6 hours (coins every few minutes). The last good rates are kept in the database, so they are there after a restart too. The card shows when the rates were fetched; **Refresh rates now** fetches them right away.
+
+**In code.** A site's own module can switch it on with the shop setting `display_currency`:
+
+```js
+db.setSetting('shop', { ...db.getSetting('shop', {}), display_currency: { enabled: true, fiat: ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'], crypto: true } });
+```
+
+A theme shows the header menu with `${c.currencyPicker}` (empty while the feature is off).
+
+## Live prices
+
+Prices shown in another currency or in a coin follow the rate live: while the page is visible, the rates are fetched again every minute (the server keeps them a minute), and a price that changed flashes briefly. Prices in the shop's own currency change only when you change them.
+
+**A site's own live price.** A site that has its own live price (pepecoin.be's PEP price over its WebSocket) hands it to the shop with a window event; the shop then paints the prices with it:
+
+```js
+const ev = new CustomEvent('hw:rate', { cancelable: true, detail: {
+  code: 'PEP',            // the currency or coin
+  eurPerUnit: 0.00031,    // euros for one unit
+  usdPerUnit: 0.00034,    // dollars for one unit (used when eurPerUnit is missing)
+  source: 'pepecoin.be',
+  at: Date.now(),         // when the price is from (ms)
+} });
+dispatchEvent(ev);
+if (ev.defaultPrevented) { /* the shop paints the prices: leave them to it */ }
+```
+
+Send it once on load and again with each new price; the shop's script loads deferred, so also send your latest price again on the `hw:rate-ready` event it dispatches once it listens. When the shop shows prices in that currency (its coin under *Also show prices in*, a site's own currency menu, or the coins of *Prices in other currencies*), it takes the rate, paints every price again and calls `preventDefault()`; the site then stops writing those prices itself. A pushed rate wins over the fetched one for two minutes. Amounts of an order itself (`data-fixed`, the exact amount to pay in a coin) never change. `window.HWPrices.refresh()` fetches the rates now, `window.HWPrices.setRate('PEP', 0.00031)` does what the event does.
 
 ## Payment methods and costs
 

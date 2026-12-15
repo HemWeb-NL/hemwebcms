@@ -42,7 +42,7 @@ Deze munten komen na je eigen munten en klanten kunnen erin zoeken. Bij elke bet
 
 **De munt kiezen bij het afrekenen.** Onder de cryptomethode kan de klant meteen de munt en het netwerk kiezen, met zoeken; de bestelpagina opent dan op die munt. Kiezen kan ook na het bestellen.
 
-**Valuta voor een site.** `/shop-api/coin-rates` geeft elke munt van het afrekenen met zijn europrijs en de dollarkoers (de openbare prijzen van Kraken, hooguit twee minuten oud). Een site met een eigen valutamenu (bijvoorbeeld pepecoin.be) gebruikt dat: kiest de bezoeker daar een valuta of munt, dan volgen de prijzen van de winkel.
+**Valuta voor een site.** `/shop-api/coin-rates` geeft elke munt van het afrekenen met zijn europrijs en de dollarkoers (de openbare prijzen van Kraken, hooguit een minuut oud). Een site met een eigen valutamenu (bijvoorbeeld pepecoin.be) gebruikt dat: kiest de bezoeker daar een valuta of munt, dan volgen de prijzen van de winkel. Het antwoordt alleen als iets wat het nodig heeft aan staat (een munt bij *Prijzen ook tonen in*, de omrekenaar of prijzen in andere valuta); anders wordt er niets opgehaald.
 
 **QR-code en netwerkkosten.** Bij live betalingen staat er een QR-code: de betaallink met het bedrag (of het adres) voor een wallet-app op een telefoon. Het vak zegt ook ongeveer hoeveel netwerkkosten de wallet van de klant erbij rekent bij het versturen; die kosten gaan naar het netwerk, niet naar jou, en horen niet bij het bedrag dat de klant stuurt. Ze worden geschat uit de actuele kosten van het netwerk (Bitcoin en Litecoin: het tarief voor het komende halfuur; Ethereum en zijn tokens: de gasprijs) of de gebruikelijke kosten voor andere netwerken.
 
@@ -95,6 +95,46 @@ Waar nodig wordt het bedrag verhoogd tot elk minimum onderweg: storting, ordergr
 In **testmodus** heb je geen sleutel nodig: koersen, orderboeken en marktstatus zijn de echte van Kraken, maar stortingen, verkopen en opnames worden nagebootst. De bestelpagina heeft een knop *De betaling nabootsen*.
 
 > **Let op:** Met de API-sleutel kan gehandeld en opgenomen worden. Hij wordt versleuteld bewaard en alleen voor de stappen hierboven gebruikt, en opnames gaan alleen naar wat je in Kraken hebt opgeslagen. Cryptobetalingen kun je niet vanuit de CMS terugbetalen: stuur de crypto terug vanuit Kraken, of maak euro’s over naar de klant en leg de terugbetaling met de hand vast.
+
+## Prijzen in andere valuta
+
+Onder **Winkelinstellingen → Prijzen in andere valuta** kunnen bezoekers de prijzen die ze zien omzetten naar een andere valuta. Standaard staat het uit; zolang het uit staat, haalt de winkel helemaal geen wisselkoersen of cryptoprijzen op.
+
+- **Grote valuta:** Amerikaanse dollar, euro, pond, yen, Zwitserse frank en de Canadese, Australische en Nieuw-Zeelandse dollar zijn aangevinkt als je het aanzet. Elk paar daartussen is een kruiskoers: prijzen worden vanuit de valuta van de winkel via de euro omgerekend.
+- **Meer valuta:** vink er een of meer aan van SEK, NOK, DKK, PLN, CZK, HUF, CNY, HKD, SGD, INR, KRW, MXN, BRL, ZAR, TRY en ILS.
+- **Ook in crypto:** de munten van het afrekenen met crypto, met hun logo’s (betalen met crypto moet aan staan).
+
+Bezoekers kiezen de valuta in een klein menu in de header van de site, naast de prijs op een productpagina en bij het afrekenen (of rechtsonder op een pagina zonder plek ervoor). Hun keuze wordt in hun browser bewaard. Elke prijs staat dan in die valuta, gemarkeerd als benadering (≈ £ 19,51); bij het afrekenen staat ook wat ze in de valuta van de winkel betalen, bijvoorbeeld *Je betaalt € 22,95 (in crypto bij het afrekenen)*. Bestellingen, totalen, btw en de betaling blijven in de valuta van de winkel: de andere valuta zijn alleen voor de weergave.
+
+**Koersen.** Valuta gebruiken de dagelijkse referentiekoersen van de Europese Centrale Bank (openbaar, geen sleutel), munten de openbare prijzen van de beurs. Ze worden opgehaald zodra een bezoeker ze voor het eerst nodig heeft nadat je de functie hebt aangezet, daarna hooguit elke 6 uur (munten elke paar minuten). De laatste goede koersen worden in de database bewaard, dus ze zijn er ook na een herstart. De kaart laat zien wanneer de koersen zijn opgehaald; **Koersen nu vernieuwen** haalt ze meteen op.
+
+**In code.** Een eigen module van een site kan het aanzetten met de winkelinstelling `display_currency`:
+
+```js
+db.setSetting('shop', { ...db.getSetting('shop', {}), display_currency: { enabled: true, fiat: ['USD', 'EUR', 'GBP', 'JPY', 'CHF', 'CAD', 'AUD', 'NZD'], crypto: true } });
+```
+
+Een thema toont het menu in de header met `${c.currencyPicker}` (leeg zolang de functie uit staat).
+
+## Live prijzen
+
+Prijzen in een andere valuta of munt volgen de koers live: zolang de pagina zichtbaar is, worden de koersen elke minuut opnieuw opgehaald (de server bewaart ze een minuut), en een prijs die veranderde licht even op. Prijzen in de eigen valuta van de winkel veranderen alleen als jij ze verandert.
+
+**De eigen live prijs van een site.** Een site met een eigen live prijs (de PEP-prijs van pepecoin.be via zijn WebSocket) geeft die met een window-event aan de winkel; de winkel tekent de prijzen er dan mee:
+
+```js
+const ev = new CustomEvent('hw:rate', { cancelable: true, detail: {
+  code: 'PEP',            // de valuta of munt
+  eurPerUnit: 0.00031,    // euro's voor één eenheid
+  usdPerUnit: 0.00034,    // dollars voor één eenheid (gebruikt als eurPerUnit ontbreekt)
+  source: 'pepecoin.be',
+  at: Date.now(),         // van wanneer de prijs is (ms)
+} });
+dispatchEvent(ev);
+if (ev.defaultPrevented) { /* de winkel tekent de prijzen: laat ze aan de winkel over */ }
+```
+
+Stuur het één keer bij het laden en daarna bij elke nieuwe prijs; het script van de winkel laadt uitgesteld, dus stuur je laatste prijs ook nog eens bij het event `hw:rate-ready` dat het verstuurt zodra het luistert. Als de winkel prijzen in die valuta toont (zijn munt onder *Prijzen ook tonen in*, een eigen valutamenu van de site, of de munten van *Prijzen in andere valuta*), neemt hij de koers over, tekent elke prijs opnieuw en roept `preventDefault()` aan; de site schrijft die prijzen dan niet meer zelf. Een doorgegeven koers gaat twee minuten vóór de opgehaalde. Bedragen van een bestelling zelf (`data-fixed`, het precieze bedrag om in een munt te betalen) veranderen nooit. `window.HWPrices.refresh()` haalt de koersen nu op, `window.HWPrices.setRate('PEP', 0.00031)` doet wat het event doet.
 
 ## Betaalmethoden en kosten
 

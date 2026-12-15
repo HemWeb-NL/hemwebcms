@@ -22,6 +22,9 @@ const V = require('./variants');          // products with variants: sizes, colo
 const catalog = require('./catalog');     // cards, the product page and the buy form (10 Dec 2026)
 const { icon } = require('./icons');
 const seo = require('./seo');             // webshop SEO: titles, canonical addresses, structured data, sitemap, feed (10 Dec 2026)
+const fx = require('./payments/fx-rates');   // prices in other currencies (15 Dec 2026)
+const CT = require('./categories');       // categories as a tree: Clothing › Hoodies (15 Dec 2026)
+const TR = require('./translate');        // product texts per language, translated by Claude (15 Dec 2026)
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'product';
@@ -52,6 +55,8 @@ const DEFAULTS = {
   // discount for large orders: [{ min: quantity, percent }]; counted over the products of discount_categories
   // (comma separated; empty: all products), taken off the unit prices so every payment provider gets the same total
   volume_discounts: [], discount_categories: '', discount_label: '',
+  // prices in other currencies for visitors (./payments/fx-rates.js): off by default; display only, orders stay in `currency`
+  display_currency: { enabled: false, fiat: fx.MAJORS.slice(), crypto: false },
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
 // checks other modules add to the checkout before an order is made (dropshipping: can the supplier ship to this address?):
@@ -156,7 +161,8 @@ function volumeDiscount(lines, s = settings()) {
   const tiers = (Array.isArray(s.volume_discounts) ? s.volume_discounts : []).map((t) => ({ min: Math.max(1, parseInt(t.min, 10) || 0), percent: Math.max(0, Math.min(90, +t.percent || 0)) }))
     .filter((t) => t.min > 1 && t.percent > 0).sort((a, b) => a.min - b.min);
   if (!tiers.length) return { percent: 0, label: '', count: 0, next: null };
-  const cats = String(s.discount_categories || '').split(',').map((c) => c.trim().toLowerCase()).filter(Boolean);
+  // a main category counts the categories under it (Clothing: its hoodies and T-shirts too, 15 Dec 2026)
+  const cats = [...new Set(String(s.discount_categories || '').split(',').map((c) => c.trim()).filter(Boolean).flatMap((c) => { try { return CT.namesUnder(c); } catch { return [c]; } }).map((c) => c.toLowerCase()))];
   const count = lines.filter((l) => !cats.length || cats.includes(String(l.category || '').toLowerCase())).reduce((a, l) => a + l.qty, 0);
   const hit = tiers.filter((t) => count >= t.min).pop();
   const up = tiers.find((t) => count < t.min);
@@ -319,7 +325,7 @@ module.exports = {
   // the Dutch for the texts of the product page, the buy dialog and the shop's icons, and of the webshop SEO (the
   // product editor's search section, the SEO settings, the shop page per category) (10 Dec 2026), next to
   // src/i18n/nl.json (which goes first): core/modules.js gives every module's `strings` to core/ui-i18n.js
-  strings: { nl: { ...require('./i18n-shop-ux.nl.json'), ...require('./i18n-shop-seo.nl.json') } },
+  strings: { nl: { ...require('./i18n-shop-ux.nl.json'), ...require('./i18n-shop-seo.nl.json'), ...require('./i18n-shop-catalog.nl.json') } },   // + the category tree and translations (15 Dec 2026)
   // what this shop can do, for site modules that work with older CMS versions too (pepecoin.be's merch section):
   // 'buy-dialog' ([data-buy] buttons open the buy dialog), 'product-lang' (/<lang>/product/<slug>), 'variants'
   features: ['buy-dialog', 'product-lang', 'variants'],
@@ -328,6 +334,7 @@ module.exports = {
   admin: [
     { id: 'orders', label: 'Orders', icon: 'cart', perm: 'shop.orders', order: 40 },
     { id: 'products', label: 'Products', icon: 'box', perm: 'shop.products', order: 41 },
+    { id: 'shop-categories', label: 'Categories', icon: 'list', perm: 'shop.products', order: 41 },
     { id: 'customers', label: 'Customers', icon: 'users', perm: 'shop.customers', order: 42 },
     { id: 'payments', label: 'Payments', icon: 'euro', perm: 'shop.settings', order: 43 },
     { id: 'finance', label: 'Finance', icon: 'chart', perm: 'shop.orders', order: 43 },
@@ -504,23 +511,28 @@ module.exports = {
         const where = ['active = 1'], args = [];
         if (d.source === 'featured') where.push('featured = 1');
         if (d.source === 'sale') where.push('compare_cents > price_cents');
-        if (d.source === 'category' && d.category) { where.push('lower(category) = lower(?)'); args.push(String(d.category).trim()); }
+        // a category with the categories under it (15 Dec 2026: Clothing shows its hoodies and T-shirts too)
+        if (d.source === 'category' && d.category) { const f = CT.filterSql(String(d.category).trim()); where.push(f.sql); args.push(...f.args); }
         // search, category and sorting chosen by the visitor (?q=…&cat=…&sort=…), not while editing
         const q = d.filters && !ctx.edit && ctx.req && ctx.req.query ? ctx.req.query : {};
         const fq = String(q.q || '').trim().slice(0, 60), fcat = String(q.cat || '').trim().slice(0, 80), fsort = CATALOG_SORTS[q.sort] && q.sort !== 'manual' ? String(q.sort) : '';
         // a product with variants counts once (10 Dec 2026)
-        const cats = d.filters ? catalog.categories(db.get(), where, args) : [];
+        const ct = d.filters ? CT.tree(db.get(), { where, args, lang: ctx.lang }) : null;
+        const cats = ct ? ct.flat : [];
         if (fq) { where.push("(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\' OR brand LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')"); const like = '%' + fq.replace(/[\\%_]/g, (m) => '\\' + m) + '%'; args.push(like, like, like, like); }
-        if (fcat) { where.push('lower(category) = lower(?)'); args.push(fcat); }
+        if (fcat) { const f = CT.filterSql(fcat); where.push(f.sql); args.push(...f.args); }
         const order = CATALOG_SORTS[fsort || d.sort] || 'sort, id';
         // the category or the search in the page's title (10 Dec 2026)
-        if (ctx.extra && !ctx.edit && (fcat || fq)) { const cat = fcat && cats.find((c) => c.category.toLowerCase() === fcat.toLowerCase()); ctx.extra.subtitle = fcat ? (cat ? cat.category : fcat) : t('Search: {}', fq); }
-        // one card per product: a product with variants once, with its lowest price (catalog.rows)
-        const list = catalog.rows(db.get(), { where, args, order, limit: lim });
-        seo.catalog(ctx, { d, list, cats, fcat, fq });   // the shop page: canonical per category, noindex for search, ItemList (./seo.js)
+        if (ctx.extra && !ctx.edit && (fcat || fq)) { const cat = fcat && cats.find((c) => c.category.toLowerCase() === fcat.toLowerCase()); ctx.extra.subtitle = fcat ? (cat ? cat.label : fcat) : t('Search: {}', fq); }
+        // one card per product: a product with variants once, with its lowest price (catalog.rows), its texts in the
+        // page's language (./translate.js) and its colours (swatches)
+        const list = TR.localize(catalog.rows(db.get(), { where, args, order, limit: lim }), ctx.lang);
+        const sw = catalog.swatches(db.get(), list);
+        const catPath = fcat && ct && ct.find(fcat) ? CT.pathOf(ct.find(fcat).category, { lang: ctx.lang }) : [];
+        seo.catalog(ctx, { d, list, cats, fcat, fq, path: catPath });   // the shop page: canonical per category, noindex for search, ItemList (./seo.js)
         const bar = d.filters ? (() => {
           const base = (ctx.path || '') + '';
-          const link = (extra) => { const u = new URLSearchParams(); if (fq) u.set('q', fq); if (fsort) u.set('sort', fsort); for (const [k, v] of Object.entries(extra)) { if (v) u.set(k, v); else u.delete(k); } const x = u.toString(); return h.esc(base + (x ? '?' + x : '') + '#products'); };
+          const raw = (extra) => { const u = new URLSearchParams(); if (fq) u.set('q', fq); if (fsort) u.set('sort', fsort); for (const [k, v] of Object.entries(extra)) { if (v) u.set(k, v); else u.delete(k); } const x = u.toString(); return base + (x ? '?' + x : '') + '#products'; };
           const sorts = [['manual', t('Popular')], ['price_asc', t('Price, low to high')], ['price_desc', t('Price, high to low')], ['name', t('Name A–Z')], ['sale', t('Offers first')]];
           return `<form class="shop-filter" method="get" action="${h.esc(base)}#products" role="search">
     <label class="shop-filter__q"><span class="sr">${t('Search')}</span><input type="search" name="q" value="${h.esc(fq)}" placeholder="${t('Search by name or brand')}" maxlength="60"></label>
@@ -528,25 +540,29 @@ module.exports = {
     <label class="shop-filter__sort"><span class="sr">${t('Sort')}</span><select name="sort" data-autosubmit>${sorts.map(([v, l]) => `<option value="${v}"${(fsort || 'manual') === v ? ' selected' : ''}>${h.esc(l)}</option>`).join('')}</select></label>
     <button class="btn btn-ghost-dark btn-sm">${icon('search')}<span>${t('Search')}</span></button>
   </form>
-  ${cats.length > 1 ? `<nav class="shop-cats" aria-label="${t('Categories')}"><a href="${link({ cat: '' })}"${!fcat ? ' aria-current="true"' : ''}>${icon('grid')}<span>${t('All')}</span></a>${cats.map((c) => `<a href="${link({ cat: c.category })}"${fcat.toLowerCase() === c.category.toLowerCase() ? ' aria-current="true"' : ''}>${h.esc(c.category)} <small>${c.n}</small></a>`).join('')}</nav>` : ''}
+  ${catalog.catNav(ct, { h, t, href: (c) => raw({ cat: c }), allHref: raw({ cat: '' }), current: fcat })}
+  ${catPath.length > 1 ? catalog.catCrumbs(catPath, { h, t, href: (c) => raw({ cat: c }), shopHref: raw({ cat: '' }), shopLabel: d.title || t('Shop') }) : ''}
   ${fq || fcat ? `<p class="shop-filter__count">${t('{} products', list.length)}${fq ? ' · ' + t('for “{}”', h.esc(fq)) : ''} · <a href="${h.esc(base)}#products">${t('Show all')}</a></p>` : ''}`;
         })() : '';
         const show = Array.isArray(d.show) ? d.show : ['image', 'summary', 'price', 'button', 'badge'];
         // the card with its Buy button, which opens the buy dialog (catalog.card, shop.js)
-        const card = (p) => catalog.card(p, { h, t, show, buttonText: d.button_text, lang: ctx.lang });
+        const card = (p) => catalog.card(p, { h, t, show, buttonText: d.button_text, lang: ctx.lang, swatches: sw.get(catalog.famKey(p)), catLabel: show.includes('category') && p.category ? CT.label(p.category, ctx.lang) : '' });
         const cards = list.map(card);
         // (10 Dec 2026) every category under its own heading with its first products and a link to all of them, until the
         // visitor searches or chooses a category
         const per = Math.max(0, Math.min(48, Math.round(+d.per_category || 0)));
         const grouped = per && d.filters && !fq && !fcat && d.source !== 'category' && cats.length > 1 ? (() => {
           const by = new Map(), other = [];
-          for (const p of list) { const k = String(p.category || '').trim().toLowerCase(); if (!k) other.push(p); else { if (!by.has(k)) by.set(k, []); by.get(k).push(p); } }
+          // per main category (15 Dec 2026): a hoodie under Clothing, with the T-shirts
+          const topOf = new Map();
+          for (const r of ct.roots) { const mark = (n) => { topOf.set(String(n.category).trim().toLowerCase(), r); n.children.forEach(mark); }; mark(r); }
+          for (const p of list) { const k = String(p.category || '').trim().toLowerCase(), r = topOf.get(k); if (!k || !r) other.push(p); else { const rk = String(r.category).toLowerCase(); if (!by.has(rk)) by.set(rk, []); by.get(rk).push(p); } }
           const base = (ctx.path || '') + '';
           const linkTo = (cat) => { const u = new URLSearchParams(); if (fsort) u.set('sort', fsort); u.set('cat', cat); return h.esc(base + '?' + u.toString() + '#products'); };
-          const groups = cats.map((c) => ({ name: c.category, items: by.get(String(c.category).trim().toLowerCase()) || [] })).filter((g) => g.items.length);
+          const groups = ct.roots.map((c) => ({ name: c.label, cat: c.category, items: by.get(String(c.category).trim().toLowerCase()) || [] })).filter((g) => g.items.length);
           if (other.length) groups.push({ name: t('Other'), items: other, all: false });
           return groups.map((g) => `<div class="shop-group">
-    <div class="shop-group__head"><h3>${h.esc(g.name)} <small>${g.items.length}</small></h3>${g.items.length > per && g.all !== false ? `<a href="${linkTo(g.name)}">${t('Show all {}', g.items.length)}</a>` : ''}</div>
+    <div class="shop-group__head"><h3>${h.esc(g.name)} <small>${g.items.length}</small></h3>${g.items.length > per && g.all !== false ? `<a href="${linkTo(g.cat || g.name)}">${t('Show all {}', g.items.length)}</a>` : ''}</div>
     ${h.collection(g.items.slice(0, per).map(card), { cols: d.cols, layout: d.layout, mobile: d.mobile, autoplay: d.autoplay, label: g.name, t })}
   </div>`).join('\n  ');
         })() : '';
@@ -605,6 +621,7 @@ module.exports = {
       render(d, { f, h, t, edit }) {
         const s = settings();
         if (!pay.enabled(s, 'kraken')) return edit ? `<section class="sec"><div class="wrap"><p class="cms-ph">${t('Switch on crypto payments under Shop → Payments → Kraken (crypto) first.')}</p></div></section>` : '';
+        fx.usedConverter();   // a page shows the converter: its rates may be fetched (payments/fx-rates.js)
         const L = { search: t('Search a coin'), notFound: t('No coin found.'), none: t('The rates are not available right now.'), eur: t('Euro'), usd: t('US dollar'), rates: t('live rates of {time}') };
         const sym = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
         return `<section class="sec b-converter"><div class="wrap">
@@ -714,7 +731,9 @@ module.exports = {
         providers: pay.view(s).map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/pay/${p.id}/webhook` : '' })),
         payment_methods: pay.methodsView(s),
         shipping: (() => { const v = ship.view(s); v.providers = v.providers.map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/ship/${p.id}/webhook` : '' })); v.sender_ready = ship.senderReady(ship.sender(s, db.getSetting('site', {}) || {})); return v; })(),
-        login_providers: require('../auth').providersFor('shop') };
+        login_providers: require('../auth').providersFor('shop'),
+        // prices in other currencies (payments/fx-rates.js): the setting, the lists to choose from, when the rates were fetched
+        display_currency: fx.config(s), display_lists: { majors: fx.MAJORS, wider: fx.WIDER }, display_rates: fx.status(), crypto_checkout: fx.cryptoCheckout(s) };
     };
     api.get('/shop/settings', gate, rbac.requirePerm('shop.settings'), (req, res) => res.json({ settings: publicSettings(req) }));
 
@@ -758,6 +777,8 @@ module.exports = {
         if (Array.isArray(b.provider_order)) next_ = pay.save(next_, 'mollie', { order: b.provider_order });
         if ((b.methods && typeof b.methods === 'object') || Array.isArray(b.method_order)) next_ = pay.saveMethods(next_, b.methods || {}, b.method_order);
         if (b.shipping && typeof b.shipping === 'object') next_ = ship.save(next_, b.shipping);
+        // prices in other currencies: { enabled, fiat: ['USD', …], crypto } (payments/fx-rates.js)
+        if (b.display_currency !== undefined) next_.display_currency = fx.normalize(b.display_currency, cur.display_currency);
         // local selling
         if (b.hours !== undefined) next_.hours = b.hours ? local.normalizeHours(b.hours) : null;
         if (b.areas !== undefined) next_.areas = local.normalizeAreas(b.areas);
@@ -839,6 +860,18 @@ module.exports = {
         res.json({ ok: true, mode, provider: id, message: r.message, methods: r.methods || [], settings: r.save && Object.keys(r.save).length ? publicSettings(req) : undefined });
       } catch (e) { next(e); }
     });
+    // prices in other currencies: fetch the rates now (the ECB's, and the crypto prices when crypto is offered); only while
+    // the feature is switched on, so a shop that does not show other currencies never asks the markets
+    api.post('/shop/currency-rates/refresh', gate, rbac.requirePerm('shop.settings'), async (req, res, next) => {
+      try {
+        const s = settings();
+        if (!fx.displayOn(s)) throw err(400, 'Switch on prices in other currencies first');
+        const c = fx.config(s);
+        const [f] = await Promise.all([fx.fiatRates({ force: true }), c.crypto && fx.cryptoCheckout(s) ? require('./payments/coin-price').allRates({ force: true }).catch(() => null) : null]);
+        if (!f && c.fiat.some((x) => x !== fx.baseOf(s))) throw err(502, 'The exchange rates could not be fetched right now');
+        res.json({ ok: true, rates: fx.status() });
+      } catch (e) { next(e); }
+    });
     // the settings screen asks a provider something (Kraken: an asset's deposit methods and EUR markets, the withdrawal
     // keys saved there), in the shop's current mode
     api.post('/shop/payments/:id/lookup', gate, rbac.requirePerm('shop.settings'), async (req, res, next) => {
@@ -872,6 +905,8 @@ module.exports = {
         units: (() => { const v = b.units !== undefined ? b.units : cur.units; const n = parseInt(v, 10); return !Number.isFinite(n) || n <= 1 ? null : Math.min(n, 1000); })(),
         unit_label: String(b.unit_label ?? cur.unit_label ?? '').trim().slice(0, 30),
         brand: String(b.brand ?? cur.brand ?? '').trim().slice(0, 80),
+        // the variant's colour for its swatch on the cards ('#1c2541'; a supplier's code, 15 Dec 2026)
+        colour_hex: require('./colours').cleanHex(b.colour_hex !== undefined ? b.colour_hex : cur.colour_hex || ''),
         // variants (10 Dec 2026): the group its variants share, what makes it different, more photos
         group_key: String(b.group_key ?? cur.group_key ?? '').trim().replace(/\s+/g, ' ').slice(0, 120),
         options: (() => { const o = V.parseOptions(b.options !== undefined ? b.options : cur.options); return Object.keys(o).length ? JSON.stringify(o) : ''; })(),
@@ -887,8 +922,11 @@ module.exports = {
       try {
         const p = productInput(req.body);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ?').get(p.slug)) p.slug += '-' + crypto.randomBytes(2).toString('hex');
-        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents, weight_grams, deposit_cents, units, unit_label, brand, group_key, options, images)
-          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents, @weight_grams, @deposit_cents, @units, @unit_label, @brand, @group_key, @options, @images)`).run(p);
+        // the category chosen here is the owner's (an import says category_source: 'auto'), so nothing moves it by itself
+        p.category_manual = p.category && req.body.category_source !== 'auto' ? 1 : 0;
+        const r = d().prepare(`INSERT INTO products (slug, name, summary, description, price_cents, vat_rate, stock, image, active, sort, category, featured, compare_cents, weight_grams, deposit_cents, units, unit_label, brand, group_key, options, images, colour_hex, category_manual)
+          VALUES (@slug, @name, @summary, @description, @price_cents, @vat_rate, @stock, @image, @active, @sort, @category, @featured, @compare_cents, @weight_grams, @deposit_cents, @units, @unit_label, @brand, @group_key, @options, @images, @colour_hex, @category_manual)`).run(p);
+        CT.touch(p.category);   // every category in use is in the tree
         res.status(201).json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(r.lastInsertRowid)) });
       } catch (e) { next(e); }
     });
@@ -899,8 +937,13 @@ module.exports = {
         if (!cur) throw err(404, 'Product not found');
         const p = productInput(req.body, cur);
         if (d().prepare('SELECT 1 FROM products WHERE slug = ? AND id != ?').get(p.slug, cur.id)) throw err(409, 'Another product already uses this URL');
+        // a category changed here by hand is the owner's from now on; an import (category_source: 'auto') never changes that
+        const moved = req.body.category !== undefined && String(p.category).toLowerCase() !== String(cur.category || '').toLowerCase();
+        p.category_manual = req.body.category_source === 'auto' ? (cur.category_manual || 0) : moved ? (p.category ? 1 : 0) : (cur.category_manual || 0);
+        if (req.body.category_source === 'auto' && cur.category_manual) p.category = cur.category;
         d().prepare(`UPDATE products SET slug=@slug, name=@name, summary=@summary, description=@description, price_cents=@price_cents,
-          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, weight_grams=@weight_grams, deposit_cents=@deposit_cents, units=@units, unit_label=@unit_label, brand=@brand, group_key=@group_key, options=@options, images=@images, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
+          vat_rate=@vat_rate, stock=@stock, image=@image, active=@active, sort=@sort, category=@category, featured=@featured, compare_cents=@compare_cents, weight_grams=@weight_grams, deposit_cents=@deposit_cents, units=@units, unit_label=@unit_label, brand=@brand, group_key=@group_key, options=@options, images=@images, colour_hex=@colour_hex, category_manual=@category_manual, updated_at=datetime('now') WHERE id=@id`).run({ ...p, id: cur.id });
+        CT.touch(p.category);
         res.json({ product: productRow(d().prepare('SELECT * FROM products WHERE id = ?').get(cur.id)) });
       } catch (e) { next(e); }
     });
@@ -1639,16 +1682,34 @@ module.exports = {
       if (!p) return next();
       const want = +req.query.variant || 0;
       if (want && want !== p.id && p.group_key) { const q = d().prepare('SELECT * FROM products WHERE id = ? AND group_key = ? AND active = 1').get(want, p.group_key); if (q) p = q; }
-      const fam = V.family(d(), p);
+      // ?colour=Black (a card's colour swatch, 15 Dec 2026): that colour chosen, its size still to choose
+      const colour = !want && p.group_key ? String(req.query.colour || '').trim().slice(0, 60) : '';
+      if (colour) {
+        const vs = d().prepare('SELECT * FROM products WHERE group_key = ? AND active = 1 ORDER BY CASE WHEN stock = 0 THEN 1 ELSE 0 END, sort, id').all(p.group_key);
+        const q = vs.find((v) => Object.entries(V.readOptions(v)).some(([k, x]) => V.kindOf(k) === 'colour' && String(x).toLowerCase() === colour.toLowerCase()));
+        if (q) p = q;
+      }
+      // the texts in the page's language (./translate.js), the original where there is no translation
+      p = TR.one(p, lang);
+      const fam = TR.localizeFamily(V.family(d(), p), lang);
       const shop = pages.shopPage(lang);
-      const cats = catalog.categories(d());
+      const tree = CT.tree(d(), { lang });
+      const cats = tree.flat;
       const fk = catalog.famKey(p);
-      let related = p.category ? catalog.rows(d(), { where: ['active = 1', 'lower(category) = lower(?)'], args: [p.category], limit: 8, exclude: fk }) : [];
-      if (related.length < 4) related = related.concat(catalog.rows(d(), { where: ['active = 1', ...(p.category ? ['lower(category) != lower(?)'] : [])], args: p.category ? [p.category] : [], order: 'featured DESC, sort, id', limit: 8 - related.length, exclude: fk }));
+      // more from its category, then from the categories beside it (the same parent), then the rest
+      const near = p.category ? CT.filterSql(p.category) : null;
+      let related = near ? catalog.rows(d(), { where: ['active = 1', near.sql], args: near.args, limit: 8, exclude: fk }) : [];
+      const path = p.category ? CT.pathOf(p.category, { lang }) : [];
+      if (related.length < 4 && path.length > 1) {
+        const up = CT.filterSql(path[path.length - 2].category), seen = new Set(related.map(catalog.famKey));
+        related = related.concat(catalog.rows(d(), { where: ['active = 1', up.sql], args: up.args, limit: 8, exclude: fk }).filter((r) => !seen.has(catalog.famKey(r))).slice(0, 8 - related.length));
+      }
+      if (related.length < 4) { const seen = new Set(related.map(catalog.famKey)); related = related.concat(catalog.rows(d(), { where: ['active = 1'], order: 'featured DESC, sort, id', limit: 16, exclude: fk }).filter((r) => !seen.has(catalog.famKey(r))).slice(0, 8 - related.length)); }
+      related = TR.localize(related, lang);
       // title, description, canonical address (every variant's address and ?variant= point at the product), Open Graph /
       // X product tags, JSON-LD Product or ProductGroup with its variants, breadcrumb and hreflang (./seo.js)
-      const S = seo.productPage(req, p, { lang, fam });
-      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt });
+      const S = seo.productPage(req, p, { lang, fam, path });
+      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt, tree, path, swatches: catalog.swatches(d(), related) });
       render.custom(req, res, { title: S.title, description: S.description, noindex: S.noindex, html, extra: S.extra });
     });
     // the buy dialog's content for a product (shop.js opens it from a Buy button): its photo, name, options, quantity and
@@ -1660,8 +1721,8 @@ module.exports = {
       const raw = String(req.query.lang || req.get('x-hemweb-lang') || '').toLowerCase().slice(0, 2);
       const lang = /^[a-z]{2}$/.test(raw) ? raw : siteLang();
       const Tl = (x, ...a) => ui.t(lang, x, ...a);
-      const fam = V.family(d(), p);
-      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang }), close: Tl('Close') });
+      const fam = TR.localizeFamily(V.family(d(), TR.one(p, lang)), lang);
+      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang, catLabel: p.category ? CT.label(p.category, lang) : '' }), close: Tl('Close') });
     });
 
     // coin logos for the crypto payments (payments/coin-logos.js), also for other sites
@@ -1719,3 +1780,6 @@ module.exports = {
 
 // webshop SEO (./seo.js): /shop-sitemap.xml, /shop-feed.xml, robots.txt lines, a product's SEO fields (10 Dec 2026)
 seo.extend(module.exports);
+// categories as a tree and product translations (15 Dec 2026): their tables, admin routes and background work
+CT.extend(module.exports);
+TR.extend(module.exports);

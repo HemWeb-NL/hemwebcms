@@ -77,3 +77,13 @@
 .cp-chip { display: inline-flex; align-items: center; gap: .25rem; padding: .1rem .2rem .1rem .55rem; border-radius: 99px; background: var(--slab-2); font-size: .8rem; }
 .cp-chip button { border: 0; background: transparent; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 .3rem; color: var(--muted); border-radius: 99px; }
 .cp-chip button:hover { color: var(--red-text); }
+/* Shop settings → Prices in other currencies */
+.ss-fx h2 { margin: 0 0 .25rem; }
+.ss-fx .fx-set { border: 0; padding: 0; margin: .6rem 0; }
+.ss-fx .fx-set legend { font-weight: 600; margin-bottom: .35rem; padding: 0; }
+.ss-fx .fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .25rem .75rem; }
+.ss-fx .fx-cur { display: flex; align-items: center; gap: .35rem; margin: 0; }
+.ss-fx .fx-more { margin: .4rem 0 .8rem; }
+.ss-fx .fx-more summary { cursor: pointer; font-weight: 600; }
+.ss-fx .fx-more .fx-grid { margin-top: .45rem; }
+.ss-fx [data-fx-status] { margin: .5rem 0 .75rem; }

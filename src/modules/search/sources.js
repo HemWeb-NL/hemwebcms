@@ -86,9 +86,16 @@ const BUILT_IN = [
     },
   },
   {
-    id: 'products', kinds: { product: 'Products', category: 'Categories' }, order: 20, events: ['settings'],
+    id: 'products', kinds: { product: 'Products', category: 'Categories' }, order: 20, events: ['settings', 'product'],
     enabled: () => on('shop') && (db.getSetting('shop', {}) || {}).storefront !== false,
-    version: () => { try { const r = db.get().prepare('SELECT COUNT(*) n, MAX(updated_at) u, SUM(active) a FROM products').get(); return `${r.n}|${r.u}|${r.a}`; } catch { return ''; } },
+    version: () => {
+      try {
+        const r = db.get().prepare('SELECT COUNT(*) n, MAX(updated_at) u, SUM(active) a FROM products').get();
+        // translations and the category tree (15 Dec 2026)
+        const x = (sql) => { try { const o = db.get().prepare(sql).get(); return `${o.n}|${o.u}`; } catch { return ''; } };
+        return `${r.n}|${r.u}|${r.a}|${x('SELECT COUNT(*) n, MAX(updated_at) u FROM shop_product_i18n')}|${x('SELECT COUNT(*) n, MAX(updated_at) u FROM shop_categories')}`;
+      } catch { return ''; }
+    },
     list() {
       let rows = [];
       try { rows = db.get().prepare('SELECT * FROM products WHERE active = 1 ORDER BY sort, id').all(); } catch { return []; }
@@ -100,22 +107,40 @@ const BUILT_IN = [
       try { V = require('../shop/variants'); } catch { /* an older shop without variants */ }
       const groups = new Map();
       for (const p of rows) { const k = p.group_key ? 'g:' + p.group_key : 'id:' + p.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
-      const out = [...groups.values()].map((list) => {
-        const p = list[0];
+      // translated products (the shop's ./translate.js, 15 Dec 2026): one result per language of the site, in its words
+      let TR = null, C = null;
+      try { TR = require('../shop/translate'); if (!TR.hasTable()) TR = null; } catch { TR = null; }
+      try { C = require('../shop/categories'); if (!C.hasTable()) C = null; } catch { C = null; }
+      const langs = i18n.languages(), many = langs.length > 1;
+      const catWords = (c, lang) => { if (!c) return ''; if (!C) return c; return C.pathOf(c, { lang }).map((x) => x.label).join(' · '); };
+      const out = [];
+      for (const list of groups.values()) {
+        const p0 = list[0];
         const opts = [];
         if (V) for (const v of list) for (const x of Object.values(V.readOptions(v))) if (x && !opts.includes(String(x))) opts.push(String(x));
         const prices = list.map((v) => v.price_cents).filter((c) => c > 0);
         const min = prices.length ? Math.min(...prices) : 0, max = prices.length ? Math.max(...prices) : 0;
-        return { id: list.length > 1 ? 'g:' + p.group_key : p.id, url: '/product/' + p.slug, title: V && list.length > 1 ? V.baseName(p) : p.name, kind: 'product', lang: '', description: strip(p.summary),
-          keywords: [p.category, p.brand, ...opts].filter(Boolean).join(' · '), text: strip(p.description), image: p.image || '',
-          meta: min ? (max > min ? `${money(min)} – ${money(max)}` : money(min)) : '' };
-      });
+        const id = list.length > 1 ? 'g:' + p0.group_key : p0.id;
+        const doc = (p, lang, url) => ({ id: lang ? `${lang}:${id}` : id, url, title: V && list.length > 1 ? V.baseName(p) : p.name, kind: 'product', lang, description: strip(p.summary),
+          keywords: [catWords(p.category, lang || i18n.defaultLang()), p.brand, ...opts].filter(Boolean).join(' · '), text: strip(p.description), image: p.image || '',
+          meta: min ? (max > min ? `${money(min)} – ${money(max)}` : money(min)) : '' });
+        const tr = TR ? langs.map((l) => TR.localize([p0], l)[0]) : [];
+        if (!tr.some((x) => x && x._lang)) { out.push(doc(p0, '', '/product/' + p0.slug)); continue; }
+        if (!many) { out.push(doc(tr[0], '', '/product/' + p0.slug)); continue; }
+        langs.forEach((l, i) => out.push(doc(tr[i], l, (i === 0 ? '' : '/' + l) + '/product/' + p0.slug)));
+      }
       // the product categories: the page with the products block that lets visitors choose a category (?cat=)
       const shopPage = productsPage();
       if (shopPage) {
-        const cats = new Map();
-        for (const list of groups.values()) { const c = String(list[0].category || '').trim(); if (c) { const k = c.toLowerCase(); if (!cats.has(k)) cats.set(k, { name: c, n: 0 }); cats.get(k).n++; } }
-        for (const [k, c] of cats) out.push({ id: 'cat:' + k, url: `${shopPage.url}?cat=${encodeURIComponent(c.name)}`, title: c.name, kind: 'category', lang: shopPage.lang, keywords: c.name, text: '', meta: String(c.n), boost: 0.9 });
+        // the tree (15 Dec 2026): a parent counts the products under it, its children name it in their keywords
+        if (C) {
+          for (const n of C.tree(db.get(), { lang: shopPage.lang }).flat) out.push({ id: 'cat:' + n.category.toLowerCase(), url: `${shopPage.url}?cat=${encodeURIComponent(n.category)}`, title: n.label, kind: 'category', lang: shopPage.lang,
+            keywords: [n.label, n.category !== n.label ? n.category : '', ...C.pathOf(n.category, { lang: shopPage.lang }).slice(0, -1).map((x) => x.label)].filter(Boolean).join(' · '), text: '', meta: String(n.n), boost: 0.9 });
+        } else {
+          const cats = new Map();
+          for (const list of groups.values()) { const c = String(list[0].category || '').trim(); if (c) { const k = c.toLowerCase(); if (!cats.has(k)) cats.set(k, { name: c, n: 0 }); cats.get(k).n++; } }
+          for (const [k, c] of cats) out.push({ id: 'cat:' + k, url: `${shopPage.url}?cat=${encodeURIComponent(c.name)}`, title: c.name, kind: 'category', lang: shopPage.lang, keywords: c.name, text: '', meta: String(c.n), boost: 0.9 });
+        }
       }
       return out;
     },

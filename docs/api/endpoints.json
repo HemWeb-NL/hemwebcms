@@ -2101,6 +2101,76 @@
    "query": [],
    "body": []
   },
+  "GET /shop/categories": {
+   "module": "shop",
+   "en": "The shop's category tree: every category with its parent, depth, order, the key of the standard tree, its names per language and how many products it has (itself and with the categories under it); the sorting setting and the last sorting.",
+   "nl": "De categorieboom van de winkel: elke categorie met haar bovenliggende categorie, diepte, volgorde, de sleutel van de standaardboom, haar namen per taal en hoeveel producten ze heeft (zelf en met de categorieën eronder); de indelingsinstelling en de laatste indeling.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/categories": {
+   "module": "shop",
+   "en": "Add a category: `name` (unique) and optionally `parent_id`. Answers with the tree.",
+   "nl": "Een categorie toevoegen: `name` (uniek) en eventueel `parent_id`. Antwoordt met de boom.",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/categories/:id": {
+   "module": "shop",
+   "en": "Rename a category (its products follow), move it under another one (`parent_id`, null: at the top; never under itself), set its `sort` or its `names` per language.",
+   "nl": "Een categorie hernoemen (haar producten gaan mee), onder een andere zetten (`parent_id`, null: bovenaan; nooit onder zichzelf), haar `sort` of haar `names` per taal zetten.",
+   "query": [],
+   "body": []
+  },
+  "DELETE /shop/categories/:id": {
+   "module": "shop",
+   "en": "Remove a category: its products and the categories under it go to the category above it.",
+   "nl": "Een categorie verwijderen: haar producten en de categorieën eronder gaan naar de categorie erboven.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/categories/:id/move": {
+   "module": "shop",
+   "en": "Move a category one place up or down among the categories beside it (`dir`: up or down).",
+   "nl": "Een categorie één plaats omhoog of omlaag zetten tussen de categorieën naast haar (`dir`: up of down).",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/categories/defaults": {
+   "module": "shop",
+   "en": "Add the standard tree (Clothing, Accessories, Home & living with their categories) in the site's language; existing categories with those names are used.",
+   "nl": "De standaardboom toevoegen (Kleding, Accessoires, Wonen met hun categorieën) in de taal van de site; bestaande categorieën met die namen worden gebruikt.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/categories/settings": {
+   "module": "shop",
+   "en": "The category setting: `auto` (imported supplier products get a category of the tree by themselves).",
+   "nl": "De categorie-instelling: `auto` (geïmporteerde producten van leveranciers krijgen vanzelf een categorie van de boom).",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/categories/settings": {
+   "module": "shop",
+   "en": "Switch automatic sorting of imported products on or off (`auto`).",
+   "nl": "Het vanzelf indelen van geïmporteerde producten aan- of uitzetten (`auto`).",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/categories/sort-products": {
+   "module": "shop",
+   "en": "Sort products into the tree: supplier products (with `all`: also the owner's own) without a category or in an old flat one go into the category their type and name say. Never a product whose category was chosen by hand; running it again changes nothing. Answers with the tree and `result`.",
+   "nl": "Producten in de boom indelen: producten van leveranciers (met `all`: ook die van de eigenaar) zonder categorie of in een oude platte categorie gaan naar de categorie die hun type en naam zeggen. Nooit een product waarvan de categorie met de hand gekozen is; nog eens uitvoeren verandert niets. Antwoordt met de boom en `result`.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/currency-rates/refresh": {
+   "module": "shop",
+   "en": "Prices in other currencies: fetch the exchange rates (the ECB’s daily reference rates, and the crypto prices when crypto is offered) now. Only while the feature is switched on (`display_currency.enabled` in the shop settings); answers `rates` with when they were fetched.",
+   "nl": "Prijzen in andere valuta: de wisselkoersen nu ophalen (de dagelijkse referentiekoersen van de ECB, en de cryptoprijzen als crypto wordt aangeboden). Alleen als de functie aan staat (`display_currency.enabled` in de winkelinstellingen); antwoordt `rates` met wanneer ze zijn opgehaald.",
+   "query": [],
+   "body": []
+  },
   "GET /shop/customers": {
    "module": "shop",
    "en": "The customer accounts (`q` to search).",
@@ -2277,6 +2347,7 @@
     "active",
     "brand",
     "category",
+    "category_source",
     "compare_cents",
     "deposit_cents",
     "description",
@@ -2326,6 +2397,7 @@
     "active",
     "brand",
     "category",
+    "category_source",
     "compare_cents",
     "deposit_cents",
     "description",
@@ -2370,6 +2442,20 @@
    "module": "shop",
    "en": "Delete a product (orders keep their lines).",
    "nl": "Een product verwijderen (bestellingen houden hun regels).",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/products/:id/translations": {
+   "module": "shop",
+   "en": "A product's texts per language of the site (name, short description, description, search title and description), which fields were written by hand, the status of Claude's translation, the language it is written in and its own texts.",
+   "nl": "De teksten van een product per taal van de site (naam, korte beschrijving, beschrijving, zoektitel en -beschrijving), welke velden met de hand geschreven zijn, de status van de vertaling door Claude, de taal waarin het geschreven is en zijn eigen teksten.",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/products/:id/translations": {
+   "module": "shop",
+   "en": "Write a product's texts in a language by hand (`translations: { nl: { name, … } }`, for every variant of the product): a changed field is marked as written by hand and never overwritten by Claude; an empty field goes back to Claude.",
+   "nl": "De teksten van een product in een taal met de hand schrijven (`translations: { nl: { name, … } }`, voor elke variant van het product): een veranderd veld wordt gemarkeerd als zelf geschreven en nooit door Claude overschreven; een leeg veld gaat terug naar Claude.",
    "query": [],
    "body": []
   },
@@ -2423,8 +2509,8 @@
   },
   "PUT /shop/settings": {
    "module": "shop",
-   "en": "Change the shop’s settings. Send only what you change.",
-   "nl": "De instellingen van de winkel wijzigen. Stuur alleen wat je wijzigt.",
+   "en": "Change the shop’s settings. Send only what you change. Prices in other currencies: `display_currency` `{ enabled, fiat: [\"USD\", \"GBP\", …], crypto }`.",
+   "nl": "De instellingen van de winkel wijzigen. Stuur alleen wat je wijzigt. Prijzen in andere valuta: `display_currency` `{ enabled, fiat: [\"USD\", \"GBP\", …], crypto }`.",
    "query": [],
    "body": []
   },
@@ -2472,6 +2558,48 @@
    "module": "shop",
    "en": "Ask the shipping service for the shipment’s status.",
    "nl": "De verzenddienst vragen naar de status van de zending.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/translations/run": {
+   "module": "shop",
+   "en": "Translate every product that still needs it now, in the background (also the ones that failed before). Needs translating switched on and a Claude key. Answers with the status.",
+   "nl": "Elk product dat het nog nodig heeft nu vertalen, op de achtergrond (ook de producten die eerder mislukten). Vertalen moet aan staan en er moet een Claude-sleutel zijn. Antwoordt met de status.",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/translations/settings": {
+   "module": "shop",
+   "en": "The translation settings (on/off, automatic, model, languages, words to keep, colours, the language products are written in; the key only masked and where it comes from) and the status.",
+   "nl": "De vertaalinstellingen (aan/uit, automatisch, model, talen, woorden die blijven, kleuren, de taal waarin producten geschreven zijn; de sleutel alleen gemaskeerd en waar hij vandaan komt) en de status.",
+   "query": [],
+   "body": []
+  },
+  "PUT /shop/translations/settings": {
+   "module": "shop",
+   "en": "Change the translation settings. `anthropic_key` is stored encrypted (empty: keep, `-`: remove; a first key switches translating on); `model` is a Claude model id; `languages` the site languages to translate into (empty: all).",
+   "nl": "De vertaalinstellingen wijzigen. `anthropic_key` wordt versleuteld bewaard (leeg: houden, `-`: verwijderen; een eerste sleutel zet het vertalen aan); `model` is een Claude-model-id; `languages` de talen van de site om naar te vertalen (leeg: alle).",
+   "query": [],
+   "body": []
+  },
+  "GET /shop/translations/status": {
+   "module": "shop",
+   "en": "How far the translations are: translations in all, ready, waiting, failed (tried again later), whether a run is busy and with what, and the last error.",
+   "nl": "Hoe ver de vertalingen zijn: vertalingen in totaal, klaar, wachtend, mislukt (later opnieuw), of er een ronde bezig is en waarmee, en de laatste fout.",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/translations/stop": {
+   "module": "shop",
+   "en": "Stop the translation run that is busy (after the product it is on).",
+   "nl": "De vertaalronde die bezig is stoppen (na het product waar ze mee bezig is).",
+   "query": [],
+   "body": []
+  },
+  "POST /shop/translations/test": {
+   "module": "shop",
+   "en": "Check the Claude key and model with one short translation.",
+   "nl": "De Claude-sleutel en het model controleren met één korte vertaling.",
    "query": [],
    "body": []
   },
