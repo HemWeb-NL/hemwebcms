@@ -337,15 +337,22 @@ function productPage(req, p, { lang, fam, path: catTrail = null } = {}) {
     let ld;
     if (many) {
       const opts = F.variants.map(optionsOf);
+      // (15 Dec 2026) only what Google takes for variesBy (size, color, material, pattern): a phone case's Model is left
+      // out there (each variant's name still says it, "Pepecoin iPhone Case – Glossy / iPhone 11"), as is a "size" that
+      // is a phone
+      const dev = (v) => !!(V && V.isDevice && V.isDevice(v));
+      const optOf = (o, k) => (o[k] != null && o[k] !== '' && !(k === 'Size' && dev(o[k])) ? String(o[k]) : undefined);
       const varies = [];
-      if (opts.some((o) => o.Size)) varies.push('https://schema.org/size');
-      if (opts.some((o) => o.Colour)) varies.push('https://schema.org/color');
+      if (opts.some((o) => optOf(o, 'Size'))) varies.push('https://schema.org/size');
+      if (opts.some((o) => optOf(o, 'Colour'))) varies.push('https://schema.org/color');
+      if (opts.some((o) => optOf(o, 'Material'))) varies.push('https://schema.org/material');
+      if (opts.some((o) => optOf(o, 'Pattern'))) varies.push('https://schema.org/pattern');
       const map = seoMap();
       ld = { '@context': 'https://schema.org', '@type': 'ProductGroup', '@id': url + '#product', name, description: desc, url, brand, category: p.category || undefined,
         productGroupID: String(p.group_key || F.canonical.id), variesBy: varies.length ? varies : undefined, image: images.length ? images.slice(0, 10) : undefined,
         hasVariant: F.variants.slice(0, 100).map((v, i) => {
           const o = opts[i], vown = map.get(v.id) || EMPTY;
-          return { '@type': 'Product', sku: String(v.id), name: alt(v), image: (v.image ? [abs(base, v.image), ...imagesOf(v).map((u) => abs(base, u))] : images.slice(0, 1)).slice(0, 10), ...ids(vown), size: o.Size || undefined, color: o.Colour || undefined,
+          return { '@type': 'Product', sku: String(v.id), name: alt(v), image: (v.image ? [abs(base, v.image), ...imagesOf(v).map((u) => abs(base, u))] : images.slice(0, 1)).slice(0, 10), ...ids(vown), size: optOf(o, 'Size'), color: optOf(o, 'Colour'), material: optOf(o, 'Material'), pattern: optOf(o, 'Pattern'),
             offers: offer(v, { url: `${url}?variant=${v.id}`, currency, own: vown.condition ? vown : own, s, seller }) };
         }) };
     } else {
@@ -397,11 +404,13 @@ function catalog(ctx, { d, list, cats, fcat, fq, path = [] }) {
     // (15 Dec 2026) once per colour, with that colour chosen (?colour=; the product page's canonical address stays)
     const seen = new Set(), items = [];
     for (const p of list) {
-      const key = ((hasCol('group_key') && p.group_key) || 'id:' + p.id) + (p.card_colour ? '\u001f' + String(p.card_colour).toLowerCase() : '');
+      // (15 Dec 2026) every option that makes its own product likewise (?colour=Glossy&model=iPhone%2011: rows()'s card_query)
+      const q = p.card_query != null ? p.card_query : p.card_colour ? '?colour=' + encodeURIComponent(p.card_colour) : '';
+      const key = ((hasCol('group_key') && p.group_key) || 'id:' + p.id) + (q ? '\u001f' + q.toLowerCase() : '');
       if (seen.has(key)) continue;
       seen.add(key);
       const F = !(hasCol('group_key') && p.group_key) ? { canonical: p } : family(p);
-      items.push(base + productPath(F.canonical.slug, langRoutes() ? lang : null) + (p.card_colour ? '?colour=' + encodeURIComponent(p.card_colour) : ''));
+      items.push(base + productPath(F.canonical.slug, langRoutes() ? lang : null) + q);
       if (items.length >= 50) break;
     }
     head.push(ldJson({ '@context': 'https://schema.org', '@type': 'ItemList', itemListElement: items.map((u, i) => ({ '@type': 'ListItem', position: i + 1, url: u })) }));
@@ -443,9 +452,15 @@ function sitemapUrls(base) {
   const counts = new Map();
   const under = new Map();   // category → the categories it covers (itself and those under it)
   try { for (const n of require('./categories').tree(d).flat) { const names = require('./categories').namesUnder(n.category).map((x) => x.toLowerCase()); for (const x of names) { if (!under.has(x)) under.set(x, new Set()); under.get(x).add(n.category); } } } catch { /* a flat list */ }
-  // a category's products as the shop counts them: with colour cards on (15 Dec 2026) every colour of a product
-  const perColour = (() => { try { return require('./catalog').colourCards(); } catch { return false; } })();
-  const cardKey = (p) => { const g = (hasCol('group_key') && p.group_key) || 'id:' + p.id; const c = perColour && p.group_key ? String(optionsOf(p).Colour || '').trim().toLowerCase() : ''; return c ? g + '\u001f' + c : g; };
+  // a category's products as the shop counts them: with colour cards on (15 Dec 2026) every colour of a product, and
+  // every value of each option that makes its own product (a phone case per phone)
+  const split = (() => { try { return require('./catalog').splitOn(); } catch { return []; } })();
+  const cardKey = (p) => {
+    const g = (hasCol('group_key') && p.group_key) || 'id:' + p.id;
+    if (!split.length || !p.group_key) return g;
+    const o = optionsOf(p);
+    return g + split.map((x) => '\u001f' + String(x.keys.map((k) => o[k]).find((v) => v != null && v !== '') || '').trim().toLowerCase()).join('');
+  };
   for (const p of rows) {
     const c = String(p.category || '').trim();
     if (!c) continue;

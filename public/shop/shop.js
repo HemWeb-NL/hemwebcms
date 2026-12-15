@@ -282,7 +282,9 @@
     if (!d.open) d.showModal();
     document.documentElement.classList.add('buy-open');
     $('[data-buy-close]', d).focus();
-    fetch('/shop-api/product/' + id + '/buy?lang=' + encodeURIComponent(LANG), { headers: { Accept: 'application/json', 'X-Hemweb-Lang': LANG }, credentials: 'same-origin' })
+    // the options of a card that makes its own product (data-buy-with="model=iPhone%2012", 15 Dec 2026): chosen in it
+    var withOpts = (btn.getAttribute('data-buy-with') || '').replace(/[^\w%.~=&+!*'()-]/g, '');
+    fetch('/shop-api/product/' + id + '/buy?lang=' + encodeURIComponent(LANG) + (withOpts ? '&' + withOpts : ''), { headers: { Accept: 'application/json', 'X-Hemweb-Lang': LANG }, credentials: 'same-origin' })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || L('Something went wrong')); return j; }); })
       .then(function (j) {
         if (seq !== dlgSeq || !d.open) return;

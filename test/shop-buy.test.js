@@ -13,7 +13,7 @@ test('variant names split into options; sizes in their natural order', () => {
   assert.deepEqual(V.splitNames(['M / Forest Green', 'S / Forest Green']), [{ Size: 'M', Colour: 'Forest Green' }, { Size: 'S', Colour: 'Forest Green' }], 'size first works too');
   assert.deepEqual(V.splitNames(['S', 'M', 'XL']), [{ Size: 'S' }, { Size: 'M' }, { Size: 'XL' }]);
   assert.deepEqual(V.splitNames(['11 oz', '15 oz']), [{ Size: '11 oz' }, { Size: '15 oz' }]);
-  assert.deepEqual(V.splitNames(['iPhone 14', 'iPhone 15']), [{ Variant: 'iPhone 14' }, { Variant: 'iPhone 15' }]);
+  assert.deepEqual(V.splitNames(['iPhone 14', 'iPhone 15']), [{ Model: 'iPhone 14' }, { Model: 'iPhone 15' }], 'phones: the Model (15 Dec 2026)');
   assert.deepEqual(V.splitNames(['Black / M', 'Gift box', 'Sticker set']), [{ Variant: 'Black / M' }, { Variant: 'Gift box' }, { Variant: 'Sticker set' }], 'names that do not split the same way stay one option');
   assert.deepEqual(V.sortValues('size', ['XL', 'S', '3XL', 'M', '2XL', 'XS', 'L', '5XL', '4XL']), ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL']);
   assert.deepEqual(V.sortValues('size', ['XXL', 'Small', 'Medium']), ['Small', 'Medium', 'XXL']);

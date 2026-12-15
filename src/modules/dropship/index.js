@@ -165,12 +165,13 @@ async function importProduct(b, userId = null) {
   const markup = b.markup_pct !== undefined && b.markup_pct !== '' ? Math.max(0, Math.min(+b.markup_pct, 1000)) : s.markup_pct;
   // the variants of one supplier product are one product in the shop (10 Dec 2026): one group, and what makes each
   // different as options (Colour, Size), from the supplier's own option names or from the names ("Black / M")
-  const opts = variantOptions(prod.variants);
   const group = `ds:${p.id}:${prod.id}`.slice(0, 120);
   // the category (15 Dec 2026): one chosen for this import stays as it is (the owner's); else a category of the shop's
   // tree from the supplier's type and name (Clothing › Hoodies, made when missing), or the supplier's own when nothing fits
   const chosen = String(b.category || '').trim().slice(0, 80);
   const category = chosen || shopCategories().forImport({ type: prod.type, title: prod.title, category: b.supplier_category || prod.category || '' });
+  // a phone case's phones are its Model, not its Size (15 Dec 2026: "iPhone 11", "Samsung Galaxy S20")
+  const opts = variantOptions(prod.variants, { category: [category, prod.category, b.supplier_category].filter(Boolean).join(' · '), type: prod.type, title: prod.title });
   const out = [];
   for (const v of vars) {
     const own = nImg && v.image ? await photoOf(v) : null;
@@ -194,18 +195,38 @@ async function importProduct(b, userId = null) {
       .run(product.id, p.id, prod.id, v.id, v.sku || '', prod.title.slice(0, 150), cost, s.currency, body.stock, manual ? 0 : 1, markup, JSON.stringify(gallery.map((g) => g.media.url)));
     out.push({ product_id: product.id, name: product.name, url: product.url, price_cents: price, cost_cents: cost, stock: body.stock, variant: v.name || null });
   }
+  // the variants of this product not imported again this time (only some chosen) follow: their Size is the Model too
+  if ([...opts.values()].some((o) => o && o.Model)) renameInGroup(group, 'Size', 'Model');
   return { ok: true, supplier: p.name, title: prod.title, imported: out, images: gallery.length, skipped_variants: skipped, note: skipped ? `Only the first ${max} variants were imported (max_variants).` : undefined };
 }
 
 // the options of a supplier product's variants → Map(variant id → { Colour: 'Black', Size: 'M' }): the supplier's own
-// (variant.options, when every variant has them), else split from the variant names (shop/variants.js)
-function variantOptions(variants) {
+// (variant.options, when every variant has them), else split from the variant names (shop/variants.js). (15 Dec 2026)
+// Sizes that are phones ("iPhone 11"), or the sizes of a phone case (hint: { category, type, title }), are the Model.
+function variantOptions(variants, hint = {}) {
   const V = require('../shop/variants');
   const list = Array.isArray(variants) ? variants : [];
   const own = list.map((v) => V.parseOptions(v && v.options));
-  if (list.length && own.every((o) => Object.keys(o).length)) return new Map(list.map((v, i) => [v.id, own[i]]));
-  const split = V.splitNames(list.map((v) => v.name || '')) || [];
-  return new Map(list.map((v, i) => [v.id, list.length > 1 || (v.name && split[i] && (split[i].Size || split[i].Colour)) ? split[i] || {} : {}]));
+  let opts;
+  if (list.length && own.every((o) => Object.keys(o).length)) opts = own;
+  else {
+    const split = V.splitNames(list.map((v) => v.name || '')) || [];
+    opts = list.map((v, i) => (list.length > 1 || (v.name && split[i] && (split[i].Size || split[i].Colour || split[i].Model)) ? split[i] || {} : {}));
+  }
+  opts = V.modelOptions(opts, hint);
+  return new Map(list.map((v, i) => [v.id, opts[i]]));
+}
+// an option renamed in every variant of a shop product (group) that has it and not the new name already
+function renameInGroup(group, from, to) {
+  const V = require('../shop/variants');
+  let n = 0;
+  for (const r of d().prepare('SELECT id, options FROM products WHERE group_key = ?').all(group)) {
+    const o = V.readOptions(r);
+    if (!(from in o) || to in o) continue;
+    d().prepare("UPDATE products SET options = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(V.renameKey(o, from, to)), r.id);
+    n++;
+  }
+  return n;
 }
 
 // ------------------------------------------------------------------ sync (stock, cost, price)

@@ -122,12 +122,22 @@
       if (window.HWShopSeo) HWShopSeo.settings($('.shop-set > .stack', c));   // search engines and Google Shopping (shop-seo-admin.js)
       if (window.HWShopCatalog) HWShopCatalog.settings($('.shop-set > .stack', c));   // product translations with Claude (shop-catalog-admin.js)
       drawFx(s);
+      // the other options that can make their own product (15 Dec 2026): the names the products use (sizes never), Model
+      // always; a checkbox each, Colour being colour_cards above
+      var splitNames = (s.split_names || [{ name: 'Colour' }, { name: 'Model' }]).map(function (x) { return x.name; }).filter(function (n) { return n !== 'Colour'; });
+      var splitOn = s.split_options || ['Colour', 'Model'];
+      var splitFields = splitNames.map(function (n, i) {
+        return n === 'Model'
+          ? { name: 'split_' + i, type: 'checkbox', label: 'Show each model as its own product', hint: 'A phone case for several phones gets a card per phone (“Pepecoin iPhone Case – iPhone 11”), and per colour where it has several: with its photo and price, and its Buy button and link open that phone. Sizes never make a product of their own.' }
+          : { name: 'split_' + i, type: 'checkbox', label: App.t('Show each “{}” as its own product', n), hint: 'Each of its values gets a card of its own, with its Buy button and link opening that value.' };
+      });
       var fields = [
         { name: 'checkout_enabled', type: 'checkbox', label: 'Checkout is open' },
         { name: 'mode', type: 'select', label: 'Mode', options: [['test', 'Test (no real payments)'], ['live', 'Live']], hint: 'Applies to every payment method.' },
         // every colour of a product as a product of its own in the shop (15 Dec 2026)
         { type: 'html', html: '<h3 class="ss-h">' + esc(App.t('Products in the shop')) + '</h3>' },
         { name: 'colour_cards', type: 'checkbox', label: 'Show each colour as its own product', hint: 'A product in several colours gets a card per colour in the shop, the categories, the Products blocks and related products: with that colour’s photo, name and price, and its Buy button and link open that colour. The product page stays one page with every colour. Off: one card per product, with its colours as dots.' },
+      ].concat(splitFields).concat([
         { type: 'html', html: '<h3 class="ss-h">Delivery</h3>' },
         { name: 'shipping', type: 'text', label: 'Shipping costs (€)' }, { name: 'free_from', type: 'text', label: 'Free shipping from (€, 0 = never)' },
         // the countries: a picker (country-picker.js) instead of typed codes (10 Dec 2026)
@@ -149,9 +159,10 @@
         { type: 'html', html: '<h3 class="ss-h">General</h3>' },
         { name: 'public_url', type: 'text', input: 'url', label: 'Public address of the shop (optional)', placeholder: 'https://www.example.com', hint: 'Used for the return and status addresses of the payment providers. Empty: the address of the site.' },
         { name: 'order_prefix', type: 'text', label: 'Order number prefix' }, { name: 'description', type: 'text', label: 'Payment description', hint: '{number} is replaced by the order number.' },
-      ];
+      ]);
       var values = { checkout_enabled: s.checkout_enabled, mode: s.mode, public_url: s.public_url, shipping: eur(s.shipping_cents), free_from: eur(s.free_shipping_from_cents), order_prefix: s.order_prefix, description: s.description,
         terms_url: s.terms_url, countries: s.countries, country_default: s.country_default || '', pickup: !!s.pickup, address_provider: s.address_provider || '', address_key: '', pickup_label: s.pickup_label, pickup_address: s.pickup_address, pickup_note: s.pickup_note, accounts: s.accounts !== false, guest_checkout: s.guest_checkout !== false, colour_cards: s.colour_cards !== false };
+      splitNames.forEach(function (n, i) { values['split_' + i] = splitOn.indexOf(n) >= 0; });
       var cp = { value: s.countries, home: s.country_default || '' }, picker = null, form = null;
       var cpChanged = function (st) { if (form) { form.live.set(['countries'], st.value).catch(function () {}); form.live.set(['country_default'], st.home || '').catch(function () {}); } };
       var ready = App.liveFields('form:shop-settings', $('#ss-form', c), fields, values, { avatars: '#ss-people',
@@ -167,7 +178,8 @@
         $('[data-save]').addEventListener('click', function (e) {
           var v = f.data();
           App.busy(e.currentTarget, App.api('PUT', '/shop/settings', { checkout_enabled: v.checkout_enabled, mode: v.mode, public_url: v.public_url, shipping_cents: cents(v.shipping), free_shipping_from_cents: cents(v.free_from), order_prefix: v.order_prefix, description: v.description,
-            terms_url: v.terms_url, countries: cp.value, country_default: cp.home || '', pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout, colour_cards: v.colour_cards })
+            terms_url: v.terms_url, countries: cp.value, country_default: cp.home || '', pickup: v.pickup, address_provider: v.address_provider, address_key: v.address_key || undefined, pickup_label: v.pickup_label, pickup_address: v.pickup_address, pickup_note: v.pickup_note, accounts: v.accounts, guest_checkout: v.guest_checkout, colour_cards: v.colour_cards,
+            split_options: (v.colour_cards ? ['Colour'] : []).concat(splitNames.filter(function (n, i) { return !!v['split_' + i]; })) })
             .then(function (res) { f.saved(values = v); s = res.settings; drawShipping(s); App.toast('Shop settings saved'); }).catch(App.fail));
         });
       });

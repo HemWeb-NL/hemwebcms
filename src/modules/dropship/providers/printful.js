@@ -11,6 +11,7 @@
 //                the card or credit on your Printful account); external_id is the shop order, so a retry finds it
 // Calls are spaced (Printful allows 120 a minute); a 429 stops the background questions for a while.
 const { request, cents, list, text, httpsUrl, SupplierError } = require('./common');
+const V = require('../../shop/variants');   // a phone case's Size named Model (15 Dec 2026)
 
 const BASE = 'https://api.printful.com';
 const NAME = 'Printful';
@@ -293,6 +294,10 @@ module.exports = {
         // its colour and size as Printful names them (10 Dec 2026), when it does
         options: Object.fromEntries([['Colour', v.color || (cv && cv.color)], ['Size', v.size || (cv && cv.size)]].filter(([, x]) => x).map(([k, x]) => [k, text(x, 60)])) });
     }
+    // a phone case's sizes are the phones it fits (Size "iPhone 11"): its Model (15 Dec 2026), for Printful's type
+    // PHONE-CASE or when every size is a phone
+    const named = V.modelOptions(variants.map((v) => v.options), { type: first ? [first.product.type, first.product.type_name, first.product.title] : [], title: sp.name });
+    variants.forEach((v, i) => { v.options = named[i]; });
     // the mockups of every variant (each colour), the store's thumbnail first
     const mockups = svs.flatMap((v) => list(v.files).filter((f) => f.type === 'preview').map((f) => httpsUrl(f.preview_url)));
     const images = [...new Set([httpsUrl(sp.thumbnail_url), ...mockups, ...variants.map((v) => v.image)].filter(Boolean))].slice(0, 10);

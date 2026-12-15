@@ -105,9 +105,10 @@ function createIndex() {
       keywords: String(input.keywords || '').slice(0, 2000), image: String(input.image || ''), meta: String(input.meta || '').slice(0, 120),
       boost: Number.isFinite(+input.boost) && +input.boost > 0 ? Math.min(+input.boost, 10) : 1, external: Boolean(input.external),
       source: String(input.source || ''), titleFold: '', terms: null,
-      // other addresses of the same result, each for its own words (a product's colours: "black" → ?colour=Black),
+      // other addresses of the same result, each for its own words (a product's colours: "black" → ?colour=Black; its
+      // models, 15 Dec 2026: "iphone 13" → ?model=iPhone%2013, so up to 200),
       // chosen when the query has all of an address's words (alt()); not searched themselves
-      alts: Array.isArray(input.alts) ? input.alts.filter((a) => a && a.url && a.words).slice(0, 60).map((a) => ({ words: tokenize(a.words), url: String(a.url), image: String(a.image || '') })).filter((a) => a.words.length) : null,
+      alts: Array.isArray(input.alts) ? input.alts.filter((a) => a && a.url && a.words).slice(0, 200).map((a) => ({ words: tokenize(a.words), url: String(a.url), image: String(a.image || '') })).filter((a) => a.words.length) : null,
     };
     doc.titleFold = fold(doc.title).replace(/\s+/g, ' ').trim();
     doc.titleTerms = new Set(tokenize(doc.title));

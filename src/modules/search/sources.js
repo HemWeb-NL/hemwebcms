@@ -45,6 +45,32 @@ function publishedPages() {
 }
 
 // ---------------------------------------------------------------- the built-in sources
+// the other addresses of a product with variants (15 Dec 2026), for the fast search's alts: per value of its colour, its
+// model and each other option that makes its own product (two or more values), and per colour with each model →
+// [{ words: 'Glossy iPhone 13', query: '?colour=Glossy&model=iPhone%2013', image }]; the photo of its first variant for
+// sale with one
+function optionAlts(V, list) {
+  let C = null;
+  try { C = require('../shop/catalog'); } catch { return []; }
+  const split = new Set(['Colour', 'Model', ...(() => { try { return C.splitNames(); } catch { return []; } })()]);
+  const names = [];
+  for (const v of list) for (const k of Object.keys(V.readOptions(v))) { const n = C.canonical(k); if (split.has(n) && !names.some((x) => x.key === k)) names.push({ key: k, name: n }); }
+  const values = (k) => [...new Set(list.map((v) => V.readOptions(v)[k]).filter((x) => x != null && x !== '').map(String))];
+  const opts = names.map((x) => ({ ...x, values: values(x.key) })).filter((x) => x.values.length > 1);
+  if (!opts.length) return [];
+  const photo = (want) => {
+    const fit = list.filter((v) => { const o = V.readOptions(v); return Object.entries(want).every(([k, x]) => String(o[k]) === x); });
+    const v = fit.find((x) => x.image && x.stock !== 0) || fit.find((x) => x.image);
+    return v ? v.image : '';
+  };
+  const out = [];
+  const add = (pairs) => { const o = Object.fromEntries(pairs.map(([x, v]) => [x.name, v])); out.push({ words: pairs.map(([, v]) => v).join(' '), query: C.queryOf(o), image: photo(Object.fromEntries(pairs.map(([x, v]) => [x.key, v]))) }); };
+  for (const x of opts) for (const v of x.values) add([[x, v]]);
+  const col = opts.find((x) => x.name === 'Colour'), mod = opts.find((x) => x.name === 'Model');
+  if (col && mod) for (const c of col.values) for (const m of mod.values) add([[col, c], [mod, m]]);
+  return out.slice(0, 200);
+}
+
 const BUILT_IN = [
   {
     id: 'pages', kinds: { page: 'Pages' }, order: 10, events: ['page', 'settings', 'menu'],
@@ -93,7 +119,7 @@ const BUILT_IN = [
         const r = db.get().prepare('SELECT COUNT(*) n, MAX(updated_at) u, SUM(active) a FROM products').get();
         // translations and the category tree (15 Dec 2026)
         const x = (sql) => { try { const o = db.get().prepare(sql).get(); return `${o.n}|${o.u}`; } catch { return ''; } };
-        return `${r.n}|${r.u}|${r.a}|${x('SELECT COUNT(*) n, MAX(updated_at) u FROM shop_product_i18n')}|${x('SELECT COUNT(*) n, MAX(updated_at) u FROM shop_categories')}|${(db.getSetting('shop', {}) || {}).colour_cards !== false}`;
+        return `${r.n}|${r.u}|${r.a}|${x('SELECT COUNT(*) n, MAX(updated_at) u FROM shop_product_i18n')}|${x('SELECT COUNT(*) n, MAX(updated_at) u FROM shop_categories')}|${(() => { try { return require('../shop/catalog').splitNames().join(','); } catch { return (db.getSetting('shop', {}) || {}).colour_cards !== false; } })()}`;
       } catch { return ''; }
     },
     list() {
@@ -121,10 +147,11 @@ const BUILT_IN = [
         const prices = list.map((v) => v.price_cents).filter((c) => c > 0);
         const min = prices.length ? Math.min(...prices) : 0, max = prices.length ? Math.max(...prices) : 0;
         const id = list.length > 1 ? 'g:' + p0.group_key : p0.id;
-        // its colours (15 Dec 2026): searching "black hoodie" leads to the product with black chosen, with its photo
-        const byColour = new Map();
-        if (V && list.length > 1) for (const v of list) { const o = V.readOptions(v), k = Object.keys(o).find((x) => V.kindOf(x) === 'colour'); if (k && o[k]) { const c = String(o[k]); const cur = byColour.get(c.toLowerCase()); if (!cur || (!cur.image && v.image) || (cur.stock === 0 && v.stock !== 0 && v.image)) byColour.set(c.toLowerCase(), { value: c, image: v.image || (cur && cur.image) || '', stock: v.stock }); } }
-        const alts = (url) => (byColour.size > 1 ? [...byColour.values()].map((c) => ({ words: c.value, url: url + '?colour=' + encodeURIComponent(c.value), image: c.image })) : undefined);
+        // its colours (15 Dec 2026): searching "black hoodie" leads to the product with black chosen, with its photo; and
+        // its models and other options that make their own product ("iphone 13 case" → ?model=iPhone%2013), each colour
+        // with each model too ("glossy iphone 13")
+        const altList = V && list.length > 1 ? optionAlts(V, list) : [];
+        const alts = (url) => (altList.length ? altList.map((a) => ({ words: a.words, url: url + a.query, image: a.image })) : undefined);
         const doc = (p, lang, url) => ({ id: lang ? `${lang}:${id}` : id, url, title: V && list.length > 1 ? V.baseName(p) : p.name, kind: 'product', lang, description: strip(p.summary),
           keywords: [catWords(p.category, lang || i18n.defaultLang()), p.brand, ...opts].filter(Boolean).join(' · '), text: strip(p.description), image: p.image || '',
           meta: min ? (max > min ? `${money(min)} – ${money(max)}` : money(min)) : '', alts: alts(url) });
@@ -138,9 +165,9 @@ const BUILT_IN = [
       if (shopPage) {
         // the tree (15 Dec 2026): a parent counts the products under it, its children name it in their keywords
         if (C) {
-          // counted as the shop counts them: every colour of a product with colour cards on (15 Dec 2026)
-          const perColour = (() => { try { return require('../shop/catalog').colourCards(); } catch { return false; } })();
-          for (const n of C.tree(db.get(), { lang: shopPage.lang, colours: perColour }).flat) out.push({ id: 'cat:' + n.category.toLowerCase(), url: `${shopPage.url}?cat=${encodeURIComponent(n.category)}`, title: n.label, kind: 'category', lang: shopPage.lang,
+          // counted as the shop counts them: every colour of a product with colour cards on (15 Dec 2026), every model …
+          const split = (() => { try { return require('../shop/catalog').splitOn(); } catch { return []; } })();
+          for (const n of C.tree(db.get(), { lang: shopPage.lang, split }).flat) out.push({ id: 'cat:' + n.category.toLowerCase(), url: `${shopPage.url}?cat=${encodeURIComponent(n.category)}`, title: n.label, kind: 'category', lang: shopPage.lang,
             keywords: [n.label, n.category !== n.label ? n.category : '', ...C.pathOf(n.category, { lang: shopPage.lang }).slice(0, -1).map((x) => x.label)].filter(Boolean).join(' · '), text: '', meta: String(n.n), boost: 0.9 });
         } else {
           const cats = new Map();

@@ -22,7 +22,11 @@ function optionName(name) {
   if (COLOUR_NAMES.test(n)) return 'Colour';
   return n ? n[0].toUpperCase() + n.slice(1) : '';
 }
-const kindOf = (name) => (name === 'Size' ? 'size' : name === 'Colour' ? 'colour' : 'other');
+// (15 Dec 2026) the phone or device a case or accessory is made for ("iPhone 11"): stored as Model; these names mean it
+// too (kept as they were written, matched where it matters: the cards per model, the buy form)
+const MODEL_NAMES = /^(models?|phone ?models?|devices?|toestel(len)?|modell(e)?|mod[eè]les?|modelo|modello|telefoon(model)?)$/i;
+const isModelName = (name) => MODEL_NAMES.test(String(name || '').trim());
+const kindOf = (name) => (name === 'Size' ? 'size' : name === 'Colour' ? 'colour' : isModelName(name) ? 'model' : 'other');
 
 // ------------------------------------------------------------------ sizes
 const LETTERS = ['XXXS', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', '4XL', '5XL', '6XL'];
@@ -77,6 +81,27 @@ const COLOURS = ['black', 'white', 'grey', 'gray', 'red', 'blue', 'navy', 'green
 const COLOUR_RE = new RegExp('(^|[^a-zà-ÿ])(' + COLOURS.join('|') + ')($|[^a-zà-ÿ])', 'i');
 const looksColour = (v) => COLOUR_RE.test(String(v || ''));
 
+// ------------------------------------------------------------------ device models (15 Dec 2026)
+// A phone case's "sizes" are phones (Printful: Size "iPhone 11", "Samsung Galaxy S20"): such an option is the Model.
+const DEVICE_RE = /(^|[^a-z0-9])(i ?phone|ipad|ipod|airpods|apple watch|samsung|galaxy|google pixel|pixel|huawei|one ?plus|xiaomi|redmi|poco|motorola|moto [a-z0-9]+|sony|xperia|oppo|nothing phone|realme)($|[^a-z])/i;
+const isDevice = (v) => { const s = String(v == null ? '' : v).trim(); return !!s && DEVICE_RE.test(s) && !isSize(s); };
+// a product made for phones: the shop's Phone cases category, Printful's type PHONE-CASE, "Clear Case for Samsung"
+const PHONE_CASE_RE = /phone[ -]?cases?|case for\b|cases? for (i ?phone|samsung|galaxy|pixel)|telefoonho(es|ez)|handyh(ü|ue)lle/i;
+const isPhoneCase = ({ category = '', type = '', title = '' } = {}) => [category, ...[].concat(type || []), title].some((x) => PHONE_CASE_RE.test(String(x || '')));
+// options of the variants of one product ([{ Colour, Size }, …]) → the same with Size named Model when its values are
+// device models (every one of them), or when the product is a phone case and none of them is a real size. A product
+// with a Model already, or without a Size, stays as it is. hint: { category, type, title } of the product.
+function modelOptions(list, hint = {}) {
+  const all = Array.isArray(list) ? list : [];
+  if (!all.some((o) => o && o.Size != null && o.Size !== '') || all.some((o) => o && Object.keys(o).some(isModelName))) return all;
+  const values = all.map((o) => o && o.Size).filter((v) => v != null && v !== '');
+  const devices = values.every(isDevice);
+  if (!devices && !(isPhoneCase(hint) && !values.some(isSize))) return all;
+  return all.map((o) => (o && 'Size' in o ? renameKey(o, 'Size', 'Model') : o));
+}
+// { Colour, Size } → { Colour, Model }: the key renamed where it stands
+const renameKey = (o, from, to) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k === from ? to : k, v]));
+
 // ------------------------------------------------------------------ variant names → options
 // The names of the variants of one product ("Black / M", "Black / L", "White / M") → one options object per name
 // ({ Colour: 'Black', Size: 'M' }), or null when they cannot be split the same way (then each name is one option).
@@ -88,8 +113,9 @@ function splitNames(names) {
   const width = parts[0].length;
   const even = width >= 1 && width <= 3 && parts.every((p) => p.length === width);
   const cols = even ? Array.from({ length: width }, (_, i) => parts.map((p) => p[i])) : [list];
-  const kinds = cols.map((vals) => (vals.every(isSize) ? 'Size' : vals.filter(looksColour).length * 2 >= vals.length ? 'Colour' : ''));
-  // one size column and one colour column at most; the rest: Variant (one) or Option 1, Option 2 …
+  // (15 Dec 2026) a column of phones ("iPhone 11", "Galaxy S20") is the Model
+  const kinds = cols.map((vals) => (vals.every(isSize) ? 'Size' : vals.every(isDevice) ? 'Model' : vals.filter(looksColour).length * 2 >= vals.length ? 'Colour' : ''));
+  // one size, one model and one colour column at most; the rest: Variant (one) or Option 1, Option 2 …
   const taken = new Set();
   const first = kinds.map((k) => (k && !taken.has(k) && taken.add(k) ? k : null));
   const unknown = first.filter((k) => !k).length;
@@ -157,4 +183,4 @@ function family(d, p) {
 // any other option with more than one value (preselected from the product shown)
 const needsChoice = (fam) => fam.options.filter((o) => o.values.length > 1);
 
-module.exports = { optionName, kindOf, sizeRank, isSize, sortValues, looksColour, splitNames, parseOptions, readOptions, readImages, variantText, baseName, lineName, family, needsChoice };
+module.exports = { optionName, kindOf, isModelName, MODEL_NAMES, isDevice, isPhoneCase, modelOptions, renameKey, sizeRank, isSize, sortValues, looksColour, splitNames, parseOptions, readOptions, readImages, variantText, baseName, lineName, family, needsChoice };

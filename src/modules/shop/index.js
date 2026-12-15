@@ -60,6 +60,9 @@ const DEFAULTS = {
   // every colour of a product as a product of its own in the shop's lists (cards, counts, sorting; 15 Dec 2026): on;
   // off, one card per product with colour swatches
   colour_cards: true,
+  // (15 Dec 2026) the options whose every value is a product of its own (catalog.splitOn): a phone case per phone, a
+  // hoodie per colour; sizes never. Colour follows colour_cards (both kept in step when saved)
+  split_options: ['Colour', 'Model'],
 };
 function settings() { return { ...DEFAULTS, ...(db.getSetting('shop', {}) || {}) }; }
 // checks other modules add to the checkout before an order is made (dropshipping: can the supplier ship to this address?):
@@ -519,9 +522,11 @@ module.exports = {
         // search, category and sorting chosen by the visitor (?q=…&cat=…&sort=…), not while editing
         const q = d.filters && !ctx.edit && ctx.req && ctx.req.query ? ctx.req.query : {};
         const fq = String(q.q || '').trim().slice(0, 60), fcat = String(q.cat || '').trim().slice(0, 80), fsort = CATALOG_SORTS[q.sort] && q.sort !== 'manual' ? String(q.sort) : '';
-        // a product with variants counts once (10 Dec 2026); with colour cards on (15 Dec 2026) once per colour
-        const perColour = settings().colour_cards !== false;
-        const ct = d.filters ? CT.tree(db.get(), { where, args, lang: ctx.lang, colours: perColour }) : null;
+        // a product with variants counts once (10 Dec 2026); with colour cards on (15 Dec 2026) once per colour, and once
+        // per value of every option that makes its own product (a phone case per phone)
+        const split = catalog.splitOn(settings());
+        const perColour = split.some((x) => x.name === 'Colour');
+        const ct = d.filters ? CT.tree(db.get(), { where, args, lang: ctx.lang, split }) : null;
         const cats = ct ? ct.flat : [];
         // every word somewhere in the name, summary, brand, category or options (15 Dec 2026: "black hoodie" finds the
         // black hoodie's card, its colour being an option)
@@ -533,7 +538,7 @@ module.exports = {
         // one card per product: a product with variants once, with its lowest price (catalog.rows), its texts in the
         // page's language (./translate.js) and its colours (swatches); with colour cards on one card per colour, each
         // with that colour's photo and prices (no swatches)
-        const list = TR.localize(catalog.rows(db.get(), { where, args, order, limit: lim, colours: perColour }), ctx.lang);
+        const list = TR.localize(catalog.rows(db.get(), { where, args, order, limit: lim, split }), ctx.lang);
         const sw = perColour ? new Map() : catalog.swatches(db.get(), list);
         const colourName = (v) => TR.colourName(v, ctx.lang);
         const catPath = fcat && ct && ct.find(fcat) ? CT.pathOf(ct.find(fcat).category, { lang: ctx.lang }) : [];
@@ -720,6 +725,10 @@ module.exports = {
 
   setup({ app, api, io, gate, render, live }) {
     const d = () => db.get();
+    // (15 Dec 2026) once per site, shortly after the start: a phone case's phones, imported as its Size, become its
+    // Model (catalog.sizeToModel; only products whose sizes are all phones)
+    const models = setTimeout(() => { try { catalog.sizeToModel(d()); } catch (e) { console.error('[shop] phone models:', e.message); } }, process.env.NODE_ENV === 'test' ? 300 : 5000);
+    if (models.unref) models.unref();
     live.registerForm('product', 'shop.products');
     live.registerForm('shop-settings', 'shop.settings');
     const h = blocks.helpers;
@@ -741,7 +750,9 @@ module.exports = {
         shipping: (() => { const v = ship.view(s); v.providers = v.providers.map((p) => ({ ...p, webhook_url: p.webhook ? `${base}/shop-api/ship/${p.id}/webhook` : '' })); v.sender_ready = ship.senderReady(ship.sender(s, db.getSetting('site', {}) || {})); return v; })(),
         login_providers: require('../auth').providersFor('shop'),
         // prices in other currencies (payments/fx-rates.js): the setting, the lists to choose from, when the rates were fetched
-        display_currency: fx.config(s), display_lists: { majors: fx.MAJORS, wider: fx.WIDER }, display_rates: fx.status(), crypto_checkout: fx.cryptoCheckout(s) };
+        display_currency: fx.config(s), display_lists: { majors: fx.MAJORS, wider: fx.WIDER }, display_rates: fx.status(), crypto_checkout: fx.cryptoCheckout(s),
+        // the options that make their own product (15 Dec 2026): the names products use (sizes left out), with the setting
+        split_options: catalog.splitNames(s), split_names: catalog.optionNames(d()) };
     };
     api.get('/shop/settings', gate, rbac.requirePerm('shop.settings'), (req, res) => res.json({ settings: publicSettings(req) }));
 
@@ -751,6 +762,16 @@ module.exports = {
         let next_ = { ...cur };
         if (b.mode !== undefined) next_.mode = b.mode === 'live' ? 'live' : 'test';
         for (const k of ['checkout_enabled', 'pickup', 'accounts', 'guest_checkout', 'methods_split', 'storefront', 'colour_cards']) if (b[k] !== undefined) next_[k] = !!b[k];
+        // the options that make their own product (15 Dec 2026): names (sizes never); Colour and colour_cards in step
+        if (b.split_options !== undefined) {
+          next_.split_options = catalog.splitSpec(Array.isArray(b.split_options) ? b.split_options.map((x) => String(x).slice(0, 40)) : String(b.split_options || '').split(',')).map((x) => x.name);
+          if (b.colour_cards === undefined) next_.colour_cards = next_.split_options.includes('Colour');
+          else if (next_.colour_cards && !next_.split_options.includes('Colour')) next_.split_options.unshift('Colour');
+          else if (!next_.colour_cards) next_.split_options = next_.split_options.filter((x) => x !== 'Colour');
+        } else if (b.colour_cards !== undefined) {
+          const list = (Array.isArray(cur.split_options) ? cur.split_options : DEFAULTS.split_options).filter((x) => x !== 'Colour');
+          next_.split_options = next_.colour_cards ? ['Colour', ...list] : list;
+        }
         for (const k of ['shipping_cents', 'free_shipping_from_cents']) if (b[k] !== undefined) next_[k] = Math.max(0, Math.round(+b[k] || 0));
         for (const k of ['order_prefix', 'locale', 'description', 'terms_url', 'pickup_label']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 120);
         for (const k of ['pickup_address', 'pickup_note']) if (b[k] !== undefined) next_[k] = String(b[k]).slice(0, 500);
@@ -1690,26 +1711,31 @@ module.exports = {
       if (!p) return next();
       const want = +req.query.variant || 0;
       if (want && want !== p.id && p.group_key) { const q = d().prepare('SELECT * FROM products WHERE id = ? AND group_key = ? AND active = 1').get(want, p.group_key); if (q) p = q; }
-      // ?colour=Black (a card's colour swatch, 15 Dec 2026): that colour chosen, its size still to choose
-      const colour = !want && p.group_key ? String(req.query.colour || '').trim().slice(0, 60) : '';
-      if (colour) {
+      // ?colour=Black (a card's colour swatch, 15 Dec 2026): that colour chosen, its size still to choose; and every option
+      // of a card (?colour=Glossy&model=iPhone%2012): the variant with the most of them, each chosen in the buy form
+      let chosen = !want && p.group_key ? catalog.chosenFrom(V.family(d(), p), req.query) : {};
+      if (Object.keys(chosen).length) {
         const vs = d().prepare('SELECT * FROM products WHERE group_key = ? AND active = 1 ORDER BY CASE WHEN stock = 0 THEN 1 ELSE 0 END, sort, id').all(p.group_key);
-        const q = vs.find((v) => Object.entries(V.readOptions(v)).some(([k, x]) => V.kindOf(k) === 'colour' && String(x).toLowerCase() === colour.toLowerCase()));
-        if (q) p = q;
+        const score = (v) => { const o = V.readOptions(v); return Object.entries(chosen).filter(([k, x]) => o[k] === x).length; };
+        let best = null, bs = 0;
+        for (const v of vs) { const n = score(v); if (n > bs) { best = v; bs = n; } }
+        if (best) { p = best; const o = V.readOptions(best); chosen = Object.fromEntries(Object.entries(chosen).filter(([k, x]) => o[k] === x)); }
       }
       // the texts in the page's language (./translate.js), the original where there is no translation
       p = TR.one(p, lang);
       const fam = TR.localizeFamily(V.family(d(), p), lang);
       const shop = pages.shopPage(lang);
-      // with colour cards on (15 Dec 2026) the menu counts and the related products are per colour, as in the shop
-      const perColour = settings().colour_cards !== false;
-      const tree = CT.tree(d(), { lang, colours: perColour });
+      // with colour cards on (15 Dec 2026) the menu counts and the related products are per colour (and per phone …), as
+      // in the shop
+      const split = catalog.splitOn(settings());
+      const perColour = split.some((x) => x.name === 'Colour');
+      const tree = CT.tree(d(), { lang, split });
       const cats = tree.flat;
       const fk = catalog.famKey(p);
       // more from its category, then from the categories beside it (the same parent), then the rest; never this
       // product itself (none of its colours)
       const near = p.category ? CT.filterSql(p.category) : null;
-      const more = (o) => catalog.rows(d(), { ...o, exclude: fk, colours: perColour });
+      const more = (o) => catalog.rows(d(), { ...o, exclude: fk, split });
       let related = near ? more({ where: ['active = 1', near.sql], args: near.args, limit: 8 }) : [];
       const path = p.category ? CT.pathOf(p.category, { lang }) : [];
       if (related.length < 4 && path.length > 1) {
@@ -1722,7 +1748,7 @@ module.exports = {
       // title, description, canonical address (every variant's address and ?variant= point at the product), Open Graph /
       // X product tags, JSON-LD Product or ProductGroup with its variants, breadcrumb and hreflang (./seo.js)
       const S = seo.productPage(req, p, { lang, fam, path });
-      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt, tree, path, swatches: perColour ? null : catalog.swatches(d(), related), colourName });
+      const html = catalog.productPage({ p: { ...p, description: security.sanitizeHtml(p.description || '') }, fam, T: Tl, h, cats, related, shop, all: !!want, lang, alt: S.alt, tree, path, swatches: perColour ? null : catalog.swatches(d(), related), colourName, chosen });
       render.custom(req, res, { title: S.title, description: S.description, noindex: S.noindex, html, extra: S.extra });
     });
     // the buy dialog's content for a product (shop.js opens it from a Buy button): its photo, name, options, quantity and
@@ -1735,7 +1761,9 @@ module.exports = {
       const lang = /^[a-z]{2}$/.test(raw) ? raw : siteLang();
       const Tl = (x, ...a) => ui.t(lang, x, ...a);
       const fam = TR.localizeFamily(V.family(d(), TR.one(p, lang)), lang);
-      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang, catLabel: p.category ? CT.label(p.category, lang) : '', colourName: (v) => TR.colourName(v, lang) }), close: Tl('Close') });
+      // the options of the card whose Buy button opened it (?model=iPhone%2012&colour=Glossy, 15 Dec 2026): chosen
+      const chosen = catalog.chosenFrom(fam, req.query);
+      res.set('Cache-Control', 'no-store').json({ id: p.id, name: fam.base, html: catalog.dialogBody(fam, { T: Tl, h, lang, catLabel: p.category ? CT.label(p.category, lang) : '', colourName: (v) => TR.colourName(v, lang), chosen }), close: Tl('Close') });
     });
 
     // coin logos for the crypto payments (payments/coin-logos.js), also for other sites
