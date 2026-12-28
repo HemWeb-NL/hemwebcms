@@ -202,10 +202,13 @@ function single(req, res, next, lang, slug) {
     datePublished: dateOf(p).replace(' ', 'T') + 'Z', dateModified: (p.updated_at || dateOf(p)).replace(' ', 'T') + 'Z', inLanguage: lang, mainEntityOfPage: url,
     author: p.author ? { '@type': 'Person', name: p.author } : { '@type': 'Organization', name: (db.getSetting('site', {}) || {}).name || '' },
     articleSection: p.category ? catName(p.category, lang, s) : undefined };
-  const extra = { blog: true, feed: `${baseOf(lang, s)}/feed.xml`, og: { type: 'article', image: p.cover ? abs(p.cover) : '' } };
+  // the language menu: a post's slug is its own in every language, so the other languages' blogs (a theme that knows
+  // the post's translations hands those over instead)
+  const alternates = Object.fromEntries(i18n.languages().filter((c) => c !== lang).map((c) => [c, baseOf(c, s)]));
+  const extra = { blog: true, feed: `${baseOf(lang, s)}/feed.xml`, og: { type: 'article', image: p.cover ? abs(p.cover) : '' }, alternates };
   const themed = viaTheme('post', { lang, post: view(p, lang, s), more: more.map((x) => view(x, lang, s)), base: baseOf(lang, s), feed: extra.feed, url, jsonld: ld,
     preview: !!(preview && p.status !== 'published'), blog_title: (s.titles || {})[lang] || T(lang, 'Blog'), path: req.path, T: (x, ...a) => T(lang, x, ...a) }, req);
-  if (themed) return render.custom(req, res, { title: themed.title || p.title, description: themed.description || p.excerpt || p.title, noindex: !!preview, html: themed.html, extra: { ...extra, ...(themed.extra || {}) } });
+  if (themed) return render.custom(req, res, { title: themed.title || p.title, description: themed.description || p.excerpt || p.title, noindex: !!preview, html: themed.html, extra: { ...extra, ...(themed.extra || {}), alternates: (themed.extra && themed.extra.alternates) || alternates } });
   const html = `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
 ${preview && p.status !== 'published' ? `<p class="blog-preview">${esc(T(lang, 'Preview: this post is not published.'))}</p>` : ''}
 <article class="blog-post">

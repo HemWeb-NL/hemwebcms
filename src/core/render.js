@@ -70,14 +70,20 @@ function context(req, { page = null, title = '', description = '', noindex = fal
       return s ? '?' + s : '';
     })();
     // a module page (no CMS page: a product, the search, …) under /<lang>/…: the same address in the other language,
-    // unless the module named its translations (extra.alternates: { nl: '/nl/…' }) (15 Dec 2026)
-    const alt = extra && extra.alternates && typeof extra.alternates === 'object' && !Array.isArray(extra.alternates) ? extra.alternates : null;
+    // unless the module named its translations (extra.alternates: { nl: '/nl/…' }, or the hreflang list
+    // [{ lang, href }] a theme hands over) (15 Dec 2026). A module that names them knows its addresses differ per
+    // language: a language it does not name goes to that language's home page, never a guessed address (28 Dec 2026:
+    // a blog post's slug is its own in every language, /nl/news/<the English slug> was a 404).
+    const altIn = extra && extra.alternates;
+    const alt = Array.isArray(altIn)
+      ? Object.fromEntries(altIn.filter((a) => a && typeof a.lang === 'string' && typeof a.href === 'string').map((a) => [a.lang, a.href]))
+      : altIn && typeof altIn === 'object' ? altIn : null;
     const rest = !page && i18n.fromPath(req.path) ? req.path.replace(/^\/[a-z]{2}(?=\/|$)/, '') : null;
     for (const code of i18n.languages()) {
       const t = tr.find(x => x.lang === code && (draft || x.status === 'published'));
       let href = t && map.get(t.id) ? map.get(t.id) + qs : null;
       if (!href && alt && typeof alt[code] === 'string' && alt[code].startsWith('/')) href = alt[code];
-      if (!href && rest) href = '/' + code + rest + qs;
+      if (!href && rest && !alt) href = '/' + code + rest + qs;
       languages.push({ code, name: i18n.NAMES[code], current: code === lang, translated: Boolean(href), href: href || i18n.homeHref(code) });
     }
   }
@@ -213,6 +219,8 @@ function build(req, { title, description, html, noindex, extra, template } = {})
   return withMeta(seoTags(ctx.theme.layout(ctx), ctx), ctx);
 }
 
+// a missing page has no translations: its language menu goes to each language's home page (no guessed address)
+const NOT_FOUND_EXTRA = Object.freeze({ alternates: Object.freeze({}) });
 function notFound(req, res) {
   deps();
   // a theme may bring its own 404 (in the visitor's language): theme.notFound(ctx) → { title, html }
@@ -221,11 +229,11 @@ function notFound(req, res) {
     try {
       const ctx = context(req, { noindex: true });
       const r = t.notFound(ctx);
-      if (r && r.html) return custom(req, res, { title: r.title || 'Page not found', noindex: true, status: 404, html: r.html });
+      if (r && r.html) return custom(req, res, { title: r.title || 'Page not found', noindex: true, status: 404, html: r.html, extra: NOT_FOUND_EXTRA });
     } catch (e) { console.error('[theme] notFound failed:', e.message); }
   }
   const l = i18n.fromPath(req.path) || i18n.defaultLang(), T = (x) => ui.t(l, x);
-  custom(req, res, { title: T('Page not found'), noindex: true, status: 404, html: `<section class="page-head"><div class="wrap"><p class="eyebrow">404</p><h1>${T('This page does not exist')}</h1><p class="lead">${T('The page may have moved. Try the menu or go back to the')} <a href="${i18n.homeHref(l)}">${T('home page')}</a>.</p></div></section>` });
+  custom(req, res, { title: T('Page not found'), noindex: true, status: 404, extra: NOT_FOUND_EXTRA, html: `<section class="page-head"><div class="wrap"><p class="eyebrow">404</p><h1>${T('This page does not exist')}</h1><p class="lead">${T('The page may have moved. Try the menu or go back to the')} <a href="${i18n.homeHref(l)}">${T('home page')}</a>.</p></div></section>` });
 }
 
 // Express handler for all site pages

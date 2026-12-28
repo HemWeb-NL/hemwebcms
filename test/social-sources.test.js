@@ -228,7 +228,8 @@ test('automatic posting: a schedule in words, its next post as a preview, post o
   assert.match(loc(r), /Saved\. Every Monday at 10:00 an item of “Quiz questions” goes to Feedy and Tally\./);
   const list = await screen('/automatic');
   assert.match(list.text, /Question of the week/);
-  assert.match(list.text, /Next: Monday \d{1,2} \w+, 10:00/);
+  // in another year the date has its year too ("Next: Monday, 4 January 2027, 10:00")
+  assert.match(list.text, /Next: Monday,? \d{1,2} \w+(?: \d{4})?, 10:00/);
 
   // the preview: picked and drawn, nothing posted
   const before = calls.length;
@@ -434,7 +435,7 @@ test('a Dutch admin sees the source in Dutch: its own words (i18n.nl), then the 
     assert.match(r.text, /Beginnen met/);
     r = await screen(`/automatic/${weekly}`);
     assert.match(r.text, /Om de 2 weken op vrijdag om 18:30 gaat een item uit ‘Quizvragen’ naar Feedy\./);
-    assert.match(r.text, /Volgende: vrijdag \d{1,2} \w+, 18:30/);
+    assert.match(r.text, /Volgende: vrijdag,? \d{1,2} \w+(?: \d{4})?, 18:30/);
     r = await screen('/automatic/new');
     assert.match(r.text, /Keuzes voor Quizvragen/);
     assert.match(r.text, /<code>\{vraag\}<\/code> De vraag/);

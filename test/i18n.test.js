@@ -177,3 +177,22 @@ test('switching language on a module page keeps the page and its query (a produc
   const about = (await anon().get('/en/about?cat=Hoodies')).text;
   assert.match(links(about).nl || '', /^\/nl\/[^?]*\?cat=Hoodies$/);
 });
+
+test('a blog post\'s language menu: the other language\'s blog, never a guessed address (its slug is its own per language)', async () => {
+  await settings({ languages_extra: 'nl' });
+  const links = (html) => Object.fromEntries([...html.matchAll(/<a href="([^"]*)" hreflang="([a-z]{2})"/g)].map((m) => [m[2], m[1].replace(/&amp;/g, '&')]));
+  const form = (url, fields) => admin.req('POST', url, new URLSearchParams(fields).toString(), { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Hemweb-Screen': '1', Accept: 'text/html' });
+  const r = await form('/admin/screen/blog/new', { title: 'Only in English', lang: 'en', status: 'published', body: '<p>Hello</p>' });
+  assert.ok(r.status < 400, r.text.slice(0, 200));
+  const post = await anon().get('/en/blog/only-in-english');
+  assert.equal(post.status, 200);
+  const l = links(post.text);
+  assert.equal(l.nl, '/nl/blog', 'the Dutch blog, not /nl/blog/only-in-english');
+  assert.equal((await anon().get('/nl/blog/only-in-english')).status, 404, 'that address does not exist');
+  assert.equal((await anon().get(l.nl)).status, 200);
+  // a page that does not exist: its language menu goes to the home pages, not to /nl/<the same missing address>
+  const missing = await anon().get('/en/no-such-page', { Accept: 'text/html' });
+  assert.equal(missing.status, 404);
+  const m = links(missing.text);
+  if (m.nl) assert.ok(!/no-such-page/.test(m.nl), m.nl);
+});
