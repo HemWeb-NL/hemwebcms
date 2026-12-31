@@ -293,8 +293,10 @@ test('automatic posting: the job posts a due schedule once, a missed slot once, 
   const v = await screen(`/automatic/${r.result}`);
   assert.match(v.text, /Every day at 08:00 the same text goes to Feedy\./);
   const next = /Next: ([^<]+)</.exec(v.text)[1];
-  const tomorrow = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', weekday: 'long', day: 'numeric', month: 'long' }).format(timing.next({ every: 'days', at_time: '08:00' }, Date.now()));
-  assert.equal(next, `${tomorrow}, 08:00`);
+  // tomorrow at 08:00; in another year the date has its year too ("Friday, 1 January 2027, 08:00")
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', weekday: 'long', day: 'numeric', month: 'long' })
+    .formatToParts(timing.next({ every: 'days', at_time: '08:00' }, Date.now())).map((x) => [x.type, x.value]));
+  assert.match(next, new RegExp(`^${parts.weekday},? ${parts.day} ${parts.month}(?: \\d{4})?, 08:00$`));
   assert.match(v.text, /Posted by this schedule[\s\S]*Open today/);
   // the schedule's posts are normal posts, listed under Posts
   assert.match((await screen('/posts')).text, /Open today 9–17[\s\S]{0,300}>Automatic</);
